@@ -17,6 +17,12 @@ const Meeting = require("../models/Meeting");
 const CommonWork = require("../models/CommonWork");
 const SystemSettings = require("../models/SystemSettings");
 
+const normalizeOptionalNic = nic => {
+  if (nic === null || nic === undefined) return undefined;
+  const normalized = String(nic).trim();
+  return !normalized || normalized.toLowerCase() === "null" ? undefined : normalized;
+};
+
 // Environment variable for JWT secret
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -2196,6 +2202,115 @@ exports.getMemberForUpdate = async (req, res) => {
   }
 };
 
+// Transfer an existing membership to one of the member's dependents
+exports.transferMembershipToDependent = async (req, res) => {
+  try {
+    const { member_id } = req.params;
+    const { dependent_id, relationshipUpdates = [] } = req.body;
+
+    if (!member_id || !dependent_id) {
+      return res.status(400).json({
+        error: "Member ID and dependent ID are required"
+      });
+    }
+
+    const member = await Member.findOne({ member_id });
+    if (!member) {
+      return res.status(404).json({ error: "Member not found" });
+    }
+
+    const dependentIndex = member.dependents.findIndex(
+      dependent => dependent.toString() === dependent_id
+    );
+    if (dependentIndex === -1) {
+      return res.status(404).json({
+        error: "Dependent does not belong to this member"
+      });
+    }
+
+    const dependent = await Dependant.findById(dependent_id);
+    if (!dependent) {
+      return res.status(404).json({ error: "Dependent not found" });
+    }
+    if (dependent.dateOfDeath) {
+      return res.status(400).json({
+        error: "A deceased dependent cannot receive the membership"
+      });
+    }
+
+    const remainingDependents = member.dependents.filter(
+      dependentId => dependentId.toString() !== dependent_id
+    );
+    const updatesById = new Map(
+      relationshipUpdates
+        .filter(update => update.dependent_id && update.relationship)
+        .map(update => [update.dependent_id.toString(), update.relationship.trim()])
+    );
+
+    let formerMemberRelationship = null;
+    if (!member.dateOfDeath) {
+      const formerMemberUpdate = relationshipUpdates.find(
+        update => update.isFormerMember && update.relationship
+      );
+      if (!formerMemberUpdate) {
+        return res.status(400).json({
+          error: "The former member's relationship is required"
+        });
+      }
+      if (!member.birthday) {
+        return res.status(400).json({
+          error: "The former member's birthday is required to add them as a dependent"
+        });
+      }
+      formerMemberRelationship = formerMemberUpdate.relationship.trim();
+    }
+
+    for (const dependentId of remainingDependents) {
+      const relationship = updatesById.get(dependentId.toString());
+      if (relationship) {
+        await Dependant.findByIdAndUpdate(dependentId, { relationship });
+      }
+    }
+
+    if (formerMemberRelationship) {
+      const formerMemberDependent = new Dependant({
+        name: member.name,
+        relationship: formerMemberRelationship,
+        birthday: member.birthday,
+        nic: normalizeOptionalNic(member.nic),
+      });
+      const savedFormerMember = await formerMemberDependent.save();
+      remainingDependents.push(savedFormerMember._id);
+    }
+
+    member.name = dependent.name;
+    member.birthday = dependent.birthday;
+    member.nic = normalizeOptionalNic(dependent.nic);
+    member.dateOfDeath = null;
+    member.dependents = remainingDependents;
+    member.siblingsCount = 0;
+
+    await member.save();
+    await Dependant.findByIdAndDelete(dependent_id);
+
+    const updatedMember = await Member.findById(member._id)
+      .populate("dependents")
+      .select("-password");
+
+    res.status(200).json({
+      success: true,
+      message: "Membership transferred successfully",
+      member: updatedMember
+    });
+  } catch (error) {
+    console.error("Error transferring membership:", error);
+    res.status(500).json({
+      error: "An error occurred while transferring membership",
+      details: error.message,
+    });
+  }
+};
+
 // Update member with dependents
 exports.updateMember = async (req, res) => {
   try {
@@ -2214,6 +2329,7 @@ exports.updateMember = async (req, res) => {
       status,
       dependents
     } = req.body;
+    const normalizedNic = normalizeOptionalNic(nic);
 
     // Validate required fields
     if (!name) {
@@ -2244,9 +2360,9 @@ exports.updateMember = async (req, res) => {
     }
 
     // Check if NIC already exists for another member
-    if (nic && nic !== existingMember.nic) {
+    if (normalizedNic && normalizedNic !== existingMember.nic) {
       const nicExists = await Member.findOne({
-        nic: nic,
+        nic: normalizedNic,
         member_id: { $ne: member_id }
       });
       if (nicExists) {
@@ -2324,7 +2440,7 @@ exports.updateMember = async (req, res) => {
         whatsApp,
         address: address?.trim(),
         email: email?.toLowerCase(),
-        nic,
+        nic: normalizedNic,
         birthday: birthday ? new Date(birthday) : undefined,
         siblingsCount: siblingsCount || 0,
         status: status || "regular",

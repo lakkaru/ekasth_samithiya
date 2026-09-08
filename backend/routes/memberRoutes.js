@@ -27,6 +27,7 @@ const {
   deleteFineById,
   createMember,
   getMemberForUpdate,
+  transferMembershipToDependent,
   updateMember,
   deleteMember,
   searchMembersByArea,
@@ -114,6 +115,7 @@ router.get("/blacklist", authMiddleware(["loan-treasurer"]), blacklistDueLoanMem
 router.post("/create", authMiddleware(["vice-secretary"]), createMember);
 //get member for update
 router.get("/get/:member_id", authMiddleware(["vice-secretary"]), getMemberForUpdate);
+router.post("/transfer/:member_id", authMiddleware(["vice-secretary"]), transferMembershipToDependent);
 //update member
 router.put("/update/:member_id", authMiddleware(["vice-secretary"]), updateMember);
 //delete member

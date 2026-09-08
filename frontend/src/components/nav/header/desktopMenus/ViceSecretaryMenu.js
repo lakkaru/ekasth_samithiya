@@ -361,6 +361,14 @@ const ViceSecretaryMenu = ({ isViceSecretary }) => {
         >
           සාමාජික තොරතුරු යාවත්කාලීන කිරීම
         </MenuItem>
+        <MenuItem
+          onClick={() => {
+            navigate("/member/transfer-membership")
+            handleMembershipViceSecMenuClose()
+          }}
+        >
+          යැපෙන්නෙකු වෙත සාමාජිකත්වය මාරු කිරීම
+        </MenuItem>
         <hr />
         <MenuItem
           onClick={() => {
