@@ -1447,6 +1447,7 @@ export default function Assignment() {
                       firstPage={25}
                       totalRow={false}
                       hidePagination={true}
+                      headBorder={true}
                       borders={true}
                     />
                   </Box>
@@ -1482,6 +1483,7 @@ export default function Assignment() {
                       firstPage={25}
                       totalRow={false}
                       hidePagination={true}
+                      headBorder={true}
                       borders={true}
                     />
                   </Box>
