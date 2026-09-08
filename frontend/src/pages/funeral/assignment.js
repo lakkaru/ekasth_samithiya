@@ -506,11 +506,12 @@ export default function Assignment() {
             }
           }
           
-          // Calculate how many additional members we need
+          // Keep the 20-member quota for newly selected members. Members
+          // carried over from the previous funeral are added on top of it.
           const cemeteryNeeded = 20
           const funeralNeeded = 20
-          const additionalCemeteryNeeded = Math.max(0, cemeteryNeeded - removedCemeteryToInclude.length)
-          const additionalFuneralNeeded = Math.max(0, funeralNeeded - removedFuneralToInclude.length)
+          const additionalCemeteryNeeded = cemeteryNeeded
+          const additionalFuneralNeeded = funeralNeeded
           const totalAdditionalNeeded = additionalCemeteryNeeded + additionalFuneralNeeded
           
           // Create a circular array to get additional members, wrapping around when reaching the end
@@ -532,9 +533,15 @@ export default function Assignment() {
           }
 
           // Build cemetery assignments: removed cemetery members first, then fill from additional
-          const cemeteryList = [...removedCemeteryToInclude, ...additionalMembers.slice(0, additionalCemeteryNeeded)]
+          const cemeteryList = [
+            ...removedCemeteryToInclude,
+            ...additionalMembers.slice(0, additionalCemeteryNeeded),
+          ].sort((a, b) => a.member_id - b.member_id)
           // Build funeral assignments: removed funeral members first, then fill from remaining additional
-          const funeralList = [...removedFuneralToInclude, ...additionalMembers.slice(additionalCemeteryNeeded)]
+          const funeralList = [
+            ...removedFuneralToInclude,
+            ...additionalMembers.slice(additionalCemeteryNeeded),
+          ].sort((a, b) => a.member_id - b.member_id)
 
           const assignedMembers = [...cemeteryList, ...funeralList]
 
@@ -1437,7 +1444,7 @@ export default function Assignment() {
                       )}
                       headingAlignment="center"
                       dataAlignment="left"
-                      firstPage={20}
+                      firstPage={25}
                       totalRow={false}
                       hidePagination={true}
                       borders={true}
@@ -1472,7 +1479,7 @@ export default function Assignment() {
                       dataArray={formatDataForTable(funeralAssignments, "parade")}
                       headingAlignment="center"
                       dataAlignment="left"
-                      firstPage={20}
+                      firstPage={25}
                       totalRow={false}
                       hidePagination={true}
                       borders={true}
