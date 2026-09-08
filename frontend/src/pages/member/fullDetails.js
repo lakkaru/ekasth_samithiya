@@ -17,8 +17,6 @@ const AuthComponent = loadable(() =>
   import("../../components/common/AuthComponent")
 )
 
-const baseUrl = process.env.GATSBY_API_BASE_URL
-
 export default function FullDetails() {
   //un authorized access preventing
   const [roles, setRoles] = useState([])
@@ -39,7 +37,7 @@ export default function FullDetails() {
         setIsSearching(true)
         // Fetch member data automatically
         api
-          .get(`${baseUrl}/member/getMemberAllInfoById?member_id=${memberIdFromUrl}`)
+          .get(`/member/getMemberAllInfoById?member_id=${memberIdFromUrl}`)
           .then(response => {
             const member = response?.data?.memberData || {}
             setMember(member || {})
@@ -108,7 +106,7 @@ export default function FullDetails() {
     setHasSearched(true)
     setIsSearching(true)
     api
-      .get(`${baseUrl}/member/getMemberAllInfoById?member_id=${memberId}`)
+      .get(`/member/getMemberAllInfoById?member_id=${memberId}`)
       .then(response => {
         const member = response?.data?.memberData || {}
         setMember(member || {})

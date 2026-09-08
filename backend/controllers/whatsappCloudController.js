@@ -7,8 +7,8 @@ const Loan = require('../models/Loan');
 const LoanInterestPayment = require('../models/LoanInterestPayment');
 
 // Interest calculation function (copied from memberController)
-async function interestCalculation(loanDate, remainingAmount, lastIntPaymentDate, paymentDate) {
-  if (!loanDate || !remainingAmount || !paymentDate)
+async function interestCalculation(loanDate, loanAmount, remainingAmount, lastIntPaymentDate, paymentDate) {
+  if (!loanDate || !loanAmount || !remainingAmount || !paymentDate)
     return { int: 0, penInt: 0 };
   const loanDateObj = new Date(loanDate);
   const lastIntPayDateObj = new Date(lastIntPaymentDate || loanDate);
@@ -23,13 +23,14 @@ async function interestCalculation(loanDate, remainingAmount, lastIntPaymentDate
     totalMonths = totalMonths + 1;
   }
   let loanInstallment = 0;
-  let principleShouldPay = (10000 / 10) * totalMonths;
-  let totalPrinciplePaid = 10000 - remainingAmount;
+  const monthlyPrincipal = loanAmount / 10;
+  let principleShouldPay = monthlyPrincipal * totalMonths;
+  let totalPrinciplePaid = loanAmount - remainingAmount;
   if (totalPrinciplePaid >= principleShouldPay) {
     loanInstallment = 0;
   }
   else if (totalMonths <= 10) {
-    loanInstallment = totalMonths * 1000 - (10000 - remainingAmount);
+    loanInstallment = totalMonths * monthlyPrincipal - totalPrinciplePaid;
   } else {
     loanInstallment = remainingAmount;
   }
@@ -121,7 +122,7 @@ async function buildBalanceText(member) {
   const loan = await Loan.findOne({
     memberId: member._id,
     loanRemainingAmount: { $gt: 0 }
-  }).select('loanDate loanRemainingAmount');
+  }).select('loanDate loanAmount loanRemainingAmount');
 
   let loanInstallment = 0;
   if (loan) {
@@ -131,6 +132,7 @@ async function buildBalanceText(member) {
 
     const calculatedInterest = await interestCalculation(
       loan.loanDate,
+      loan.loanAmount,
       loan.loanRemainingAmount,
       lastIntPayment?.date,
       new Date()

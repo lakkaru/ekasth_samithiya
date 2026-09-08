@@ -105,11 +105,12 @@ export default function Search() {
   //calculating interest for loan according to payment date
   const calculateInterest = (
     loanDate,
+    loanAmount,
     remainingAmount,
     lastInterestPaymentDate,
     paymentDate
   ) => {
-    if (!loanDate || !remainingAmount || !paymentDate)
+    if (!loanDate || !loanAmount || !remainingAmount || !paymentDate)
       return { int: 0, penInt: 0 }
     // console.log("paymentDate: ", paymentDate)
     const loanDateObj = new Date(loanDate)
@@ -128,16 +129,17 @@ export default function Search() {
     }
     //getting installment
     let loanInstallment = 0
+    const monthlyPrincipal = loanAmount / 10
     // console.log("totalMonths:", totalMonths)
     // console.log("remainingAmount:", remainingAmount)
-    let principleShouldPay = (10000 / 10) * totalMonths
-    let totalPrinciplePaid = 10000 - remainingAmount
+    let principleShouldPay = monthlyPrincipal * totalMonths
+    let totalPrinciplePaid = loanAmount - remainingAmount
     //  console.log("principleShouldPay: ", principleShouldPay);
   // console.log("totalPrinciplePaid: ", totalPrinciplePaid);
     if (totalPrinciplePaid >= principleShouldPay) {
       loanInstallment = 0
     } else if (totalMonths <= 10) {
-      loanInstallment = totalMonths * 1000 - (10000 - remainingAmount)
+      loanInstallment = totalMonths * monthlyPrincipal - totalPrinciplePaid
       // console.log(loanInstallment)
     } else {
       loanInstallment = remainingAmount
@@ -214,6 +216,7 @@ export default function Search() {
 
             const calculatedInterest = calculateInterest(
               loanData.loanDate,
+              loanData.loanAmount,
               loanData.loanRemainingAmount,
               lastInterestPaymentDate,
               date

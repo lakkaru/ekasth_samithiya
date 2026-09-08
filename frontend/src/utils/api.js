@@ -8,9 +8,9 @@ import { navigate } from "gatsby";
 const API_BASE =
   process.env.GATSBY_API_BASE_URL ||
   process.env.REACT_APP_API_BASE_URL ||
-  "http://localhost:3001";
+  "https://wil.lakkaru.com";
 const api = axios.create({
-  baseURL: API_BASE, // Set your API base URL
+  baseURL: "https://wil-backend.lakkaru.com/", // Set your API base URL
 });
 
 // Add an interceptor to include the token in requests

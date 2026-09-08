@@ -7,8 +7,6 @@ import EventBusyIcon from '@mui/icons-material/EventBusy';
 import WorkOffIcon from '@mui/icons-material/WorkOff';
 import api from "../utils/api"
 
-const baseUrl = process.env.GATSBY_API_BASE_URL
-
 export default function Index() {
   const [freeMembers, setFreeMembers] = useState([])
   const [attendanceFree, setAttendanceFree] = useState([])
@@ -20,7 +18,7 @@ export default function Index() {
     const fetchFree = async () => {
       setLoadingFree(true)
       try {
-  const res = await api.get(`${baseUrl}/member/freePublic`)
+      const res = await api.get(`/member/freePublic`)
         const data = res.data
         if (data && data.success) {
           // Backwards-compatible: older endpoint returned `members`

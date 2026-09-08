@@ -359,11 +359,12 @@ async function getAllFinesOfMember(member_Id) {
 //calculate loan interest
 async function interestCalculation(
   loanDate,
+  loanAmount,
   remainingAmount,
   lastIntPaymentDate,
   paymentDate
 ) {
-  if (!loanDate || !remainingAmount || !paymentDate)
+  if (!loanDate || !loanAmount || !remainingAmount || !paymentDate)
     return { int: 0, penInt: 0 };
   const loanDateObj = new Date(loanDate);
   const lastIntPayDateObj = new Date(lastIntPaymentDate || loanDate);
@@ -380,13 +381,14 @@ async function interestCalculation(
   }
   //getting installment
   let loanInstallment = 0;
-  let principleShouldPay = (10000 / 10) * totalMonths;
-  let totalPrinciplePaid = 10000 - remainingAmount;
+  const monthlyPrincipal = loanAmount / 10;
+  let principleShouldPay = monthlyPrincipal * totalMonths;
+  let totalPrinciplePaid = loanAmount - remainingAmount;
   if (totalPrinciplePaid >= principleShouldPay) {
     loanInstallment = 0;
   }
   else if (totalMonths <= 10) {
-    loanInstallment = totalMonths * 1000 - (10000 - remainingAmount);
+    loanInstallment = totalMonths * monthlyPrincipal - totalPrinciplePaid;
   } else {
     loanInstallment = remainingAmount;
   }
@@ -516,6 +518,7 @@ async function memberLoanInfo(member_Id) {
     }));
     calculatedInterest = await interestCalculation(
       loan?.loanDate,
+      loan?.loanAmount,
       loan?.loanRemainingAmount,
       lastIntPaymentDate?.date,
       new Date()
@@ -801,6 +804,7 @@ exports.getMyLoan = async (req, res) => {
 
       const calculatedInterest = await interestCalculation(
         loan?.loanDate,
+        loan?.loanAmount,
         loan?.loanRemainingAmount,
         lastIntPaymentDate?.date,
         new Date()
@@ -2970,7 +2974,7 @@ exports.getAllMembersDue = async (req, res) => {
                 const loan = await Loan.findOne({
                     memberId: member._id,
                     loanRemainingAmount: { $gt: 0 }
-                }).select('loanDate loanRemainingAmount');
+                }).select('loanDate loanAmount loanRemainingAmount');
 
                 let loanInstallment = 0;
                 if (loan) {
@@ -2980,6 +2984,7 @@ exports.getAllMembersDue = async (req, res) => {
 
                     const calculatedInterest = await interestCalculation(
                         loan.loanDate,
+                        loan.loanAmount,
                         loan.loanRemainingAmount,
                         lastIntPayment?.date,
                         new Date()
