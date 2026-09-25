@@ -280,6 +280,7 @@ export default function FullDetails() {
                       regular: "සාමාන්‍ය",
                       "funeral-free": "අවමංගල්‍ය වැඩවලින් නිදහස්",
                       "attendance-free": "පැමිණීමෙන් නිදහස්",
+                      "paid-free": "මුදල් ගෙවීම මගින් නිදහස් වූ",
                       free: "නිදහස්",
                     }[rawStatus] || rawStatus || "-"
 

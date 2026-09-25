@@ -332,6 +332,7 @@ const CommonWorkAttendanceSheet = () => {
                           // Determine if member should be grayed out (only officers and status-based exemptions)
                           const isGrayedOut = member.status === 'free' || 
                                             member.status === 'attendance-free' ||
+                                            member.status === 'paid-free' ||
                                             member.isOfficer;
                           
                           // Determine if row should be blank (deactivated/deceased members)
@@ -410,6 +411,7 @@ const CommonWorkAttendanceSheet = () => {
                                   <Typography variant="caption" sx={{ color: '#888', fontSize: '8px', fontWeight: 'bold' }}>
                                     {member.status === 'free' ? 'නිදහස්' : 
                                      member.status === 'attendance-free' ? 'පැ.නිදහස්' :
+                                     member.status === 'paid-free' ? 'මු.නිදහස්' :
                                      member.isOfficer ? 'නිලධාරී' : ''}
                                   </Typography>
                                 ) : null}

@@ -154,7 +154,7 @@ export default function AttendanceViceSecretary() {
                     for (let c = 0; c < cols; c++) {
                       const slotNumber = c * rowsCount + r + 1
                       const m = byNumber[slotNumber] || null
-                      const isFree = m && (m.status === 'free' || m.status === 'attendance-free')
+                      const isFree = m && (m.status === 'free' || m.status === 'attendance-free' || m.status === 'paid-free')
                       cells.push(
                         <Box
                           component="td"

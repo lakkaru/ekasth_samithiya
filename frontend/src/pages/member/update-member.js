@@ -355,6 +355,7 @@ export default function UpdateMember() {
     { value: "regular", label: "සාමාන්‍ය" },
     { value: "funeral-free", label: "අවමංගල්‍ය වැඩවලින් නිදහස්" },
     { value: "attendance-free", label: "පැමිණීමෙන් නිදහස්" },
+    { value: "paid-free", label: "මුදල් ගෙවීම මගින් නිදහස් වූ" },
     { value: "free", label: "නිදහස්" },
     { value: "suspended", label: "තාවකාලිකව අත්හිටුවන ලද" },
     { value: "canceled", label: "අවලංගු කරන ලද" },

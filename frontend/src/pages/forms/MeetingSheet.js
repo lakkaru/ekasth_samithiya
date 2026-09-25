@@ -136,7 +136,7 @@ export default function MeetingSheet() {
     const id = i + 1
     const m = memberMap.get(id)
     return m
-      ? { member_id: id, hasConsecutiveAbsents: m.hasConsecutiveAbsents || false, noMember: false, attendanceFree: m.status === 'attendance-free' }
+      ? { member_id: id, hasConsecutiveAbsents: m.hasConsecutiveAbsents || false, noMember: false, attendanceFree: m.status === 'attendance-free' || m.status === 'free' || m.status === 'paid-free' }
       : { member_id: id, hasConsecutiveAbsents: false, noMember: true, attendanceFree: false }
   })
 

@@ -221,10 +221,10 @@ exports.updateFuneralAbsents = async (req, res) => {
       ...(currentFuneral.removedMembers || []).map(member => member.member_id)
     ];
     
-    // Get members with 'free' and 'attendance-free' status (they shouldn't get fines)
+    // Get members with 'free', 'attendance-free', and 'paid-free' status (they shouldn't get fines)
     const membersWithFreeStatus = await Member.find({
       member_id: { $in: newlyAbsent },
-      status: { $in: ['free', 'attendance-free'] }
+      status: { $in: ['free', 'attendance-free', 'paid-free'] }
     }).select('member_id');
     const freeStatusMemberIds = membersWithFreeStatus.map(member => member.member_id);
     

@@ -53,8 +53,8 @@ export default function CommonWorkAttChart({
           if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased) {
             return false // Inactive members are absent
           }
-          // Free members, attendance-free members, and officers are automatically present
-          if (memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || memberInfo.isOfficer) {
+          // Free members, attendance-free members, paid-free members, and officers are automatically present
+          if (memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || memberInfo.status === 'paid-free' || memberInfo.isOfficer) {
             return true
           }
           // Regular members based on initialAbsents
@@ -75,8 +75,8 @@ export default function CommonWorkAttChart({
         if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased) {
           return false // Inactive members are absent
         }
-        // Free members, attendance-free members, and officers are automatically present
-        if (memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || memberInfo.isOfficer) {
+        // Free members, attendance-free members, paid-free members, and officers are automatically present
+        if (memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || memberInfo.status === 'paid-free' || memberInfo.isOfficer) {
           return true
         }
         // Regular members based on initialAbsents
@@ -104,7 +104,7 @@ export default function CommonWorkAttChart({
     
     // Don't allow toggle for special status members or inactive members
     if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased || 
-        memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || 
+        memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || memberInfo.status === 'paid-free' || 
         memberInfo.isOfficer) {
       return
     }
@@ -122,7 +122,7 @@ export default function CommonWorkAttChart({
       
       // Keep current state for special status members, set to true for regular members
       if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased || 
-          memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || 
+          memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || memberInfo.status === 'paid-free' || 
           memberInfo.isOfficer) {
         return current
       }
@@ -139,7 +139,7 @@ export default function CommonWorkAttChart({
       
       // Keep current state for special status members, set to false for regular members
       if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased || 
-          memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || 
+          memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || memberInfo.status === 'paid-free' || 
           memberInfo.isOfficer) {
         return current
       }
@@ -157,7 +157,7 @@ export default function CommonWorkAttChart({
         
         // Only include regular members who are absent
         if (!checked && memberInfo && !memberInfo.isDeactivated && !memberInfo.isDeceased &&
-            memberInfo.status !== 'free' && memberInfo.status !== 'attendance-free' && 
+            memberInfo.status !== 'free' && memberInfo.status !== 'attendance-free' && memberInfo.status !== 'paid-free' && 
             !memberInfo.isOfficer) {
           return memberId
         }
@@ -192,6 +192,10 @@ export default function CommonWorkAttChart({
         isChecked = true
       } else if (memberInfo.status === 'attendance-free') {
         cellStatus = 'attendance-free'
+        isEnabled = false // Disabled but checked
+        isChecked = true
+      } else if (memberInfo.status === 'paid-free') {
+        cellStatus = 'paid-free'
         isEnabled = false // Disabled but checked
         isChecked = true
       } else if (memberInfo.isOfficer) {
@@ -323,6 +327,10 @@ export default function CommonWorkAttChart({
                   break
                 case 'attendance-free':
                   backgroundColor = "#ff9800" // Orange for attendance-free
+                  textColor = '#fff'
+                  break
+                case 'paid-free':
+                  backgroundColor = "#0288d1" // Blue for paid-free
                   textColor = '#fff'
                   break
                 case 'deactivated':

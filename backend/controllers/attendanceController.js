@@ -11,7 +11,7 @@ async function getActiveMemberIds() {
       { deactivated_at: { $exists: false } }, // No deactivatedDate field
       { deactivated_at: null },
     ],
-    status: { $nin: ["attendance-free", "free"] },
+    status: { $nin: ["attendance-free", "free", "paid-free"] },
   })
     .select("member_id")
     .sort("member_id");

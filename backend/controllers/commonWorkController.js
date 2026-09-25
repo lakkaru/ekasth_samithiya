@@ -2,14 +2,14 @@ const CommonWork = require("../models/CommonWork");
 const Member = require("../models/Member");
 const { getFineSettings } = require("../utils/settingsHelper");
 
-// Get active member IDs for common work (excludes free members, attendance-free members, and officers)
+// Get active member IDs for common work (excludes free members, attendance-free members, paid-free members, and officers)
 async function getActiveMemberIdsForCommonWork() {
   const members = await Member.find({
     $or: [
       { deactivated_at: { $exists: false } }, // No deactivatedDate field
       { deactivated_at: null },
     ],
-    status: { $nin: ["free", "attendance-free"] }, // Exclude free and attendance-free members
+    status: { $nin: ["free", "attendance-free", "paid-free"] }, // Exclude free, attendance-free, and paid-free members
     roles: { $not: { $elemMatch: { $in: ["chairman", "secretary", "treasurer", "loan-treasurer", "vice-secretary", "vice-chairman", "auditor"] } } }, // Exclude officers
   })
     .select("member_id")

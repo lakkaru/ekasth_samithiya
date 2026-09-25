@@ -92,6 +92,8 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
         return "#fff3cd" // Light yellow for attendance-free (always same color)
       } else if (cell.memberStatus.status === 'free') {
         return "#e6f3ff" // Light blue for free (distinct from present color)
+      } else if (cell.memberStatus.status === 'paid-free') {
+        return "#e0f7fa" // Light cyan for paid-free
       }
     }
     
@@ -103,9 +105,9 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
   const isCellDisabled = (cell) => {
     if (!cell.isEnabled) return true // Already disabled member
     
-    // Disable cells for 'attendance-free' and 'free' members
+    // Disable cells for 'attendance-free', 'free', and 'paid-free' members
     if (cell.memberStatus && cell.memberStatus.showStatus) {
-      return cell.memberStatus.status === 'attendance-free' || cell.memberStatus.status === 'free'
+      return cell.memberStatus.status === 'attendance-free' || cell.memberStatus.status === 'free' || cell.memberStatus.status === 'paid-free'
     }
     
     return false // Active members are editable
@@ -127,7 +129,7 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
       const memberId = memberIds[index];
       const memberStatus = statusMap[memberId];
       const isDisabled = memberStatus && memberStatus.showStatus && 
-        (memberStatus.status === 'attendance-free' || memberStatus.status === 'free');
+        (memberStatus.status === 'attendance-free' || memberStatus.status === 'free' || memberStatus.status === 'paid-free');
       
       return memberIdMap[memberId] && !isDisabled; // Only check enabled, non-disabled cells
     }));
@@ -139,7 +141,7 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
       const memberId = memberIds[index];
       const memberStatus = statusMap[memberId];
       const isDisabled = memberStatus && memberStatus.showStatus && 
-        (memberStatus.status === 'attendance-free' || memberStatus.status === 'free');
+        (memberStatus.status === 'attendance-free' || memberStatus.status === 'free' || memberStatus.status === 'paid-free');
       
       return isDisabled ? attendance[index] : false; // Keep disabled cells unchanged, uncheck others
     }));

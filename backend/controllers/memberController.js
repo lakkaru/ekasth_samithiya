@@ -1769,7 +1769,7 @@ exports.getMemberIdsForFuneralAttendance = async (req, res) => {
         { deactivated_at: { $exists: false } }, // No deactivatedDate field
         { deactivated_at: null },
       ],
-      status: { $nin: ["free", "attendance-free"] }, // Exclude free and attendance-free members
+      status: { $nin: ["free", "attendance-free", "paid-free"] }, // Exclude free, attendance-free, and paid-free members
       roles: {
         $not: {
           $elemMatch: {
@@ -1794,7 +1794,7 @@ exports.getMemberIdsForFuneralAttendance = async (req, res) => {
     const membersWithStatus = members.map((member) => ({
       member_id: member.member_id,
       status: member.status || 'active', // Default to 'active' if no status
-      showStatus: member.status === 'attendance-free' || member.status === 'free' // Only show these statuses
+      showStatus: member.status === 'attendance-free' || member.status === 'free' || member.status === 'paid-free' // Only show these statuses
     }));
 
     res.status(200).json({
@@ -1852,7 +1852,7 @@ exports.getMembersForMeetingAttendance = async (req, res) => {
         { deactivated_at: { $exists: false } }, // No deactivatedDate field
         { deactivated_at: null },
       ],
-      status: { $nin: ["attendance-free", "free"] },
+      status: { $nin: ["attendance-free", "free", "paid-free"] },
     })
       .select("member_id") // Select only the member_id field
       .sort("member_id"); // Sort by member_id
@@ -2871,11 +2871,13 @@ exports.getMembersStatusPublic = async (req, res) => {
     const buildQuery = (statusValue) => ({ status: statusValue, $and: baseAnd })
 
     const qFree = Member.find(buildQuery('free')).select('member_id name area').sort({ member_id: 1 })
+    const qPaidFree = Member.find(buildQuery('paid-free')).select('member_id name area').sort({ member_id: 1 })
     const qAttendance = Member.find(buildQuery('attendance-free')).select('member_id name area').sort({ member_id: 1 })
     const qFuneral = Member.find(buildQuery('funeral-free')).select('member_id name area').sort({ member_id: 1 })
 
     if (limit) {
       qFree.limit(limit)
+      qPaidFree.limit(limit)
       qAttendance.limit(limit)
       qFuneral.limit(limit)
     }
@@ -2883,17 +2885,19 @@ exports.getMembersStatusPublic = async (req, res) => {
     // Get total count of all active members (excluding deactivated/deceased)
     const totalActiveQuery = Member.countDocuments({ $and: baseAnd })
 
-    const [freeMembers, attendanceMembers, funeralMembers, totalActiveMembers] = await Promise.all([qFree.exec(), qAttendance.exec(), qFuneral.exec(), totalActiveQuery.exec()])
+    const [freeMembers, paidFreeMembers, attendanceMembers, funeralMembers, totalActiveMembers] = await Promise.all([qFree.exec(), qPaidFree.exec(), qAttendance.exec(), qFuneral.exec(), totalActiveQuery.exec()])
 
     res.status(200).json({
       success: true,
       counts: {
         free: freeMembers.length,
+        paidFree: paidFreeMembers.length,
         attendanceFree: attendanceMembers.length,
         funeralFree: funeralMembers.length,
         totalActive: totalActiveMembers
       },
       free: freeMembers,
+      paidFree: paidFreeMembers,
       attendanceFree: attendanceMembers,
       funeralFree: funeralMembers
     })

@@ -5,16 +5,27 @@ import { navigate } from "gatsby";
 // Prefer the Gatsby env var (used across the frontend). Fall back to REACT_APP if present.
 // During development, default to the local backend port so requests don't become
 // relative to the frontend origin when the env var is missing.
-const API_BASE =
-  process.env.GATSBY_API_BASE_URL ||
-  process.env.REACT_APP_API_BASE_URL ||
-  "https://wil.lakkaru.com";
+const getBaseURL = () => {
+  if (process.env.GATSBY_API_BASE_URL) {
+    const envUrl = process.env.GATSBY_API_BASE_URL;
+    return envUrl.endsWith('/') ? envUrl : `${envUrl}/`;
+  }
+  if (typeof window !== "undefined") {
+    const hostname = window.location.hostname;
+    if (hostname === "localhost" || hostname === "127.0.0.1") {
+      return "http://localhost:3001/";
+    }
+  }
+  return "https://wil-backend.lakkaru.com/";
+};
+
 const api = axios.create({
-  baseURL: "https://wil-backend.lakkaru.com/", // Set your API base URL
+  baseURL: getBaseURL(),
 });
 
-// Add an interceptor to include the token in requests
+// Add an interceptor to include the token and ensure correct baseURL in requests
 api.interceptors.request.use((config) => {
+  config.baseURL = getBaseURL();
   const token = localStorage.getItem("authToken");
   if (token) {
     config.headers["Authorization"] = `Bearer ${token}`;

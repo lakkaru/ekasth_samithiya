@@ -378,7 +378,8 @@ export default function Assignment() {
             member =>
               member.status !== "free" &&
               member.status !== "funeral-free" &&
-              member.status !== "attendance-free"
+              member.status !== "attendance-free" &&
+              member.status !== "paid-free"
           )
           
           // Remove admins
@@ -459,7 +460,8 @@ export default function Assignment() {
                      (member.member_id >= minMemberId && member.member_id <= segment1Max)) &&
                     (member.status === "free" ||
                       member.status === "funeral-free" ||
-                      member.status === "attendance-free")
+                      member.status === "attendance-free" ||
+                      member.status === "paid-free")
                 )
               } else {
                 // No wrapping - simple range check
@@ -469,7 +471,8 @@ export default function Assignment() {
                     member.member_id <= maxMemberId &&
                     (member.status === "free" ||
                       member.status === "funeral-free" ||
-                      member.status === "attendance-free")
+                      member.status === "attendance-free" ||
+                      member.status === "paid-free")
                 )
               }
               
@@ -590,7 +593,8 @@ export default function Assignment() {
                    (member.member_id >= minMemberId && member.member_id <= segment1Max)) &&
                   (member.status === "free" ||
                     member.status === "funeral-free" ||
-                    member.status === "attendance-free")
+                    member.status === "attendance-free" ||
+                    member.status === "paid-free")
               )
             } else {
               // No wrapping - simple range check
@@ -600,7 +604,8 @@ export default function Assignment() {
                   member.member_id <= maxMemberId &&
                   (member.status === "free" ||
                     member.status === "funeral-free" ||
-                    member.status === "attendance-free")
+                    member.status === "attendance-free" ||
+                    member.status === "paid-free")
               )
             }
             
