@@ -1,27 +1,26 @@
 import axios from "axios";
 import { navigate } from "gatsby";
 
-// Create Axios instance
-// Prefer the Gatsby env var (used across the frontend). Fall back to REACT_APP if present.
-// During development, default to the local backend port so requests don't become
-// relative to the frontend origin when the env var is missing.
+// API base URL is set per-environment via Gatsby env files:
+//   .env.development  →  http://localhost:3001   (used by: npm start / gatsby develop)
+//   .env.production   →  https://wil-backend.lakkaru.com  (used by: npm run build)
+//   .env              →  https://wil-backend.lakkaru.com  (fallback)
 const getBaseURL = () => {
-  if (process.env.GATSBY_API_BASE_URL) {
-    const envUrl = process.env.GATSBY_API_BASE_URL;
+  const envUrl = process.env.GATSBY_API_BASE_URL;
+  if (envUrl) {
     return envUrl.endsWith('/') ? envUrl : `${envUrl}/`;
   }
+  // If GATSBY_API_BASE_URL is somehow missing, log a clear error
   if (typeof window !== "undefined") {
-    const hostname = window.location.hostname;
-    if (hostname === "localhost" || hostname === "127.0.0.1") {
-      return "http://localhost:3001/";
-    }
+    console.error('[API] ❌ GATSBY_API_BASE_URL is not set! Check .env.development or .env.production');
   }
-  return "https://wil-backend.lakkaru.com/";
+  return '/'; // safe no-op fallback; requests will fail visibly rather than silently hitting wrong backend
 };
 
 const api = axios.create({
   baseURL: getBaseURL(),
 });
+
 
 // Add an interceptor to include the token and ensure correct baseURL in requests
 api.interceptors.request.use((config) => {

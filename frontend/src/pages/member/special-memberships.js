@@ -48,7 +48,7 @@ export default function SpecialMemberships() {
           setTotalActiveMembers(data.counts?.totalActive || 0)
         }
       } catch (e) {
-        console.error('Error loading free members', e)
+        console.error('Error loading free members:', e)
       } finally {
         setLoadingFree(false)
       }
@@ -67,7 +67,7 @@ export default function SpecialMemberships() {
           </Typography>
 
           <Grid container spacing={2.5} sx={{ pb: { xs: 4, sm: 6 } }}>
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid item xs={12} sm={6} md={6}>
               <Card elevation={4} sx={{ height: '100%', borderRadius: 2 }}>
                 <CardContent>
                   <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
@@ -87,7 +87,7 @@ export default function SpecialMemberships() {
                       <CircularProgress size={24} />
                     </Box>
                   ) : (
-                    <List dense sx={{ maxHeight: 300, overflowY: 'auto' }}>
+                    <List dense sx={{ maxHeight: 350, overflowY: 'auto' }}>
                       {freeMembers.length === 0 ? (
                         <ListItem>
                           <ListItemText primary="කිසිදු සාමාජිකයෙකු නැත" sx={{ textAlign: 'center', color: 'text.secondary', fontStyle: 'italic' }} />
@@ -106,7 +106,7 @@ export default function SpecialMemberships() {
               </Card>
             </Grid>
 
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid item xs={12} sm={6} md={6}>
               <Card elevation={4} sx={{ height: '100%', borderRadius: 2 }}>
                 <CardContent>
                   <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
@@ -126,7 +126,7 @@ export default function SpecialMemberships() {
                       <CircularProgress size={24} />
                     </Box>
                   ) : (
-                    <List dense sx={{ maxHeight: 300, overflowY: 'auto' }}>
+                    <List dense sx={{ maxHeight: 350, overflowY: 'auto' }}>
                       {paidFree.length === 0 ? (
                         <ListItem>
                           <ListItemText primary="කිසිදු සාමාජිකයෙකු නැත" sx={{ textAlign: 'center', color: 'text.secondary', fontStyle: 'italic' }} />
@@ -145,7 +145,7 @@ export default function SpecialMemberships() {
               </Card>
             </Grid>
 
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid item xs={12} sm={6} md={6}>
               <Card elevation={4} sx={{ height: '100%', borderRadius: 2 }}>
                 <CardContent>
                   <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
@@ -163,7 +163,7 @@ export default function SpecialMemberships() {
                       <CircularProgress size={24} />
                     </Box>
                   ) : (
-                    <List dense sx={{ maxHeight: 300, overflowY: 'auto' }}>
+                    <List dense sx={{ maxHeight: 350, overflowY: 'auto' }}>
                       {attendanceFree.length === 0 ? (
                         <ListItem>
                           <ListItemText primary="කිසිදු සාමාජිකයෙකු නැත" sx={{ textAlign: 'center', color: 'text.secondary', fontStyle: 'italic' }} />
@@ -182,7 +182,7 @@ export default function SpecialMemberships() {
               </Card>
             </Grid>
 
-            <Grid item xs={12} sm={6} md={3}>
+            <Grid item xs={12} sm={6} md={6}>
               <Card elevation={4} sx={{ height: '100%', borderRadius: 2 }}>
                 <CardContent>
                   <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
@@ -200,7 +200,7 @@ export default function SpecialMemberships() {
                       <CircularProgress size={24} />
                     </Box>
                   ) : (
-                    <List dense sx={{ maxHeight: 300, overflowY: 'auto' }}>
+                    <List dense sx={{ maxHeight: 350, overflowY: 'auto' }}>
                       {funeralFree.length === 0 ? (
                         <ListItem>
                           <ListItemText primary="කිසිදු සාමාජිකයෙකු නැත" sx={{ textAlign: 'center', color: 'text.secondary', fontStyle: 'italic' }} />

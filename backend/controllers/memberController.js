@@ -2857,7 +2857,7 @@ exports.getMembersStatusPublic = async (req, res) => {
 
     // Allow members who are not deceased, OR deceased but whose membership continues because
     // they still have at least one living dependent registered in the system.
-    const continuingMemberIds = await getDeceasedMembersWithLivingDependents();
+    const continuingMemberIds = await getDeceasedMembersWithLivingDependents()
     const noDeathCondition = {
       $or: [
         { dateOfDeath: { $exists: false } },
@@ -2870,10 +2870,10 @@ exports.getMembersStatusPublic = async (req, res) => {
 
     const buildQuery = (statusValue) => ({ status: statusValue, $and: baseAnd })
 
-    const qFree = Member.find(buildQuery('free')).select('member_id name area').sort({ member_id: 1 })
-    const qPaidFree = Member.find(buildQuery('paid-free')).select('member_id name area').sort({ member_id: 1 })
-    const qAttendance = Member.find(buildQuery('attendance-free')).select('member_id name area').sort({ member_id: 1 })
-    const qFuneral = Member.find(buildQuery('funeral-free')).select('member_id name area').sort({ member_id: 1 })
+    const qFree = Member.find(buildQuery('free')).select('member_id name area status').sort({ member_id: 1 })
+    const qPaidFree = Member.find(buildQuery('paid-free')).select('member_id name area status').sort({ member_id: 1 })
+    const qAttendance = Member.find(buildQuery('attendance-free')).select('member_id name area status').sort({ member_id: 1 })
+    const qFuneral = Member.find(buildQuery('funeral-free')).select('member_id name area status').sort({ member_id: 1 })
 
     if (limit) {
       qFree.limit(limit)
@@ -2885,7 +2885,13 @@ exports.getMembersStatusPublic = async (req, res) => {
     // Get total count of all active members (excluding deactivated/deceased)
     const totalActiveQuery = Member.countDocuments({ $and: baseAnd })
 
-    const [freeMembers, paidFreeMembers, attendanceMembers, funeralMembers, totalActiveMembers] = await Promise.all([qFree.exec(), qPaidFree.exec(), qAttendance.exec(), qFuneral.exec(), totalActiveQuery.exec()])
+    const [freeMembers, paidFreeMembers, attendanceMembers, funeralMembers, totalActiveMembers] = await Promise.all([
+      qFree.exec(),
+      qPaidFree.exec(),
+      qAttendance.exec(),
+      qFuneral.exec(),
+      totalActiveQuery.exec()
+    ])
 
     res.status(200).json({
       success: true,
