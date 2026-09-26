@@ -17,7 +17,7 @@ router.get('/admin-structure', async (req, res) => {
     
     // Get main officers from Admin collection
     const mainOfficers = [];
-    const officerRoles = ['chairman', 'secretary', 'viceChairman', 'viceSecretary', 'treasurer', 'loanTreasurer', 'auditor', 'speakerHandler'];
+    const officerRoles = ['chairman', 'secretary', 'viceChairman', 'viceSecretary', 'treasurer', 'loanTreasurer', 'auditor', 'speakerHandler', 'cemeteryInspector'];
     
     for (const role of officerRoles) {
       if (admin[role] && admin[role].memberId) {
@@ -115,7 +115,7 @@ router.put('/assign-role', async (req, res) => {
     }
 
     // Remove member from all current positions first
-    const officerRoles = ['chairman', 'secretary', 'viceChairman', 'viceSecretary', 'treasurer', 'loanTreasurer', 'auditor', 'speakerHandler'];
+    const officerRoles = ['chairman', 'secretary', 'viceChairman', 'viceSecretary', 'treasurer', 'loanTreasurer', 'auditor', 'speakerHandler', 'cemeteryInspector'];
     officerRoles.forEach(role => {
       if (admin[role] && admin[role].memberId === member_id) {
         admin[role] = { memberId: null, name: "" };

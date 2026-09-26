@@ -57,6 +57,7 @@ const RoleManagement = () => {
     { value: "loanTreasurer", label: "Loan Treasurer", color: "#c2185b" },
     { value: "auditor", label: "Auditor", color: "#00796b" },
     { value: "speakerHandler", label: "Speaker Handler", color: "#455a64" },
+    { value: "cemeteryInspector", label: "Cemetery Inspector", color: "#8e24aa" },
   ]
 
   const areaRoles = [

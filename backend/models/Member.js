@@ -115,7 +115,8 @@ const MemberSchema = new Schema(
         "vice-secretary",
         "vice-chairman",
         "auditor",
-        "speaker-handler"
+        "speaker-handler",
+        "cemetery-inspector"
       ],
       default: ["member"], // Default role is "member"
     },

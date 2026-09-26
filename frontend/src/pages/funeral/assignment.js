@@ -345,7 +345,8 @@ export default function Assignment() {
                 admin.viceSecretary?.memberId,
                 admin.viceChairman?.memberId,
                 admin.auditor?.memberId,
-                admin.speakerHandler?.memberId
+                admin.speakerHandler?.memberId,
+                admin.cemeteryInspector?.memberId
               ].filter(Boolean)
               
               // Only add area admins and helpers from the deceased member's area
@@ -387,9 +388,9 @@ export default function Assignment() {
             member => !allAdmins.includes(member.member_id)
           )
           
-          // Remove speaker-handlers from funeral assignments
+          // Remove speaker-handlers and cemetery-inspectors from funeral assignments
           const eligibleMembers = membersWithoutAdmins.filter(
-            member => !member.roles || !member.roles.includes("speaker-handler")
+            member => !member.roles || (!member.roles.includes("speaker-handler") && !member.roles.includes("cemetery-inspector"))
           )
           
           if (eligibleMembers.length === 0) {

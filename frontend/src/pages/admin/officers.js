@@ -74,7 +74,8 @@ const OfficersPage = () => {
     { value: 'treasurer', label: 'Treasurer (භාණ්ඩාගාරික)', icon: '💰' },
     { value: 'loan-treasurer', label: 'Loan Treasurer (ණය භාණ්ඩාගාරික)', icon: '🏦' },
     { value: 'auditor', label: 'Auditor (විගණකරු)', icon: '🔍' },
-    { value: 'speaker-handler', label: 'Speaker Handler (ශ්‍රවණාගාර භාරකරු)', icon: '📢' }
+    { value: 'speaker-handler', label: 'Speaker Handler (ශ්‍රවණාගාර භාරකරු)', icon: '📢' },
+    { value: 'cemetery-inspector', label: 'Cemetery Inspector (සොහොන්පිටි වැඩ පරීක්ෂක)', icon: '⛏️' }
   ]
 
   useEffect(() => {

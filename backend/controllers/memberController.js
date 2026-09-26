@@ -1541,6 +1541,9 @@ exports.getAdminsForFuneral = async (req, res) => {
         viceSecretary: 1,
         treasurer: 1,
         loanTreasurer: 1,
+        auditor: 1,
+        speakerHandler: 1,
+        cemeteryInspector: 1,
         "areaAdmins.$": 1, // Return only the matching areaAdmin
       }
     ).lean();
@@ -1554,6 +1557,9 @@ exports.getAdminsForFuneral = async (req, res) => {
         result.viceSecretary?.memberId,
         result.treasurer?.memberId,
         result.loanTreasurer?.memberId,
+        result.auditor?.memberId,
+        result.speakerHandler?.memberId,
+        result.cemeteryInspector?.memberId,
       ];
 
       // If an areaAdmin is found, add its memberId and helpers' memberIds

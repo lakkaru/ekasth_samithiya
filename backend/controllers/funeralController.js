@@ -242,6 +242,7 @@ exports.updateFuneralAbsents = async (req, res) => {
       if (adminStructure.loanTreasurer?.memberId) officerMemberIds.push(adminStructure.loanTreasurer.memberId);
       // Note: auditor is removed from exclusion - they should be fined for funeral absence
       if (adminStructure.speakerHandler?.memberId) officerMemberIds.push(adminStructure.speakerHandler.memberId);
+      if (adminStructure.cemeteryInspector?.memberId) officerMemberIds.push(adminStructure.cemeteryInspector.memberId);
       
       // Extract member IDs from area admins (including helpers) - only for deceased member's area
       if (adminStructure.areaAdmins && deceasedMemberArea) {
