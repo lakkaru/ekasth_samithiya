@@ -493,6 +493,34 @@ const FuneralAttendanceSheet = () => {
                                 </React.Fragment>
                               );
                             })}
+                            {/* Attendance count summary box at bottom of each 50-member printing column */}
+                            <React.Fragment key="col-count-summary">
+                              <Box sx={{
+                                gridColumn: '1 / span 3',
+                                textAlign: 'right',
+                                border: '1px solid #333',
+                                borderTop: '2px solid #333',
+                                p: 0.4,
+                                pr: 1,
+                                fontSize: '11px',
+                                fontWeight: 'bold',
+                                bgcolor: '#f5f5f5'
+                              }}>
+                                පැමිණීම (Count):
+                              </Box>
+                              <Box sx={{
+                                textAlign: 'center',
+                                border: '1px solid #333',
+                                borderLeft: 'none',
+                                borderTop: '2px solid #333',
+                                p: 0.4,
+                                fontSize: '11px',
+                                fontWeight: 'bold',
+                                bgcolor: '#f5f5f5'
+                              }}>
+                                ..........
+                              </Box>
+                            </React.Fragment>
                           </Box>
                         </Box>
                       );
