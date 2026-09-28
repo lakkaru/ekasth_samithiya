@@ -1,6 +1,22 @@
 import React, { useState, useEffect } from "react"
-import { Box, Typography, Button, Checkbox, Paper, Grid2, CircularProgress, Chip } from "@mui/material"
-import BasicDatePicker from "./basicDatePicker"
+import {
+  Box,
+  Typography,
+  Button,
+  Checkbox,
+  Paper,
+  Grid2,
+  CircularProgress,
+  Chip,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  TextField,
+  IconButton,
+  Alert
+} from "@mui/material"
+import { Edit as EditIcon, Settings as SettingsIcon, RotateLeft as RotateLeftIcon, Add as AddIcon, Delete as DeleteIcon } from "@mui/icons-material"
 
 import dayjs from "dayjs"
 import Axios from "axios"
@@ -12,17 +28,105 @@ const AuthComponent = loadable(() =>
   import("../../components/common/AuthComponent")
 )
 
-// const Axios = require("axios")
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
+const DEFAULT_FUNERAL_RANGES = [
+  { startId: 1, endId: 45 },
+  { startId: 46, endId: 100 },
+  { startId: 101, endId: 151 },
+  { startId: 152, endId: 200 },
+  { startId: 201, endId: 244 },
+  { startId: 245, endId: 300 }
+]
+
 export default function FuneralAttChart({ chartName, saveAttendance, initialAbsents = [], loading = false, finedMembers = [] }) {
-  const COLUMN_SIZE = 50 // 50 cells per printing column (2 columns per 100-member page)
   const [memberIds, setMemberIds] = useState([])
   const [membersWithStatus, setMembersWithStatus] = useState([])
   const [attendance, setAttendance] = useState([])
   const [memberIdMap, setMemberIdMap] = useState({}) // Map for quick lookup
   const [statusMap, setStatusMap] = useState({}) // Map for member statuses
   const [finedMemberIds, setFinedMemberIds] = useState(new Set())
+
+  // Custom column ranges state with localStorage persistence
+  const [customRanges, setCustomRanges] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("funeral_column_ranges")
+        if (saved) {
+          const parsed = JSON.parse(saved)
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed
+        }
+      } catch (e) {}
+    }
+    return DEFAULT_FUNERAL_RANGES
+  })
+
+  // Range editor dialog states
+  const [isRangeDialogOpen, setIsRangeDialogOpen] = useState(false)
+  const [editingRanges, setEditingRanges] = useState([])
+  const [rangeError, setRangeError] = useState("")
+
+  const openRangeDialog = () => {
+    setEditingRanges(JSON.parse(JSON.stringify(customRanges)))
+    setRangeError("")
+    setIsRangeDialogOpen(true)
+  }
+
+  const handleSaveRanges = () => {
+    for (let i = 0; i < editingRanges.length; i++) {
+      const r = editingRanges[i]
+      const start = parseInt(r.startId, 10)
+      const end = parseInt(r.endId, 10)
+      if (isNaN(start) || isNaN(end) || start <= 0 || end <= 0) {
+        setRangeError(`තීරුව ${i + 1} සඳහා වලංගු අංක ඇතුළත් කරන්න.`)
+        return
+      }
+      if (start > end) {
+        setRangeError(`තීරුව ${i + 1}: ආරම්භක අංකය (${start}) අවසාන අංකයට (${end}) වඩා වැඩි විය නොහැක.`)
+        return
+      }
+    }
+    const formatted = editingRanges.map(r => ({
+      startId: parseInt(r.startId, 10),
+      endId: parseInt(r.endId, 10)
+    }))
+    setCustomRanges(formatted)
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("funeral_column_ranges", JSON.stringify(formatted))
+      } catch (e) {}
+    }
+    setIsRangeDialogOpen(false)
+  }
+
+  const handleResetRanges = () => {
+    setCustomRanges(DEFAULT_FUNERAL_RANGES)
+    setEditingRanges(JSON.parse(JSON.stringify(DEFAULT_FUNERAL_RANGES)))
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.removeItem("funeral_column_ranges")
+      } catch (e) {}
+    }
+    setRangeError("")
+  }
+
+  const handleAddRangeRow = () => {
+    const last = editingRanges[editingRanges.length - 1]
+    const nextStart = last ? parseInt(last.endId, 10) + 1 : 1
+    const nextEnd = nextStart + 49
+    setEditingRanges([...editingRanges, { startId: nextStart, endId: nextEnd }])
+  }
+
+  const handleDeleteRangeRow = (idx) => {
+    if (editingRanges.length <= 1) return
+    setEditingRanges(editingRanges.filter((_, i) => i !== idx))
+  }
+
+  const handleRangeInputChange = (idx, field, value) => {
+    const next = [...editingRanges]
+    next[idx] = { ...next[idx], [field]: value }
+    setEditingRanges(next)
+  }
 
   useEffect(() => {
     api.get(`${baseUrl}/member/getMemberIdsForFuneralAttendance`).then(
@@ -143,7 +247,7 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
     }));
   }
 
-  // Check all checkboxes in a specific 50-member printing column
+  // Check all checkboxes in a specific printing column
   const handleCheckColumn = (startId, endId) => {
     setAttendance(prev => {
       const next = [...prev]
@@ -161,7 +265,7 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
     })
   }
 
-  // Uncheck all checkboxes in a specific 50-member printing column
+  // Uncheck all checkboxes in a specific printing column
   const handleUncheckColumn = (startId, endId) => {
     setAttendance(prev => {
       const next = [...prev]
@@ -187,31 +291,21 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
     saveAttendance({ absentMemberIds })
   }
 
-  // Generate fine-tuned cells grouped into exact printing column ranges:
-  // Col 1: 1 - 45 (Page 1, Col 1)
-  // Col 2: 46 - 100 (Page 1, Col 2)
-  // Col 3: 101 - 151 (Page 2, Col 1)
-  // Col 4: 152 - 200 (Page 2, Col 2)
-  // Col 5: 201 - 244 (Page 3, Col 1)
-  // Col 6: 245 - 300+ (Page 3, Col 2)
+  // Generate fine-tuned cells grouped into exact printing column ranges
   const getFuneralColumnRanges = (maxId) => {
-    const baseRanges = [
-      { startId: 1, endId: 45 },
-      { startId: 46, endId: 100 },
-      { startId: 101, endId: 151 },
-      { startId: 152, endId: 200 },
-      { startId: 201, endId: 244 },
-      { startId: 245, endId: 300 }
-    ]
+    const ranges = customRanges.map(r => ({ ...r }))
+    if (!ranges.length) return DEFAULT_FUNERAL_RANGES
 
-    const ranges = [...baseRanges]
-    let currentStart = 301
-    while (currentStart <= maxId) {
-      ranges.push({
-        startId: currentStart,
-        endId: currentStart + 49
-      })
-      currentStart += 50
+    const highestConfiguredEnd = Math.max(...ranges.map(r => r.endId))
+    if (maxId > highestConfiguredEnd) {
+      let currentStart = highestConfiguredEnd + 1
+      while (currentStart <= maxId) {
+        ranges.push({
+          startId: currentStart,
+          endId: currentStart + 49
+        })
+        currentStart += 50
+      }
     }
     return ranges
   }
@@ -307,18 +401,27 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
         </Typography>
       </Box>
 
-      {/* Buttons to check/uncheck all */}
-      <Box sx={{ display: "flex", justifyContent: "center", marginBottom: 2 }}>
+      {/* Buttons to check/uncheck all and edit column ranges */}
+      <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 2, marginBottom: 2, flexWrap: "wrap" }}>
         <Button
           onClick={handleCheckAll}
           variant="contained"
           color="primary"
-          sx={{ marginRight: 2 }}
+          disabled={loading}
         >
           Check All
         </Button>
-        <Button onClick={handleUncheckAll} variant="outlined" color="secondary">
+        <Button onClick={handleUncheckAll} variant="outlined" color="secondary" disabled={loading}>
           Uncheck All
+        </Button>
+        <Button
+          onClick={openRangeDialog}
+          variant="outlined"
+          color="info"
+          startIcon={<SettingsIcon />}
+          sx={{ fontWeight: 600 }}
+        >
+          තීරු සීමා වෙනස් කරන්න (Edit Ranges)
         </Button>
       </Box>
 
@@ -346,8 +449,8 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
             {/* Left-Side Column Attendance Summary Box */}
             <Box
               sx={{
-                minWidth: { xs: '100%', md: 175 },
-                maxWidth: { md: 195 },
+                minWidth: { xs: '100%', md: 180 },
+                maxWidth: { md: 200 },
                 backgroundColor: '#f8fafc',
                 border: '2px solid #1976d2',
                 borderRadius: 2,
@@ -358,11 +461,17 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
                 alignItems: 'center',
                 boxShadow: '0 2px 8px rgba(25, 118, 210, 0.08)',
                 flexShrink: 0,
+                position: 'relative'
               }}
             >
-              <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#1565c0', textAlign: 'center' }}>
-                තීරුව {chunk.colIndex} ({chunk.startId} - {chunk.endId})
-              </Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.5, width: '100%' }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#1565c0', textAlign: 'center' }}>
+                  තීරුව {chunk.colIndex} ({chunk.startId} - {chunk.endId})
+                </Typography>
+                <IconButton size="small" onClick={openRangeDialog} title="Edit Range Numbers" sx={{ p: 0.3, color: '#1976d2' }}>
+                  <EditIcon sx={{ fontSize: 16 }} />
+                </IconButton>
+              </Box>
               <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.72rem', mb: 0.5 }}>
                 Page {chunk.pageIndex} - Column {chunk.pageColIndex}
               </Typography>
@@ -489,6 +598,105 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
           {loading ? <CircularProgress size={24} color="inherit" /> : "පැමිණීම සුරකින්න"}
         </Button>
       </Box>
+
+      {/* Column Ranges Editor Dialog */}
+      <Dialog
+        open={isRangeDialogOpen}
+        onClose={() => setIsRangeDialogOpen(false)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span>තීරු සීමා අංක වෙනස් කිරීම (Edit Column Ranges)</span>
+          <Button
+            size="small"
+            color="warning"
+            startIcon={<RotateLeftIcon />}
+            onClick={handleResetRanges}
+          >
+            Reset
+          </Button>
+        </DialogTitle>
+
+        <DialogContent dividers>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            නව සාමාජිකයන් එකතු වීමත් සමඟ මුද්‍රණ තීරුවල ආරම්භක සහ අවසාන සාමාජික අංක වෙනස් කළ හැක.
+          </Typography>
+
+          {rangeError && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {rangeError}
+            </Alert>
+          )}
+
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+            {editingRanges.map((range, idx) => (
+              <Box
+                key={idx}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 1.5,
+                  p: 1,
+                  backgroundColor: '#f9fafb',
+                  borderRadius: 1,
+                  border: '1px solid #e5e7eb'
+                }}
+              >
+                <Typography variant="subtitle2" sx={{ width: 90, fontWeight: 700 }}>
+                  තීරුව {idx + 1}
+                </Typography>
+                <TextField
+                  label="Start ID"
+                  type="number"
+                  size="small"
+                  value={range.startId}
+                  onChange={(e) => handleRangeInputChange(idx, 'startId', e.target.value)}
+                  sx={{ width: 100 }}
+                />
+                <Typography variant="body2">-</Typography>
+                <TextField
+                  label="End ID"
+                  type="number"
+                  size="small"
+                  value={range.endId}
+                  onChange={(e) => handleRangeInputChange(idx, 'endId', e.target.value)}
+                  sx={{ width: 100 }}
+                />
+                {editingRanges.length > 1 && (
+                  <IconButton
+                    size="small"
+                    color="error"
+                    onClick={() => handleDeleteRangeRow(idx)}
+                    title="Delete column range"
+                  >
+                    <DeleteIcon fontSize="small" />
+                  </IconButton>
+                )}
+              </Box>
+            ))}
+
+            <Button
+              variant="outlined"
+              startIcon={<AddIcon />}
+              onClick={handleAddRangeRow}
+              sx={{ mt: 1, alignSelf: 'flex-start' }}
+            >
+              තීරුවක් එකතු කරන්න (Add Column)
+            </Button>
+          </Box>
+        </DialogContent>
+
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={() => setIsRangeDialogOpen(false)} color="inherit">
+            අවලංගු කරන්න (Cancel)
+          </Button>
+          <Button onClick={handleSaveRanges} variant="contained" color="primary">
+            සුරකින්න (Save Ranges)
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   )
 }
+
