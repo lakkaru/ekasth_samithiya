@@ -17,7 +17,7 @@ const AuthComponent = loadable(() =>
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
 export default function AttendanceChart({ chartName, saveAttendance, onMeetingDataChange, finedMembers = [] }) {
-  const chunkSize = 300 // Define 300 cells per group
+  const COLUMN_SIZE = 28 // 28 members per printing column
   const [memberIds, setMemberIds] = useState([])
   const [attendance, setAttendance] = useState([])
   const [selectedDate, setSelectedDate] = useState(dayjs()) // Initialize with today's date
@@ -121,6 +121,34 @@ export default function AttendanceChart({ chartName, saveAttendance, onMeetingDa
     setMessage({ type: '', text: '' })
   }
 
+  // Check all checkboxes in a specific printing column
+  const handleCheckColumn = (startId, endId) => {
+    setAttendance(prev => {
+      const next = [...prev]
+      memberIds.forEach((id, idx) => {
+        if (id >= startId && id <= endId && memberIdMap[id]) {
+          next[idx] = true
+        }
+      })
+      return next
+    })
+    setMessage({ type: '', text: '' })
+  }
+
+  // Uncheck all checkboxes in a specific printing column
+  const handleUncheckColumn = (startId, endId) => {
+    setAttendance(prev => {
+      const next = [...prev]
+      memberIds.forEach((id, idx) => {
+        if (id >= startId && id <= endId) {
+          next[idx] = false
+        }
+      })
+      return next
+    })
+    setMessage({ type: '', text: '' })
+  }
+
   const handleSubmit = async () => {
     setIsLoading(true)
     setMessage({ type: '', text: '' })
@@ -170,8 +198,10 @@ export default function AttendanceChart({ chartName, saveAttendance, onMeetingDa
     return cell.isChecked ? "#e0fffa" : "#FF6600" // Present (light cyan) and Absent (orange)
   }
 
-  // Generate cells based on maximum member ID, disabling invalid memberIds
-  const totalCells = Math.ceil(Math.max(...memberIds) / chunkSize) * chunkSize
+  // Generate cells based on maximum member ID, grouped by 28-member printing columns
+  const maxMemberId = memberIds.length ? Math.max(...memberIds) : 0
+  const totalCells = Math.max(COLUMN_SIZE, Math.ceil(maxMemberId / COLUMN_SIZE) * COLUMN_SIZE)
+  
   const cells = Array.from({ length: totalCells }, (_, i) => ({
     id: i + 1,
     isEnabled: memberIdMap[i + 1] || false,
@@ -180,9 +210,25 @@ export default function AttendanceChart({ chartName, saveAttendance, onMeetingDa
       : false,
   }))
 
-  const chunks = Array.from(
-    { length: Math.ceil(cells.length / chunkSize) },
-    (_, i) => cells.slice(i * chunkSize, (i + 1) * chunkSize)
+  const columnChunks = Array.from(
+    { length: Math.ceil(cells.length / COLUMN_SIZE) },
+    (_, i) => {
+      const chunkCells = cells.slice(i * COLUMN_SIZE, (i + 1) * COLUMN_SIZE)
+      const startId = i * COLUMN_SIZE + 1
+      const endId = (i + 1) * COLUMN_SIZE
+      const activeMembers = chunkCells.filter(c => c.isEnabled)
+      const presentMembers = activeMembers.filter(c => c.isChecked)
+      const absentMembers = activeMembers.filter(c => !c.isChecked)
+      return {
+        colIndex: i + 1,
+        startId,
+        endId,
+        cells: chunkCells,
+        activeCount: activeMembers.length,
+        presentCount: presentMembers.length,
+        absentCount: absentMembers.length,
+      }
+    }
   )
 
   return (
@@ -223,7 +269,7 @@ export default function AttendanceChart({ chartName, saveAttendance, onMeetingDa
       )}
 
       {/* Total Attendance */}
-      <Typography variant="h6" align="center" gutterBottom>
+      <Typography variant="h6" align="center" gutterBottom sx={{ fontWeight: 700 }}>
         Total Attendance: {totalAttendance} / {memberIds.length}
       </Typography>
 
@@ -280,41 +326,150 @@ export default function AttendanceChart({ chartName, saveAttendance, onMeetingDa
         </Button>
       </Box>
 
-      {/* Render groups */}
-      {chunks.map((chunk, chunkIndex) => (
-        <Paper key={chunkIndex} sx={{ padding: 2, marginBottom: 2 }}>
-          <Grid2 container spacing={1} justifyContent="center">
-            {chunk.map(cell => (
-              <Grid2 key={cell.id}>
-                <Box
-                  sx={{
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    border: "2px solid #ddd",
-                    padding: 1,
-                    width: 50,
-                    height: 50,
-                    justifyContent: "center",
-                    borderRadius: "4px",
-                    backgroundColor: getCellBackgroundColor(cell),
-                    opacity: isLoading ? 0.6 : 1,
-                  }}
+      {/* Render groups matching 28-member printing columns */}
+      {columnChunks.map(chunk => (
+        <Paper
+          key={chunk.colIndex}
+          elevation={2}
+          sx={{
+            padding: 2,
+            marginBottom: 2.5,
+            borderRadius: 2,
+            border: '1px solid #e0e0e0',
+            backgroundColor: '#ffffff',
+          }}
+        >
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: { xs: 'column', md: 'row' },
+              alignItems: { xs: 'stretch', md: 'center' },
+              gap: 2,
+            }}
+          >
+            {/* Left-Side Column Attendance Summary Box */}
+            <Box
+              sx={{
+                minWidth: { xs: '100%', md: 175 },
+                maxWidth: { md: 195 },
+                backgroundColor: '#f8fafc',
+                border: '2px solid #1976d2',
+                borderRadius: 2,
+                padding: 1.5,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                alignItems: 'center',
+                boxShadow: '0 2px 8px rgba(25, 118, 210, 0.08)',
+                flexShrink: 0,
+              }}
+            >
+              <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#1565c0', textAlign: 'center' }}>
+                තීරුව {chunk.colIndex} ({chunk.startId} - {chunk.endId})
+              </Typography>
+              <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.72rem', mb: 0.5 }}>
+                Printing Column {chunk.colIndex}
+              </Typography>
+
+              <Box
+                sx={{
+                  backgroundColor: '#e8f5e9',
+                  border: '1px solid #a5d6a7',
+                  borderRadius: 1.5,
+                  padding: '4px 10px',
+                  textAlign: 'center',
+                  width: '100%',
+                  my: 0.5,
+                }}
+              >
+                <Typography variant="caption" display="block" sx={{ color: '#2e7d32', fontWeight: 700, fontSize: '0.72rem' }}>
+                  පැමිණීම (Present)
+                </Typography>
+                <Typography variant="h5" sx={{ fontWeight: 800, color: '#1b5e20', lineHeight: 1.2 }}>
+                  {chunk.presentCount} <Typography component="span" variant="body2" sx={{ color: '#388e3c', fontWeight: 700 }}>/ {chunk.activeCount}</Typography>
+                </Typography>
+              </Box>
+
+              {chunk.absentCount > 0 && (
+                <Typography variant="caption" sx={{ color: '#d32f2f', fontWeight: 700, mt: 0.3 }}>
+                  නොපැමිණි (Absent): {chunk.absentCount}
+                </Typography>
+              )}
+
+              {/* Quick toggle controls for column */}
+              <Box sx={{ display: 'flex', gap: 0.5, mt: 1, width: '100%' }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="primary"
+                  onClick={() => handleCheckColumn(chunk.startId, chunk.endId)}
+                  disabled={isLoading}
+                  sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0, fontWeight: 700 }}
                 >
-                  <Typography variant="body2" sx={{ marginBottom: 0.5 }}>
-                    {cell.id} {/* Cell number */}
-                  </Typography>
-                  <Checkbox
-                    checked={cell.isChecked}
-                    disabled={!cell.isEnabled || isLoading}
-                    onChange={() => handleToggle(memberIds.indexOf(cell.id))}
-                    size="small"
-                    color="primary"
-                  />
-                </Box>
+                  Check
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="secondary"
+                  onClick={() => handleUncheckColumn(chunk.startId, chunk.endId)}
+                  disabled={isLoading}
+                  sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0 }}
+                >
+                  Uncheck
+                </Button>
+              </Box>
+            </Box>
+
+            {/* Member Cells Grid (28 cells per block) */}
+            <Box sx={{ flexGrow: 1 }}>
+              <Grid2 container spacing={1} justifyContent="flex-start">
+                {chunk.cells.map(cell => {
+                  const isLastInCol = cell.id % COLUMN_SIZE === 0
+                  return (
+                    <Grid2 key={cell.id}>
+                      <Box
+                        sx={{
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          border: isLastInCol ? "2px solid #1976d2" : "2px solid #ddd",
+                          padding: 0.5,
+                          width: 48,
+                          height: 52,
+                          justifyContent: "center",
+                          borderRadius: "4px",
+                          backgroundColor: getCellBackgroundColor(cell),
+                          opacity: isLoading ? 0.6 : 1,
+                          boxShadow: isLastInCol ? '0 0 4px rgba(25, 118, 210, 0.4)' : 'none'
+                        }}
+                      >
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            marginBottom: 0.2,
+                            fontWeight: isLastInCol ? 800 : 500,
+                            fontSize: '0.8rem',
+                            color: isLastInCol ? '#1565c0' : 'inherit'
+                          }}
+                        >
+                          {cell.id}
+                        </Typography>
+                        <Checkbox
+                          checked={cell.isChecked}
+                          disabled={!cell.isEnabled || isLoading}
+                          onChange={() => handleToggle(memberIds.indexOf(cell.id))}
+                          size="small"
+                          color="primary"
+                          sx={{ p: 0 }}
+                        />
+                      </Box>
+                    </Grid2>
+                  )
+                })}
               </Grid2>
-            ))}
-          </Grid2>
+            </Box>
+          </Box>
         </Paper>
       ))}
 
@@ -339,3 +494,4 @@ export default function AttendanceChart({ chartName, saveAttendance, onMeetingDa
     </Box>
   )
 }
+

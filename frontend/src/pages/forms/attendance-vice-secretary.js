@@ -184,6 +184,34 @@ export default function AttendanceViceSecretary() {
                       </Box>
                     )
                   }
+
+                  // Total count row at the bottom of each 28-member column
+                  const countCells = []
+                  for (let c = 0; c < cols; c++) {
+                    countCells.push(
+                      <Box
+                        component="td"
+                        key={`count-c-${c}`}
+                        sx={{
+                          border: '2px solid #888',
+                          padding: '6px 4px',
+                          textAlign: 'center',
+                          backgroundColor: '#f5f5f5',
+                          fontWeight: 700,
+                          fontSize: '0.9rem',
+                          color: '#333'
+                        }}
+                      >
+                        පැමිණීම: ........
+                      </Box>
+                    )
+                  }
+                  tableRows.push(
+                    <Box component="tr" key="r-count-summary" sx={{ pageBreakInside: 'avoid' }}>
+                      {countCells}
+                    </Box>
+                  )
+
                   return tableRows
                 })()
               }
