@@ -2767,7 +2767,7 @@ exports.getMembersForCollection = async (req, res) => {
     // Build base query
     const baseQuery = { area: area }
     // Exclude free members by default, unless includeFree is requested
-    if (!includeFree) baseQuery.status = { $ne: 'free' }
+    if (!includeFree) baseQuery.status = { $nin: ['free', 'paid-free', 'attendance-free'] }
 
     // If caller did NOT request admins, keep existing exclusions
     if (!includeAdmins) {
@@ -2822,9 +2822,10 @@ exports.getMembersForCollection = async (req, res) => {
       const obj = m.toObject()
       const isAreaAdmin = areaAdminMainId && areaAdminMainId === obj.member_id
       const isAreaHelper = areaHelperIds.includes(obj.member_id)
-      const isOfficer = officerIds.has(obj.member_id)
       const hasPrivilegedRole = Array.isArray(obj.roles) && obj.roles.some(r => privilegedRoles.includes(r))
-      return { ...obj, isAreaAdmin, isAreaHelper, isOfficer, isPrivileged: isAreaAdmin || isOfficer || hasPrivilegedRole }
+      const isOfficer = officerIds.has(obj.member_id) || hasPrivilegedRole
+      const isFree = ['free', 'paid-free', 'attendance-free'].includes(obj.status)
+      return { ...obj, isAreaAdmin, isAreaHelper, isOfficer, isFree, isPrivileged: isAreaAdmin || isOfficer || isFree }
     })
 
     res.status(200).json({
@@ -2964,7 +2965,7 @@ exports.getMembersForCollectionMarking = async (req, res) => {
 
     const members = await Member.find({
       area: area,
-      status: { $ne: "free" }, // Exclude only free members
+      status: { $nin: ["free", "paid-free", "attendance-free"] }, // Exclude free, paid-free, attendance-free members
       $and: [activeDeactivatedCondition, noDeathCondition]
     })
       .select('member_id name area status roles')

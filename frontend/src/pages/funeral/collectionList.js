@@ -128,19 +128,47 @@ export default function CollectionList() {
     window.print()
   }
 
+  const getMemberStatusInfo = (member) => {
+    // Only 'free', 'paid-free', and 'attendance-free' are exempt from additional donation collection
+    const isFreeStatus = ['free', 'paid-free', 'attendance-free'].includes(member.status)
+    const isMuted = Boolean(member.isAreaAdmin || member.isOfficer || isFreeStatus)
+
+    const labels = []
+    if (member.isAreaAdmin) {
+      labels.push('කාරක සභික')
+    } else if (member.isOfficer) {
+      labels.push('නිලධාරී')
+    }
+
+    if (member.status === 'free') {
+      labels.push('නිදහස්')
+    } else if (member.status === 'paid-free') {
+      labels.push('මුදල් ගෙවීම මගින් නිදහස් වූ')
+    } else if (member.status === 'attendance-free') {
+      labels.push('පැමිණීමෙන් නිදහස්')
+    }
+
+    return { isMuted, labels }
+  }
+
   const generatePrintContent = () => {
-  // compute dynamic sizes so all members fit on a single A4 page
-  // account for the @page margins (top+bottom) and add buffers so rows aren't hidden
-  const safeTableHeight = Math.max(0, A4_HEIGHT_MM - (2 * PAGE_MARGIN_MM) - TOP_BOTTOM_PADDING_MM - HEADER_RESERVE_MM - FOOTER_RESERVE_MM - FOOTER_BUFFER_MM - SCROLLBAR_BUFFER_MM - ROW_BORDER_BUFFER_MM)
-  // subtract an extra safety buffer to account for rendering differences and hidden header/footer
-  const usableForRows = Math.max(0, safeTableHeight - TABLE_HEAD_MM - EXTRA_PRINT_BUFFER_MM)
-    const count = Math.max(1, members.length)
-  // compute row height to fit exactly count rows (in mm)
-  let rowHeightMm = usableForRows / count
-  // relax clamps so rows can shrink further to avoid any vertical scrolling
-  rowHeightMm = Math.max(1.9, Math.min(12, rowHeightMm))
-  // derive font size from row height (allow smaller min font)
-  let printFontSizeMm = Math.max(0.95, Math.min(4.5, rowHeightMm * 0.55))
+    // Exclude officers, area admins, and released members ('free', 'paid-free', 'attendance-free') from the print view
+    const printMembers = members.filter(
+      member => !getMemberStatusInfo(member).isMuted
+    )
+
+    // compute dynamic sizes so all members fit on a single A4 page
+    // account for the @page margins (top+bottom) and add buffers so rows aren't hidden
+    const safeTableHeight = Math.max(0, A4_HEIGHT_MM - (2 * PAGE_MARGIN_MM) - TOP_BOTTOM_PADDING_MM - HEADER_RESERVE_MM - FOOTER_RESERVE_MM - FOOTER_BUFFER_MM - SCROLLBAR_BUFFER_MM - ROW_BORDER_BUFFER_MM)
+    // subtract an extra safety buffer to account for rendering differences and hidden header/footer
+    const usableForRows = Math.max(0, safeTableHeight - TABLE_HEAD_MM - EXTRA_PRINT_BUFFER_MM)
+    const count = Math.max(1, printMembers.length)
+    // compute row height to fit exactly count rows (in mm)
+    let rowHeightMm = usableForRows / count
+    // relax clamps so rows can shrink further to avoid any vertical scrolling
+    rowHeightMm = Math.max(1.9, Math.min(12, rowHeightMm))
+    // derive font size from row height (allow smaller min font)
+    let printFontSizeMm = Math.max(0.95, Math.min(4.5, rowHeightMm * 0.55))
 
     return (
       <Box className="print-content" sx={{ display: 'none', '@media print': { display: 'block' } }}>
@@ -180,19 +208,12 @@ export default function CollectionList() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-              {members.map((member, index) => {
-                // gray area admin, officers, and free members; do not gray area helpers
-                const muted = member.isAreaAdmin || member.isOfficer || (member.status === 'free')
-                // show actual name and append role/status suffix: admin, free, or officer
-                let displayName = `${member.name || ''}`
-                if (member.isAreaAdmin) displayName += ' - කාරක සභික'
-                else if (member.status === 'free') displayName += ' - නිදහස්'
-                else if (member.isOfficer) displayName += ' - නිලධාරී'
+              {printMembers.map((member, index) => {
                 return (
-                  <TableRow key={member._id} sx={{ color: muted ? 'text.secondary' : 'inherit', opacity: muted ? 0.65 : 1, height: `${rowHeightMm}mm` }}>
+                  <TableRow key={member._id} sx={{ height: `${rowHeightMm}mm` }}>
                     <TableCell sx={{ border: '1px solid black', textAlign: 'center', padding: '0.6mm 1mm', fontSize: `${printFontSizeMm}mm` }}>{index + 1}</TableCell>
                     <TableCell sx={{ border: '1px solid black', textAlign: 'center', padding: '0.6mm 1mm', fontSize: `${printFontSizeMm}mm` }}>{member.member_id}</TableCell>
-                    <TableCell sx={{ border: '1px solid black', textAlign: 'left', pl: 1, padding: '0.6mm 1mm', fontSize: `${printFontSizeMm}mm` }}>{displayName}</TableCell>
+                    <TableCell sx={{ border: '1px solid black', textAlign: 'left', pl: 1, padding: '0.6mm 1mm', fontSize: `${printFontSizeMm}mm` }}>{member.name || ''}</TableCell>
                     <TableCell sx={{ border: '1px solid black', height: `${rowHeightMm}mm`, minWidth: '120px' }}></TableCell>
                     <TableCell sx={{ border: '1px solid black', height: `${rowHeightMm}mm` }}></TableCell>
                   </TableRow>
@@ -371,17 +392,13 @@ export default function CollectionList() {
                   </TableHead>
                   <TableBody>
                     {members.map((member, index) => {
-                      const muted = member.isAreaAdmin || member.isOfficer || (member.status === 'free')
-                      let roleLabel = null
-                      if (member.isAreaAdmin) roleLabel = 'කාරක සභික'
-                      else if (member.status === 'free') roleLabel = 'නිදහස්'
-                      else if (member.isOfficer) roleLabel = 'නිලධාරී'
+                      const { isMuted, labels } = getMemberStatusInfo(member)
 
                       return (
                         <TableRow
                           key={member._id}
                           sx={{
-                            opacity: muted ? 0.6 : 1,
+                            opacity: isMuted ? 0.6 : 1,
                             backgroundColor: index % 2 === 0 ? 'rgba(102,126,234,0.03)' : 'white',
                             '&:hover': { backgroundColor: 'rgba(102,126,234,0.08)' },
                           }}
@@ -397,19 +414,22 @@ export default function CollectionList() {
                             />
                           </TableCell>
                           <TableCell>
-                            <Typography variant="body2" fontWeight={muted ? 'normal' : 'medium'}>
+                            <Typography variant="body2" fontWeight={isMuted ? 'normal' : 'medium'}>
                               {member.name || ''}
                             </Typography>
                           </TableCell>
                           <TableCell>
-                            {roleLabel && (
-                              <Chip
-                                label={roleLabel}
-                                size="small"
-                                variant="outlined"
-                                sx={{ fontSize: '0.7rem', height: 20, borderColor: '#764ba2', color: '#764ba2' }}
-                              />
-                            )}
+                            <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                              {labels.map((lbl, idx) => (
+                                <Chip
+                                  key={idx}
+                                  label={lbl}
+                                  size="small"
+                                  variant="outlined"
+                                  sx={{ fontSize: '0.7rem', height: 20, borderColor: '#764ba2', color: '#764ba2' }}
+                                />
+                              ))}
+                            </Box>
                           </TableCell>
                         </TableRow>
                       )
