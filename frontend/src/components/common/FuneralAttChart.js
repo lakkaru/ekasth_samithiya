@@ -39,13 +39,22 @@ const DEFAULT_FUNERAL_RANGES = [
   { startId: 245, endId: 300 }
 ]
 
-export default function FuneralAttChart({ chartName, saveAttendance, initialAbsents = [], loading = false, finedMembers = [] }) {
+export default function FuneralAttChart({
+  chartName,
+  saveAttendance,
+  initialAbsents = [],
+  loading = false,
+  finedMembers = [],
+  onMembersLoaded,
+  importedAttendance = null,
+}) {
   const [memberIds, setMemberIds] = useState([])
   const [membersWithStatus, setMembersWithStatus] = useState([])
   const [attendance, setAttendance] = useState([])
   const [memberIdMap, setMemberIdMap] = useState({}) // Map for quick lookup
   const [statusMap, setStatusMap] = useState({}) // Map for member statuses
   const [finedMemberIds, setFinedMemberIds] = useState(new Set())
+  const [importNotice, setImportNotice] = useState("")
 
   // Custom column ranges state with localStorage persistence
   const [customRanges, setCustomRanges] = useState(() => {
@@ -166,8 +175,42 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
     if (memberIds.length > 0) {
       const updatedAttendance = memberIds.map(id => !initialAbsents.includes(id))
       setAttendance(updatedAttendance)
+      setImportNotice("")
     }
   }, [initialAbsents, memberIds])
+
+  // Notify parent about loaded members and active column ranges
+  useEffect(() => {
+    if (onMembersLoaded && memberIds.length > 0) {
+      const maxId = Math.max(...memberIds)
+      onMembersLoaded({
+        memberIds,
+        membersWithStatus,
+        columnRanges: getFuneralColumnRanges(maxId),
+      })
+    }
+  }, [memberIds, membersWithStatus, customRanges])
+
+  // Apply imported attendance from NotebookLM JSON verifier (preserving exempt/disabled cells)
+  useEffect(() => {
+    if (!importedAttendance || memberIds.length === 0) return
+
+    const presentSet = new Set(importedAttendance.presentIds || [])
+    setAttendance(prev =>
+      memberIds.map((id, idx) => {
+        const st = statusMap[id]
+        const isDisabled =
+          st &&
+          st.showStatus &&
+          (st.status === "attendance-free" || st.status === "free" || st.status === "paid-free")
+        return isDisabled ? prev[idx] : presentSet.has(id)
+      })
+    )
+    const summary = importedAttendance.summary || {}
+    setImportNotice(
+      `Imported funeral attendance loaded (${summary.presentCount ?? presentSet.size} present, ${summary.absentCount ?? 0} absent). Review and click "පැමිණීම සුරකින්න" to save.`
+    )
+  }, [importedAttendance, memberIds])
 
   // Update fined member IDs when finedMembers changes
   useEffect(() => {
@@ -288,6 +331,7 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
       .map((checked, index) => (!checked ? memberIds[index] : null))
       .filter(id => id !== null)
 
+    setImportNotice("")
     saveAttendance({ absentMemberIds })
   }
 
@@ -363,6 +407,12 @@ export default function FuneralAttChart({ chartName, saveAttendance, initialAbse
       <Typography variant="h6" align="center" gutterBottom sx={{ fontWeight: 700 }}>
         Total Attendance: {totalAttendance} / {memberIds.length}
       </Typography>
+
+      {importNotice && (
+        <Alert severity="success" onClose={() => setImportNotice("")} sx={{ mb: 2 }}>
+          {importNotice}
+        </Alert>
+      )}
 
       {/* Status Color Legend */}
       <Box sx={{ mb: 2, p: 2, backgroundColor: '#f5f5f5', borderRadius: 1 }}>

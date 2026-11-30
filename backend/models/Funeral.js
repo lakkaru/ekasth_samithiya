@@ -57,6 +57,14 @@ const FuneralSchema = new mongoose.Schema(
       type: Array,
       default: []
     },
+    skipAttendanceFines: {
+      type: Boolean,
+      default: false
+    },
+    fineExemptAbsents: {
+      type: [Number],
+      default: []
+    },
     
   },
   {

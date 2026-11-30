@@ -11,11 +11,16 @@ import {
   Grid,
   Chip,
   FormControl,
-  InputLabel
+  InputLabel,
+  Switch,
+  FormControlLabel,
+  TextField
 } from "@mui/material"
 import Layout from "../../components/layout"
 
 import FuneralAttChart from "../../components/common/FuneralAttChart"
+import FuneralAttendanceJsonImporter from "../../components/funeral/FuneralAttendanceJsonImporter"
+import PlaylistAddCheckIcon from "@mui/icons-material/PlaylistAddCheck"
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
@@ -26,6 +31,15 @@ const AuthComponent = loadable(() =>
 )
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
+
+function parseExemptMemberIds(raw) {
+  if (!raw || !raw.trim()) return []
+  const ids = raw
+    .split(/[\s,;]+/)
+    .map((token) => parseInt(token.trim(), 10))
+    .filter((num) => Number.isInteger(num) && num > 0)
+  return Array.from(new Set(ids)).sort((a, b) => a - b)
+}
 
 export default function FuneralAttendance() {
   // Authentication
@@ -43,6 +57,17 @@ export default function FuneralAttendance() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
+  const [skipAttendanceFines, setSkipAttendanceFines] = useState(false)
+  const [originalSkipAttendanceFines, setOriginalSkipAttendanceFines] = useState(false)
+  const [fineExemptInput, setFineExemptInput] = useState("")
+  const [originalFineExemptAbsents, setOriginalFineExemptAbsents] = useState([])
+  const [importerOpen, setImporterOpen] = useState(false)
+  const [chartMeta, setChartMeta] = useState({
+    memberIds: [],
+    membersWithStatus: [],
+    columnRanges: [],
+  })
+  const [importedAttendance, setImportedAttendance] = useState(null)
 
   // Fine settings
   const [fineSettings, setFineSettings] = useState({
@@ -105,6 +130,14 @@ export default function FuneralAttendance() {
       const funeral = response.data.funeral
       setCurrentFuneral(funeral)
       setOriginalAbsents([...(funeral.eventAbsents || [])])
+      const skipFlag = Boolean(funeral.skipAttendanceFines)
+      const exemptList = Array.from(
+        new Set((funeral.fineExemptAbsents || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))
+      ).sort((a, b) => a - b)
+      setSkipAttendanceFines(skipFlag)
+      setOriginalSkipAttendanceFines(skipFlag)
+      setOriginalFineExemptAbsents(exemptList)
+      setFineExemptInput(exemptList.join(", "))
 
       // Load fined members for this funeral
       await loadFinedMembers(funeralId)
@@ -125,12 +158,17 @@ export default function FuneralAttendance() {
   const handleFuneralChange = (event) => {
     const funeralId = event.target.value
     setSelectedFuneralId(funeralId)
+    setImportedAttendance(null)
     if (funeralId) {
       fetchFuneralDetails(funeralId)
     } else {
       setCurrentFuneral(null)
       setOriginalAbsents([])
       setFinedMembers([])
+      setSkipAttendanceFines(false)
+      setOriginalSkipAttendanceFines(false)
+      setFineExemptInput("")
+      setOriginalFineExemptAbsents([])
     }
     setError("")
     setSuccess("")
@@ -142,10 +180,14 @@ export default function FuneralAttendance() {
       return
     }
 
-    // Check if there are changes
-    const currentAbsents = absentMemberIds.sort()
-    const originalAbsentsSorted = originalAbsents.sort()
-    const hasActualChanges = JSON.stringify(currentAbsents) !== JSON.stringify(originalAbsentsSorted)
+    // Check if there are changes (copy arrays before sorting to avoid state mutation)
+    const currentAbsents = [...absentMemberIds].sort((a, b) => a - b)
+    const originalAbsentsSorted = [...originalAbsents].sort((a, b) => a - b)
+    const parsedExemptIds = parseExemptMemberIds(fineExemptInput)
+    const hasActualChanges =
+      JSON.stringify(currentAbsents) !== JSON.stringify(originalAbsentsSorted) ||
+      skipAttendanceFines !== originalSkipAttendanceFines ||
+      JSON.stringify(parsedExemptIds) !== JSON.stringify(originalFineExemptAbsents)
 
     if (!hasActualChanges) {
       setError("කිසිම වෙනස්කමක් නොමැත")
@@ -156,13 +198,22 @@ export default function FuneralAttendance() {
     setError("")
     setSuccess("")
 
-    const absentData = { funeral_id: selectedFuneralId, absentArray: absentMemberIds }
+    const absentData = {
+      funeral_id: selectedFuneralId,
+      absentArray: absentMemberIds,
+      skipAttendanceFines,
+      fineExemptAbsents: parsedExemptIds
+    }
 
     try {
       const response = await api.post(`${baseUrl}/funeral/funeralAbsents`, { absentData })
       const { finesAdded = 0, finesRemoved = 0, excludedFromFines = 0, excludedDueToExistingFines = 0 } = response.data
 
       let successMsg = "අවමංගල්‍ය පැමිණීම සාර්ථකව යාවත්කාලීන කරන ලදී"
+
+      if (skipAttendanceFines) {
+        successMsg += " (මෙම අවමංගල්‍යය සඳහා නොපැමිණීම් දඩ අය නොකරන ලදී)"
+      }
 
       if (finesAdded > 0 && finesRemoved > 0) {
         successMsg += ` (දඩ ${finesAdded}ක් එකතු කර ${finesRemoved}ක් ඉවත් කරන ලදී)`
@@ -173,18 +224,17 @@ export default function FuneralAttendance() {
       }
 
       if (excludedFromFines > 0) {
-        successMsg += ` (වැඩ පැවරුම් සහිත සාමාජිකයන් ${excludedFromFines} දෙනෙකු දඩයෙන් හැර ගන්නා ලදී)`
+        successMsg += ` (වැඩ පැවරුම්/නිදහස් සාමාජිකයන් ${excludedFromFines} දෙනෙකු දඩයෙන් හැර ගන්නා ලදී)`
       }
 
       if (excludedDueToExistingFines > 0) {
         successMsg += ` (දැනටමත් දඩ ඇති සාමාජිකයන් ${excludedDueToExistingFines} දෙනෙකු අමතර දඩයෙන් ගලවා ගන්නා ලදී)`
       }
 
-      // Note: Officers from Admin collection are automatically excluded from fines (except auditor)
-      // Area admins are only excluded if they are from the same area as the deceased member
-
       setSuccess(successMsg)
       setOriginalAbsents([...absentMemberIds])
+      setOriginalSkipAttendanceFines(skipAttendanceFines)
+      setOriginalFineExemptAbsents(parsedExemptIds)
 
       // Scroll to top to show success message and updated information
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -195,7 +245,9 @@ export default function FuneralAttendance() {
       // Update current funeral data
       setCurrentFuneral(prev => ({
         ...prev,
-        eventAbsents: absentMemberIds
+        eventAbsents: absentMemberIds,
+        skipAttendanceFines,
+        fineExemptAbsents: parsedExemptIds
       }))
 
       // Reload fined members to get updated fine status
@@ -212,6 +264,11 @@ export default function FuneralAttendance() {
     setCurrentFuneral(null)
     setOriginalAbsents([])
     setFinedMembers([])
+    setImportedAttendance(null)
+    setSkipAttendanceFines(false)
+    setOriginalSkipAttendanceFines(false)
+    setFineExemptInput("")
+    setOriginalFineExemptAbsents([])
     setError("")
     setSuccess("")
   }
@@ -352,9 +409,19 @@ export default function FuneralAttendance() {
         {currentFuneral && (
           <Card sx={{ mb: 3 }}>
             <CardContent>
-              <Typography variant="h6" gutterBottom>
-                අවමංගල්‍ය තොරතුරු
-              </Typography>
+              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1, mb: 1 }}>
+                <Typography variant="h6">
+                  අවමංගල්‍ය තොරතුරු
+                </Typography>
+                {currentFuneral.skipAttendanceFines && (
+                  <Chip
+                    label="නොපැමිණීම් දඩ අය නොකෙරේ"
+                    color="warning"
+                    size="small"
+                    sx={{ fontWeight: 700 }}
+                  />
+                )}
+              </Box>
               <Grid container spacing={2}>
                 <Grid item xs={12} sm={6}>
                   <Typography><strong>දිනය:</strong> {formatDate(currentFuneral.date)}</Typography>
@@ -370,37 +437,62 @@ export default function FuneralAttendance() {
                 </Grid>
                 <Grid item xs={12}>
                   <Typography><strong>මුළු නොපැමිණි සාමාජිකයන්:</strong> {calculateFineEligibleAbsents().totalAbsents}</Typography>
-                  {/* <Typography><strong>දඩයට යෝග්‍ය නොපැමිණි සාමාජිකයන්:</strong> {calculateFineEligibleAbsents().count}</Typography>
-                  {calculateFineEligibleAbsents().excludedCount > 0 && (
-                    <>
-                      <Typography color="info.main" sx={{ fontSize: '0.9rem', mt: 1 }}>
-                        <strong>දඩයෙන් හැර ගත් සාමාජිකයන්:</strong> {calculateFineEligibleAbsents().excludedCount}
-                      </Typography>
-                      <Box sx={{ ml: 2, fontSize: '0.85rem' }}>
-                        {calculateFineEligibleAbsents().breakdown.cemetery > 0 && (
-                          <Typography color="text.secondary">
-                            • සුසන භූමි වැඩ: {calculateFineEligibleAbsents().breakdown.cemetery}
-                          </Typography>
-                        )}
-                        {calculateFineEligibleAbsents().breakdown.funeral > 0 && (
-                          <Typography color="text.secondary">
-                            • අවමංගල්‍ය වැඩ: {calculateFineEligibleAbsents().breakdown.funeral}
-                          </Typography>
-                        )}
-                        {calculateFineEligibleAbsents().breakdown.removed > 0 && (
-                          <Typography color="text.secondary">
-                            • ඉවත් කළ සාමාජිකයන්: {calculateFineEligibleAbsents().breakdown.removed}
-                          </Typography>
-                        )}
-                      </Box>
-                    </>
-                  )} */}
                   <Typography color="error" sx={{ fontSize: '0.9rem', mt: 1 }}>
                     <strong>දඩ මුදල (එක් අයෙකු සඳහා):</strong> රු. {process.env.GATSBY_FUNERAL_ATTENDANCE_FINE_VALUE || 100}
                   </Typography>
                   <Typography color="error" sx={{ fontSize: '0.9rem' }}>
                     <strong>මුළු දඩ මුදල:</strong> රු. {finedMembers.filter(member => member.fineAmount > 0).reduce((sum, member) => sum + member.fineAmount, 0)}
                   </Typography>
+
+                  {roles.includes("vice-secretary") && (
+                    <Box
+                      sx={{
+                        mt: 2,
+                        p: 1.5,
+                        borderRadius: 1,
+                        bgcolor: skipAttendanceFines ? "#fff8e1" : "#f8fafc",
+                        border: "1px solid",
+                        borderColor: skipAttendanceFines ? "warning.main" : "#e0e0e0"
+                      }}
+                    >
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            color="warning"
+                            checked={skipAttendanceFines}
+                            onChange={(e) => setSkipAttendanceFines(e.target.checked)}
+                            disabled={loading}
+                          />
+                        }
+                        label="මෙම අවමංගල්‍යය සඳහා නොපැමිණි සාමාජිකයන්ට දඩ අය නොකරන්න (Avoid assigning attendance fines for this funeral)"
+                      />
+
+                      {skipAttendanceFines ? (
+                        <Alert severity="warning" sx={{ mt: 1 }}>
+                          නොපැමිණි සාමාජිකයන් සටහන් කළත් අවමංගල්‍ය පැමිණීමේ දඩ එකතු නොවේ (දැනට ඇති පැමිණීමේ දඩ ද සුරැකීමේදී ඉවත් කෙරේ).
+                        </Alert>
+                      ) : (
+                        <TextField
+                          size="small"
+                          fullWidth
+                          sx={{ mt: 1 }}
+                          label="දඩයෙන් නිදහස් කළ යුතු සාමාජික අංක (Optional — Exempt specific IDs, e.g. 12, 45)"
+                          value={fineExemptInput}
+                          onChange={(e) => setFineExemptInput(e.target.value)}
+                          disabled={loading}
+                          helperText={
+                            parseExemptMemberIds(fineExemptInput).length > 0
+                              ? `නිදහස් කරන ලද සාමාජික අංක (${parseExemptMemberIds(fineExemptInput).length}): ${parseExemptMemberIds(fineExemptInput).join(", ")}`
+                              : "විශේෂ හේතු මත දඩයෙන් නිදහස් කළ යුතු නොපැමිණි සාමාජික අංක කොමාවකින් වෙන් කර ඇතුළත් කරන්න."
+                          }
+                        />
+                      )}
+
+                      <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 1 }}>
+                        මෙම දඩ සැකසුම් වෙනස්කම් සුරැකීමට පහත &ldquo;පැමිණීම සුරකින්න&rdquo; බොත්තම ඔබන්න.
+                      </Typography>
+                    </Box>
+                  )}
                 </Grid>
 
                 {/* Show fined members if any exist with non-zero fine amounts */}
@@ -444,14 +536,44 @@ export default function FuneralAttendance() {
 
         {/* Only show the attendance chart when a funeral is selected and loaded */}
         {selectedFuneralId && currentFuneral && (
-          <FuneralAttChart
-            chartName={"Funeral Attendance"}
-            saveAttendance={saveAttendance}
-            initialAbsents={originalAbsents}
-            funeralId={selectedFuneralId}
-            loading={loading}
-            finedMembers={finedMembers}
-          />
+          <>
+            {roles.includes("vice-secretary") && (
+              <Box sx={{ display: "flex", justifyContent: "center", mb: 2 }}>
+                <Button
+                  variant="contained"
+                  color="secondary"
+                  startIcon={<PlaylistAddCheckIcon />}
+                  onClick={() => setImporterOpen(true)}
+                  disabled={chartMeta.memberIds.length === 0 || loading}
+                >
+                  Import Attendance from JSON (NotebookLM)
+                </Button>
+              </Box>
+            )}
+
+            <FuneralAttChart
+              chartName={"Funeral Attendance"}
+              saveAttendance={saveAttendance}
+              initialAbsents={originalAbsents}
+              funeralId={selectedFuneralId}
+              loading={loading}
+              finedMembers={finedMembers}
+              onMembersLoaded={setChartMeta}
+              importedAttendance={importedAttendance}
+            />
+
+            <FuneralAttendanceJsonImporter
+              open={importerOpen}
+              onClose={() => setImporterOpen(false)}
+              funeralLabel={`${formatDate(currentFuneral.date)} - ${getDeceasedName(currentFuneral)}`}
+              memberIds={chartMeta.memberIds}
+              membersWithStatus={chartMeta.membersWithStatus}
+              columnRanges={chartMeta.columnRanges}
+              onApplyAttendance={(res) =>
+                setImportedAttendance({ ...res, timestamp: Date.now() })
+              }
+            />
+          </>
         )}
 
         {/* Show helpful message when no funeral is selected */}

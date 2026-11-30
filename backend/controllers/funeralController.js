@@ -193,12 +193,29 @@ exports.updateFuneralAbsents = async (req, res) => {
     // Get the deceased member's area for area admin exclusion
     const deceasedMemberArea = currentFuneral.member_id?.area;
 
+    const skipAttendanceFines =
+      req.body.absentData.skipAttendanceFines !== undefined
+        ? Boolean(req.body.absentData.skipAttendanceFines)
+        : Boolean(currentFuneral.skipAttendanceFines);
+    const normalizedExemptIds =
+      req.body.absentData.fineExemptAbsents !== undefined
+        ? Array.from(
+            new Set(
+              (Array.isArray(req.body.absentData.fineExemptAbsents)
+                ? req.body.absentData.fineExemptAbsents
+                : []
+              )
+                .map(Number)
+                .filter((n) => Number.isInteger(n) && n > 0)
+            )
+          )
+        : (currentFuneral.fineExemptAbsents || []).map(Number);
+
+    const previouslySkipped = Boolean(currentFuneral.skipAttendanceFines);
+    const previouslyExempt = (currentFuneral.fineExemptAbsents || []).map(Number);
+
     const previousAbsents = currentFuneral.eventAbsents || [];
     const newAbsents = absentArray || [];
-    
-    console.log(`[updateFuneralAbsents] Previous absents: ${previousAbsents.length}, types:`, previousAbsents.slice(0,5).map(id => typeof id));
-    console.log(`[updateFuneralAbsents] Member 206 check - in newAbsents: ${newAbsents.includes(206)}, in previousAbsents: ${previousAbsents.includes(206)}`);
-    console.log(`[updateFuneralAbsents] Member 206 check (string) - in newAbsents: ${newAbsents.includes('206')}, in previousAbsents: ${previousAbsents.includes('206')}`);
     
     // Find members who were previously absent but now present (remove fines)
     const nowPresent = previousAbsents.filter(memberId => !newAbsents.includes(memberId));
@@ -206,205 +223,213 @@ exports.updateFuneralAbsents = async (req, res) => {
     // Find members who are newly absent (add fines)
     const newlyAbsent = newAbsents.filter(memberId => !previousAbsents.includes(memberId));
     
-    console.log(`[updateFuneralAbsents] Now present: ${nowPresent.length}, Newly absent: ${newlyAbsent.length}`);
+    console.log(`[updateFuneralAbsents] Now present: ${nowPresent.length}, Newly absent: ${newlyAbsent.length}, skipAttendanceFines: ${skipAttendanceFines}`);
 
-    // Get members who should be excluded from fines (assigned to work, removed, or have special status)
-    // Extract member_id from assignment objects
-    const cemeteryAssignedIds = (currentFuneral.cemeteryAssignments || []).map(assignment => assignment.member_id);
-    const funeralAssignedIds = (currentFuneral.funeralAssignments || []).map(assignment => assignment.member_id);
-    const removedCemeteryMemberIds = (currentFuneral.removedCemeteryMembers || []).map(member => member.member_id);
-    const removedFuneralMemberIds = (currentFuneral.removedFuneralMembers || []).map(member => member.member_id);
-    // Combine both for backward compatibility (also include old removedMembers)
-    const removedMemberIds = [
-      ...removedCemeteryMemberIds,
-      ...removedFuneralMemberIds,
-      ...(currentFuneral.removedMembers || []).map(member => member.member_id)
-    ];
-    
-    // Get members with 'free', 'attendance-free', and 'paid-free' status (they shouldn't get fines)
-    const membersWithFreeStatus = await Member.find({
-      member_id: { $in: newlyAbsent },
-      status: { $in: ['free', 'attendance-free', 'paid-free'] }
-    }).select('member_id');
-    const freeStatusMemberIds = membersWithFreeStatus.map(member => member.member_id);
-    
-    // Get officer member IDs from Admin collection to exclude from fines
-    const adminStructure = await Admin.findOne({});
-    const officerMemberIds = [];
-    
-    if (adminStructure) {
-      // Extract member IDs from main admin roles (excluding auditor - they should be fined)
-      if (adminStructure.chairman?.memberId) officerMemberIds.push(adminStructure.chairman.memberId);
-      if (adminStructure.secretary?.memberId) officerMemberIds.push(adminStructure.secretary.memberId);
-      if (adminStructure.viceChairman?.memberId) officerMemberIds.push(adminStructure.viceChairman.memberId);
-      if (adminStructure.viceSecretary?.memberId) officerMemberIds.push(adminStructure.viceSecretary.memberId);
-      if (adminStructure.treasurer?.memberId) officerMemberIds.push(adminStructure.treasurer.memberId);
-      if (adminStructure.loanTreasurer?.memberId) officerMemberIds.push(adminStructure.loanTreasurer.memberId);
-      // Note: auditor is removed from exclusion - they should be fined for funeral absence
-      if (adminStructure.speakerHandler?.memberId) officerMemberIds.push(adminStructure.speakerHandler.memberId);
-      if (adminStructure.cemeteryInspector?.memberId) officerMemberIds.push(adminStructure.cemeteryInspector.memberId);
-      
-      // Extract member IDs from area admins (including helpers) - only for deceased member's area
-      if (adminStructure.areaAdmins && deceasedMemberArea) {
-        adminStructure.areaAdmins.forEach(areaAdmin => {
-          // Only exclude area admin and helpers if they are from the same area as deceased member
-          if (deceasedMemberArea.startsWith(areaAdmin.area)) {
-            if (areaAdmin.memberId) officerMemberIds.push(areaAdmin.memberId);
-            if (areaAdmin.helper1?.memberId) officerMemberIds.push(areaAdmin.helper1.memberId);
-            if (areaAdmin.helper2?.memberId) officerMemberIds.push(areaAdmin.helper2.memberId);
+    let actualFinesAdded = 0;
+    let actualFinesRemoved = 0;
+    let excludedFromFinesCount = 0;
+    let excludedDueToWorkFines = 0;
+
+    if (skipAttendanceFines) {
+      // Whole-funeral fine skip: remove ONLY "funeral" attendance fines for this funeral
+      const membersWithExistingEventFine = await Member.find({
+        fines: {
+          $elemMatch: {
+            eventId: funeral_id,
+            eventType: "funeral"
           }
-        });
+        }
+      }).select("_id");
+
+      if (membersWithExistingEventFine.length > 0) {
+        actualFinesRemoved = membersWithExistingEventFine.length;
+        const objectIds = membersWithExistingEventFine.map(m => m._id);
+        await Member.updateMany(
+          { _id: { $in: objectIds } },
+          {
+            $pull: {
+              fines: {
+                eventId: funeral_id,
+                eventType: "funeral"
+              }
+            }
+          }
+        );
       }
-    }
-    
-    const excludedFromFines = [
-      ...cemeteryAssignedIds,
-      ...funeralAssignedIds,
-      ...removedMemberIds,
-      ...freeStatusMemberIds,
-      ...officerMemberIds
-    ];
-
-    // Filter newly absent members to exclude those with assignments, who are removed, or have free status
-    const newlyAbsentEligibleForFines = newlyAbsent.filter(memberId => 
-      !excludedFromFines.includes(memberId)
-    );
-
-    // Remove fines for members who are now present
-    if (nowPresent.length > 0) {
-      const memberObjectIds = await Member.find({ member_id: { $in: nowPresent } }).select('_id');
-      const objectIds = memberObjectIds.map(m => m._id);
-      
-      await Member.updateMany(
-        { _id: { $in: objectIds } },
-        { 
-          $pull: { 
-            fines: { 
+      excludedFromFinesCount = newAbsents.length;
+    } else {
+      // Remove "funeral" fines for members who are now present OR newly fine-exempt
+      const idsToRemoveFines = Array.from(new Set([...nowPresent, ...normalizedExemptIds]));
+      if (idsToRemoveFines.length > 0) {
+        const membersToPull = await Member.find({
+          member_id: { $in: idsToRemoveFines },
+          fines: {
+            $elemMatch: {
               eventId: funeral_id,
               eventType: "funeral"
             }
           }
-        }
-      );
-    }
+        }).select("_id");
 
-    // Add fines for newly absent members (excluding those with assignments, removed, or already have work fines for this funeral)
-    if (newlyAbsentEligibleForFines.length > 0) {
-      // Check which members have cemetery-work or funeral-work fines for this funeral
-      // Note: Members with extraDue fines are NOT excluded - they can have both
-      // IMPORTANT: Use $elemMatch to ensure both conditions apply to the SAME fine
-      const membersWithWorkFines = await Member.find({
-        member_id: { $in: newlyAbsentEligibleForFines },
-        fines: {
-          $elemMatch: {
-            eventId: funeral_id,
-            eventType: { $in: ['cemetery-work', 'funeral-work'] }
-          }
-        }
-      }).select('member_id');
-      
-      const membersWithWorkFineIds = membersWithWorkFines.map(member => member.member_id);
-      
-      // Check which members already have event absent fine for this funeral
-      // IMPORTANT: Use $elemMatch to ensure both conditions apply to the SAME fine
-      const membersWithEventFines = await Member.find({
-        member_id: { $in: newlyAbsentEligibleForFines },
-        fines: {
-          $elemMatch: {
-            eventId: funeral_id,
-            eventType: 'funeral'
-          }
-        }
-      }).select('member_id');
-      
-      const membersWithEventFineIds = membersWithEventFines.map(member => member.member_id);
-      
-      // DEBUG: Log member 206's fines if they're in the newly absent list
-      if (newlyAbsentEligibleForFines.includes(206)) {
-        const member206Full = await Member.findOne({ member_id: 206 });
-        console.log('[DEBUG] Member 206 all fines for this funeral:');
-        const fines206 = member206Full?.fines?.filter(f => f.eventId?.toString() === funeral_id);
-        fines206?.forEach(fine => {
-          console.log(`  - Type: ${fine.eventType}, Amount: ${fine.amount}, Date: ${fine.date}`);
-        });
-      }
-      
-      // Only add event absent fines to members who:
-      // 1. Don't have cemetery-work or funeral-work fines for this funeral
-      // 2. Don't already have event absent fine for this funeral
-      // 3. CAN have extraDue fines (extraDue doesn't prevent event fines)
-      const membersToFine = newlyAbsentEligibleForFines.filter(memberId => 
-        !membersWithWorkFineIds.includes(memberId) && !membersWithEventFineIds.includes(memberId)
-      );
-      
-      console.log(`[updateFuneralAbsents] Newly absent eligible: ${newlyAbsentEligibleForFines.length}, With work fines: ${membersWithWorkFineIds.length}, With event fines: ${membersWithEventFineIds.length}, To fine: ${membersToFine.length}`);
-      console.log(`[updateFuneralAbsents] Member 206 check - in newlyAbsentEligible: ${newlyAbsentEligibleForFines.includes(206)}, in membersWithWorkFineIds: ${membersWithWorkFineIds.includes(206)}, in membersWithEventFineIds: ${membersWithEventFineIds.includes(206)}, in membersToFine: ${membersToFine.includes(206)}`);
-      
-      if (membersToFine.length > 0) {
-        const memberObjectIds = await Member.find({ member_id: { $in: membersToFine } }).select('_id');
-        
-        for (let memberObjId of memberObjectIds) {
-          await Member.findByIdAndUpdate(
-            memberObjId._id,
+        if (membersToPull.length > 0) {
+          actualFinesRemoved = membersToPull.length;
+          const objectIds = membersToPull.map(m => m._id);
+          await Member.updateMany(
+            { _id: { $in: objectIds } },
             {
-              $push: {
+              $pull: {
                 fines: {
                   eventId: funeral_id,
-                  eventType: "funeral",
-                  amount: funeralAttendanceFine
+                  eventType: "funeral"
                 }
               }
             }
           );
         }
-        console.log(`[updateFuneralAbsents] Successfully added ${membersToFine.length} event absent fines`);
+      }
+
+      // Determine which absent members should be evaluated for fines
+      const unexemptedStillAbsent = previouslyExempt.filter(
+        (id) => !normalizedExemptIds.includes(id) && newAbsents.includes(id)
+      );
+      const candidatesForFines = previouslySkipped
+        ? [...newAbsents]
+        : Array.from(new Set([...newlyAbsent, ...unexemptedStillAbsent]));
+
+      if (candidatesForFines.length > 0) {
+        // Get members who should be excluded from fines (assigned to work, removed, exempt, or special status)
+        const cemeteryAssignedIds = (currentFuneral.cemeteryAssignments || []).map(assignment => assignment.member_id);
+        const funeralAssignedIds = (currentFuneral.funeralAssignments || []).map(assignment => assignment.member_id);
+        const removedCemeteryMemberIds = (currentFuneral.removedCemeteryMembers || []).map(member => member.member_id);
+        const removedFuneralMemberIds = (currentFuneral.removedFuneralMembers || []).map(member => member.member_id);
+        const removedMemberIds = [
+          ...removedCemeteryMemberIds,
+          ...removedFuneralMemberIds,
+          ...(currentFuneral.removedMembers || []).map(member => member.member_id)
+        ];
+
+        // Get members with 'free', 'attendance-free', and 'paid-free' status (they shouldn't get fines)
+        const membersWithFreeStatus = await Member.find({
+          member_id: { $in: candidatesForFines },
+          status: { $in: ['free', 'attendance-free', 'paid-free'] }
+        }).select('member_id');
+        const freeStatusMemberIds = membersWithFreeStatus.map(member => member.member_id);
+
+        // Get officer member IDs from Admin collection to exclude from fines
+        const adminStructure = await Admin.findOne({});
+        const officerMemberIds = [];
+
+        if (adminStructure) {
+          // Extract member IDs from main admin roles (excluding auditor - they should be fined)
+          if (adminStructure.chairman?.memberId) officerMemberIds.push(adminStructure.chairman.memberId);
+          if (adminStructure.secretary?.memberId) officerMemberIds.push(adminStructure.secretary.memberId);
+          if (adminStructure.viceChairman?.memberId) officerMemberIds.push(adminStructure.viceChairman.memberId);
+          if (adminStructure.viceSecretary?.memberId) officerMemberIds.push(adminStructure.viceSecretary.memberId);
+          if (adminStructure.treasurer?.memberId) officerMemberIds.push(adminStructure.treasurer.memberId);
+          if (adminStructure.loanTreasurer?.memberId) officerMemberIds.push(adminStructure.loanTreasurer.memberId);
+          if (adminStructure.speakerHandler?.memberId) officerMemberIds.push(adminStructure.speakerHandler.memberId);
+          if (adminStructure.cemeteryInspector?.memberId) officerMemberIds.push(adminStructure.cemeteryInspector.memberId);
+
+          // Extract member IDs from area admins (including helpers) - only for deceased member's area
+          if (adminStructure.areaAdmins && deceasedMemberArea) {
+            adminStructure.areaAdmins.forEach(areaAdmin => {
+              if (deceasedMemberArea.startsWith(areaAdmin.area)) {
+                if (areaAdmin.memberId) officerMemberIds.push(areaAdmin.memberId);
+                if (areaAdmin.helper1?.memberId) officerMemberIds.push(areaAdmin.helper1.memberId);
+                if (areaAdmin.helper2?.memberId) officerMemberIds.push(areaAdmin.helper2.memberId);
+              }
+            });
+          }
+        }
+
+        const excludedFromFines = [
+          ...cemeteryAssignedIds,
+          ...funeralAssignedIds,
+          ...removedMemberIds,
+          ...freeStatusMemberIds,
+          ...officerMemberIds,
+          ...normalizedExemptIds
+        ];
+
+        const eligibleForFines = candidatesForFines.filter(memberId =>
+          !excludedFromFines.includes(memberId)
+        );
+        excludedFromFinesCount = candidatesForFines.length - eligibleForFines.length;
+
+        if (eligibleForFines.length > 0) {
+          // Check which members have cemetery-work or funeral-work fines for this funeral
+          const membersWithWorkFines = await Member.find({
+            member_id: { $in: eligibleForFines },
+            fines: {
+              $elemMatch: {
+                eventId: funeral_id,
+                eventType: { $in: ['cemetery-work', 'funeral-work'] }
+              }
+            }
+          }).select('member_id');
+          const membersWithWorkFineIds = membersWithWorkFines.map(member => member.member_id);
+          excludedDueToWorkFines = membersWithWorkFineIds.length;
+
+          // Check which members already have event absent fine for this funeral
+          const membersWithEventFines = await Member.find({
+            member_id: { $in: eligibleForFines },
+            fines: {
+              $elemMatch: {
+                eventId: funeral_id,
+                eventType: 'funeral'
+              }
+            }
+          }).select('member_id');
+          const membersWithEventFineIds = membersWithEventFines.map(member => member.member_id);
+
+          const membersToFine = eligibleForFines.filter(memberId =>
+            !membersWithWorkFineIds.includes(memberId) && !membersWithEventFineIds.includes(memberId)
+          );
+
+          if (membersToFine.length > 0) {
+            const memberObjectIds = await Member.find({ member_id: { $in: membersToFine } }).select('_id');
+
+            for (let memberObjId of memberObjectIds) {
+              await Member.findByIdAndUpdate(
+                memberObjId._id,
+                {
+                  $push: {
+                    fines: {
+                      eventId: funeral_id,
+                      eventType: "funeral",
+                      amount: funeralAttendanceFine
+                    }
+                  }
+                }
+              );
+            }
+            actualFinesAdded = membersToFine.length;
+            console.log(`[updateFuneralAbsents] Successfully added ${membersToFine.length} event absent fines`);
+          }
+        }
       }
     }
 
     // Update the funeral document
     const updatedFuneral = await Funeral.findByIdAndUpdate(
       funeral_id,
-      { eventAbsents: newAbsents },
+      {
+        eventAbsents: newAbsents,
+        skipAttendanceFines,
+        fineExemptAbsents: normalizedExemptIds
+      },
       { new: true }
     );
-    
-    console.log(`[updateFuneralAbsents] Updated funeral eventAbsents length: ${updatedFuneral.eventAbsents?.length}`);
-    console.log(`[updateFuneralAbsents] Member 206 in updated eventAbsents: ${updatedFuneral.eventAbsents?.includes(206)}`);
-    console.log(`[updateFuneralAbsents] Member 206 in updated eventAbsents (string): ${updatedFuneral.eventAbsents?.includes('206')}`);
-
-    // Calculate final statistics
-    const membersWithWorkFines = await Member.find({
-      member_id: { $in: newlyAbsentEligibleForFines },
-      fines: {
-        $elemMatch: {
-          eventId: funeral_id,
-          eventType: { $in: ['cemetery-work', 'funeral-work'] }
-        }
-      }
-    }).select('member_id');
-    const workFinesCount = membersWithWorkFines.length;
-    
-    const membersWithEventFines = await Member.find({
-      member_id: { $in: newlyAbsentEligibleForFines },
-      fines: {
-        $elemMatch: {
-          eventId: funeral_id,
-          eventType: 'funeral'
-        }
-      }
-    }).select('member_id');
-    const eventFinesCount = membersWithEventFines.length;
-    
-    const actualFinesAdded = eventFinesCount;
-    const excludedDueToWorkFines = workFinesCount;
     
     // Respond with the updated document and fine information
     res.status(200).json({
       message: "Funeral attendance updated successfully.",
       funeral: updatedFuneral,
+      skipAttendanceFines,
+      fineExemptAbsents: normalizedExemptIds,
       finesAdded: actualFinesAdded,
-      finesRemoved: nowPresent.length,
-      excludedFromFines: newlyAbsent.length - newlyAbsentEligibleForFines.length,
+      finesRemoved: actualFinesRemoved,
+      excludedFromFines: excludedFromFinesCount,
       excludedDueToWorkFines: excludedDueToWorkFines
     });
   } catch (error) {
