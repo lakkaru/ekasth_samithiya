@@ -16,7 +16,14 @@ const AuthComponent = loadable(() =>
 // const Axios = require("axios")
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
-export default function AttendanceChart({ chartName, saveAttendance, onMeetingDataChange, finedMembers = [] }) {
+export default function AttendanceChart({
+  chartName,
+  saveAttendance,
+  onMeetingDataChange,
+  finedMembers = [],
+  onMemberIdsLoaded,
+  importedAttendance = null,
+}) {
   const COLUMN_SIZE = 28 // 28 members per printing column
   const [memberIds, setMemberIds] = useState([])
   const [attendance, setAttendance] = useState([])
@@ -26,6 +33,7 @@ export default function AttendanceChart({ chartName, saveAttendance, onMeetingDa
   const [isLoading, setIsLoading] = useState(false)
   const [message, setMessage] = useState({ type: '', text: '' })
   const [finedMemberIds, setFinedMemberIds] = useState(new Set())
+  const [reconciledMismatchIds, setReconciledMismatchIds] = useState(new Set())
 
   // Fetch member IDs for meeting attendance
   useEffect(() => {
@@ -40,11 +48,27 @@ export default function AttendanceChart({ chartName, saveAttendance, onMeetingDa
         })
         setMemberIdMap(idMap)
         setAttendance(ids.map(() => false)) // Initialize attendance only for valid IDs
+        if (onMemberIdsLoaded) {
+          onMemberIdsLoaded(ids)
+        }
       })
       .catch(error => {
         setMessage({ type: 'error', text: 'Failed to load member data' })
       })
   }, [])
+
+  // Apply verified attendance imported from dual-sheet JSON reconciliation
+  useEffect(() => {
+    if (!importedAttendance || memberIds.length === 0) return
+
+    const presentSet = new Set(importedAttendance.presentIds || [])
+    setAttendance(memberIds.map(id => presentSet.has(id)))
+    setReconciledMismatchIds(new Set(importedAttendance.mismatchIds || []))
+    setMessage({
+      type: 'success',
+      text: `Verified attendance loaded (${presentSet.size} present, ${(importedAttendance.mismatchIds || []).length} mismatch(es) reviewed). Review and click "${existingMeeting ? 'Update Attendance' : 'Submit Attendance'}" to save.`,
+    })
+  }, [importedAttendance, memberIds])
 
   // Update fined member IDs when finedMembers changes
   useEffect(() => {
@@ -426,6 +450,7 @@ export default function AttendanceChart({ chartName, saveAttendance, onMeetingDa
               <Grid2 container spacing={1} justifyContent="flex-start">
                 {chunk.cells.map(cell => {
                   const isLastInCol = cell.id % COLUMN_SIZE === 0
+                  const isReconciledMismatch = reconciledMismatchIds.has(cell.id)
                   return (
                     <Grid2 key={cell.id}>
                       <Box
@@ -433,7 +458,11 @@ export default function AttendanceChart({ chartName, saveAttendance, onMeetingDa
                           display: "flex",
                           flexDirection: "column",
                           alignItems: "center",
-                          border: isLastInCol ? "2px solid #1976d2" : "2px solid #ddd",
+                          border: isReconciledMismatch
+                            ? "2px dashed #9c27b0"
+                            : isLastInCol
+                            ? "2px solid #1976d2"
+                            : "2px solid #ddd",
                           padding: 0.5,
                           width: 48,
                           height: 52,

@@ -16,6 +16,8 @@ import {
 import Layout from "../../components/layout"
 
 import AttendanceChart from "../../components/common/attendanceChart"
+import AttendancePhotoVerifier from "../../components/meeting/AttendancePhotoVerifier"
+import CompareArrowsIcon from "@mui/icons-material/CompareArrows"
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
@@ -43,6 +45,9 @@ export default function Attendance() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
+  const [verifierOpen, setVerifierOpen] = useState(false)
+  const [eligibleMemberIds, setEligibleMemberIds] = useState([])
+  const [importedAttendance, setImportedAttendance] = useState(null)
 
   // Fine settings
   const [fineSettings, setFineSettings] = useState({
@@ -222,9 +227,23 @@ export default function Attendance() {
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
       <section>
-        <Typography variant="h4" component="h1" gutterBottom sx={{ mb: 4, textAlign: "center" }}>
+        <Typography variant="h4" component="h1" gutterBottom sx={{ mb: 2, textAlign: "center" }}>
           මහා සභා පැමිණීම
         </Typography>
+
+        {roles.includes("vice-secretary") && (
+          <Box sx={{ display: "flex", justifyContent: "center", mb: 3 }}>
+            <Button
+              variant="contained"
+              color="secondary"
+              startIcon={<CompareArrowsIcon />}
+              onClick={() => setVerifierOpen(true)}
+              disabled={eligibleMemberIds.length === 0}
+            >
+              Verify & Import from Sheet JSON (NotebookLM)
+            </Button>
+          </Box>
+        )}
 
         {error && (
           <Alert severity="error" sx={{ mb: 2 }}>
@@ -311,6 +330,17 @@ export default function Attendance() {
           saveAttendance={saveAttendance}
           onMeetingDataChange={handleMeetingDataChange}
           finedMembers={finedMembers}
+          onMemberIdsLoaded={setEligibleMemberIds}
+          importedAttendance={importedAttendance}
+        />
+
+        <AttendancePhotoVerifier
+          open={verifierOpen}
+          onClose={() => setVerifierOpen(false)}
+          eligibleMemberIds={eligibleMemberIds}
+          onApplyAttendance={(result) =>
+            setImportedAttendance({ ...result, timestamp: Date.now() })
+          }
         />
       </section>
     </Layout>
