@@ -1,7 +1,7 @@
-import React, { useEffect, useState, useRef } from "react"
+import React, { useEffect, useState, useRef, useCallback } from "react"
 import Layout from "../../components/layout"
 import StickyHeadTable from "../../components/StickyHeadTable"
-import { Box, Button, TextField } from "@mui/material"
+import { Alert, Box, Button, LinearProgress, TextField, Typography } from "@mui/material"
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers"
 import { DemoContainer } from "@mui/x-date-pickers/internals/demo"
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
@@ -38,8 +38,18 @@ export default function Receipts() {
   const [paymentDate, setPaymentDate] = useState(dayjs())
   const [savingData, setSavingData] = useState(false)
   const [payments, setPayments] = useState([])
+  const [loadingPayments, setLoadingPayments] = useState(false)
+  const [fetchError, setFetchError] = useState("")
+  const [deletingId, setDeletingId] = useState(null)
+  const [dateSwitchWarning, setDateSwitchWarning] = useState("")
 
   const inputRef = useRef(null)
+  const paymentsCacheRef = useRef(new Map())
+  const activeDateKeyRef = useRef(dayjs().format("YYYY-MM-DD"))
+  const activeAbortRef = useRef(null)
+
+  const selectedDateKey =
+    paymentDate && paymentDate.isValid() ? paymentDate.format("YYYY-MM-DD") : ""
 
   //un authorized access preventing
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
@@ -52,21 +62,64 @@ export default function Receipts() {
   // console.log('logout:', logout)
   // console.log("isAuthenticated:", isAuthenticated)
   // console.log("roles:", roles)
-  useEffect(() => {
-    // Fetch today's payments when component mounts or date changes
-    const fetchPayments = async () => {
-      try {
-        const response = await api.get(
-          `${baseUrl}/account/receipts?date=${paymentDate.format('YYYY-MM-DD')}`
-        )
-        setPayments(response.data)
-      } catch (error) {
+  const fetchPaymentsForDate = useCallback(async (dateObj, { useCache = true } = {}) => {
+    if (!dateObj || !dateObj.isValid()) return
+
+    const dateKey = dateObj.format("YYYY-MM-DD")
+
+    if (activeAbortRef.current) {
+      activeAbortRef.current.abort()
+    }
+    const controller = new AbortController()
+    activeAbortRef.current = controller
+    activeDateKeyRef.current = dateKey
+
+    setFetchError("")
+
+    if (useCache && paymentsCacheRef.current.has(dateKey)) {
+      setPayments(paymentsCacheRef.current.get(dateKey))
+    } else {
+      // Clear stale rows from the previously selected date immediately
+      setPayments([])
+    }
+    setLoadingPayments(true)
+
+    try {
+      const response = await api.get(
+        `${baseUrl}/account/receipts?date=${dateKey}`,
+        { signal: controller.signal }
+      )
+      if (activeDateKeyRef.current !== dateKey) return
+
+      const rows = Array.isArray(response.data) ? response.data : []
+      paymentsCacheRef.current.set(dateKey, rows)
+      setPayments(rows)
+    } catch (error) {
+      if (error?.name === "CanceledError" || error?.code === "ERR_CANCELED") {
+        return
+      }
+      if (activeDateKeyRef.current === dateKey) {
         console.error("Error fetching payments:", error)
+        setFetchError("ගෙවීම් දත්ත ලබා ගැනීමේදී දෝෂයක් ඇති විය. කරුණාකර නැවත උත්සාහ කරන්න.")
+      }
+    } finally {
+      if (activeDateKeyRef.current === dateKey) {
+        setLoadingPayments(false)
       }
     }
+  }, [])
 
-    fetchPayments()
-  }, [paymentDate])
+  useEffect(() => {
+    if (!paymentDate || !paymentDate.isValid()) return
+
+    fetchPaymentsForDate(paymentDate, { useCache: true })
+
+    return () => {
+      if (activeAbortRef.current) {
+        activeAbortRef.current.abort()
+      }
+    }
+  }, [paymentDate, fetchPaymentsForDate])
 
   const getMemberDueId = e => {
     if (e.target.value) {
@@ -100,11 +153,8 @@ export default function Receipts() {
 
       const response = await api.post(`${baseUrl}/account/receipts`, paymentData)
       
-      // Refresh payments list
-      const updatedPayments = await api.get(
-        `${baseUrl}/account/receipts?date=${paymentDate.format('YYYY-MM-DD')}`
-      )
-      setPayments(updatedPayments.data)
+      // Refresh payments list (bypass cache so newly added payment appears immediately)
+      await fetchPaymentsForDate(paymentDate, { useCache: false })
 
       // Reset form
       if (inputRef.current) {
@@ -115,23 +165,24 @@ export default function Receipts() {
       setMemberData()
       setMembershipPayment("")
       setFinePayment("")
+      setDateSwitchWarning("")
     } catch (error) {
       console.error("Error saving payment:", error)
     }
     setSavingData(false)
   }
 
-  const handleDelete = async (date, memberId) => {
+  const handleDelete = async (date, targetMemberId) => {
+    setDeletingId(targetMemberId)
     try {
-      await api.delete(`${baseUrl}/account/receipts/${date}/${memberId}`)
+      await api.delete(`${baseUrl}/account/receipts/${date}/${targetMemberId}`)
       
       // Refresh payments list
-      const updatedPayments = await api.get(
-        `${baseUrl}/account/receipts?date=${paymentDate.format('YYYY-MM-DD')}`
-      )
-      setPayments(updatedPayments.data)
+      await fetchPaymentsForDate(paymentDate, { useCache: false })
     } catch (error) {
       console.error("Error deleting payment:", error)
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -166,12 +217,13 @@ export default function Receipts() {
         <Button
           variant="contained"
           color="error"
+          disabled={loadingPayments || savingData || deletingId === payment.member_Id}
           onClick={() => handleDelete(
             payment.date,
             payment.member_Id
           )}
         >
-          Delete
+          {deletingId === payment.member_Id ? "Deleting..." : "Delete"}
         </Button>
       ) : null,
     })),
@@ -191,10 +243,26 @@ export default function Receipts() {
   console.log('totalDue: ', memberData?.totalDue)
   const nextDisabled =
     !memberData ||
+    !selectedDateKey ||
     (!finePayment && !membershipPayment) ||
     parseFloat(finePayment || 0) < 0 ||
     parseFloat(membershipPayment || 0) < 0 ||
-    savingData
+    savingData ||
+    loadingPayments
+
+  const handleDateChange = (newDate) => {
+    if (memberId || membershipPayment || finePayment) {
+      const nextLabel = newDate && newDate.isValid() ? newDate.format("YYYY/MM/DD") : ""
+      setDateSwitchWarning(
+        nextLabel
+          ? `ඇතුළත් කළ දත්ත තවමත් සුරැකී නැත. දැන් තෝරා ඇති දිනය (${nextLabel}) නිවැරදි දැයි පරීක්ෂා කර Next ඔබන්න.`
+          : "ඇතුළත් කළ දත්ත තවමත් සුරැකී නැත."
+      )
+    } else {
+      setDateSwitchWarning("")
+    }
+    setPaymentDate(newDate)
+  }
     
 
   return (
@@ -268,15 +336,44 @@ export default function Receipts() {
               <DatePicker
                 label={"ගෙවන දිනය"}
                 value={paymentDate}
-                onChange={newDate => setPaymentDate(newDate)}
+                onChange={handleDateChange}
                 format="YYYY/MM/DD"
                 maxDate={dayjs()}
               />
             </DemoContainer>
           </LocalizationProvider>
         </Box>
+        {dateSwitchWarning && (
+          <Alert severity="warning" onClose={() => setDateSwitchWarning("")} sx={{ mb: 1.5 }}>
+            {dateSwitchWarning}
+          </Alert>
+        )}
+        {fetchError && (
+          <Alert
+            severity="error"
+            sx={{ mb: 1.5 }}
+            action={
+              <Button color="inherit" size="small" onClick={() => fetchPaymentsForDate(paymentDate, { useCache: false })}>
+                නැවත උත්සාහ කරන්න
+              </Button>
+            }
+          >
+            {fetchError}
+          </Alert>
+        )}
         <hr />
+        {loadingPayments && (
+          <Box sx={{ mb: 1.5 }}>
+            <LinearProgress />
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+              {selectedDateKey
+                ? `${selectedDateKey} දිනයේ ගෙවීම් පූරණය වෙමින් පවතී...`
+                : "ගෙවීම් පූරණය වෙමින් පවතී..."}
+            </Typography>
+          </Box>
+        )}
         <StickyHeadTable
+          key={selectedDateKey || "invalid-date"}
           columnsArray={columnsArray}
           dataArray={dataArray}
           headingAlignment={"left"}
