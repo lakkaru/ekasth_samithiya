@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from "react"
 import Layout from "../components/layout"
-import { Box, Paper, Link, Typography, List, ListItem, ListItemText, CircularProgress, Grid, Card, CardContent, Avatar, Badge, Divider } from "@mui/material"
+import { Box, Paper, Link, Typography, Button } from "@mui/material"
 import HomeIcon from '@mui/icons-material/Home';
-import PeopleIcon from '@mui/icons-material/People';
-import EventBusyIcon from '@mui/icons-material/EventBusy';
-import WorkOffIcon from '@mui/icons-material/WorkOff';
+import DescriptionIcon from '@mui/icons-material/Description';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
+import constitutionPdf from "../docs/constitution.pdf"
 import api from "../utils/api"
 
 export default function Index() {
@@ -71,9 +71,42 @@ export default function Index() {
               </Link>
               දැනුවත් කරන්න.
             </Typography>
-            <Link href="https://docs.google.com/document/d/1W7AZcMk_7kmMhI2NpcIBDO3Dy-2W65rIqXK2i2y-4vk/edit?usp=sharing" target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: { xs: '1rem', sm: '1.1rem' }, color: 'secondary.main', fontWeight: 'bold' }}>
-              📄 සමිති ව්‍යවස්ථාව
-            </Link>
+            <Box
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                alignItems: 'center',
+                gap: 2,
+                mt: 1,
+              }}
+            >
+              <Button
+                variant="contained"
+                color="secondary"
+                component="a"
+                href="https://docs.google.com/document/d/1W7AZcMk_7kmMhI2NpcIBDO3Dy-2W65rIqXK2i2y-4vk/mobilebasic"
+                target="_blank"
+                rel="noopener noreferrer"
+                startIcon={<DescriptionIcon />}
+                sx={{ fontWeight: 'bold' }}
+              >
+                සමිති ව්‍යවස්ථාව කියවන්න
+              </Button>
+              <Button
+                variant="outlined"
+                color="secondary"
+                component="a"
+                href={constitutionPdf}
+                download="Wilbagedara-Eksath-Samithiya-Constitution.pdf"
+                target="_blank"
+                rel="noopener noreferrer"
+                startIcon={<PictureAsPdfIcon />}
+                sx={{ fontWeight: 'bold' }}
+              >
+                PDF බාගන්න
+              </Button>
+            </Box>
           </Paper>
 
           {/* Special memberships have been moved to a protected page
