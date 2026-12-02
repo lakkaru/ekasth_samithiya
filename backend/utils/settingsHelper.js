@@ -28,6 +28,7 @@ const ALLOWED_EXEMPTION_STATUSES = [
 ];
 
 const DEFAULT_EXEMPTION_SETTINGS = {
+  MEMBERSHIP_EXEMPT_STATUSES: ['free', 'paid-free'],
   MEETING_EXEMPT_STATUSES: ['free', 'attendance-free', 'paid-free'],
   COMMON_WORK_EXEMPT_STATUSES: [
     'free',
@@ -225,12 +226,14 @@ const getExemptOfficerData = (adminDoc, exemptKeys = [], targetArea = null) => {
 const getExemptionSettings = async () => {
   try {
     const [
+      membershipExempt,
       meetingExempt,
       commonWorkExempt,
       funeralAssignmentExempt,
       funeralAttendanceExempt,
       collectionExempt,
     ] = await Promise.all([
+      getSettingValue('MEMBERSHIP_EXEMPT_STATUSES', null, DEFAULT_EXEMPTION_SETTINGS.MEMBERSHIP_EXEMPT_STATUSES),
       getSettingValue('MEETING_EXEMPT_STATUSES', null, DEFAULT_EXEMPTION_SETTINGS.MEETING_EXEMPT_STATUSES),
       getSettingValue('COMMON_WORK_EXEMPT_STATUSES', null, DEFAULT_EXEMPTION_SETTINGS.COMMON_WORK_EXEMPT_STATUSES),
       getSettingValue('FUNERAL_ASSIGNMENT_EXEMPT_STATUSES', null, DEFAULT_EXEMPTION_SETTINGS.FUNERAL_ASSIGNMENT_EXEMPT_STATUSES),
@@ -239,6 +242,7 @@ const getExemptionSettings = async () => {
     ]);
 
     return {
+      membershipExemptStatuses: normalizeStatusArray(membershipExempt, DEFAULT_EXEMPTION_SETTINGS.MEMBERSHIP_EXEMPT_STATUSES),
       meetingExemptStatuses: normalizeStatusArray(meetingExempt, DEFAULT_EXEMPTION_SETTINGS.MEETING_EXEMPT_STATUSES),
       commonWorkExemptStatuses: normalizeStatusArray(commonWorkExempt, DEFAULT_EXEMPTION_SETTINGS.COMMON_WORK_EXEMPT_STATUSES),
       funeralAssignmentExemptStatuses: normalizeStatusArray(funeralAssignmentExempt, DEFAULT_EXEMPTION_SETTINGS.FUNERAL_ASSIGNMENT_EXEMPT_STATUSES),
@@ -247,6 +251,7 @@ const getExemptionSettings = async () => {
     };
   } catch (error) {
     return {
+      membershipExemptStatuses: [...DEFAULT_EXEMPTION_SETTINGS.MEMBERSHIP_EXEMPT_STATUSES],
       meetingExemptStatuses: [...DEFAULT_EXEMPTION_SETTINGS.MEETING_EXEMPT_STATUSES],
       commonWorkExemptStatuses: [...DEFAULT_EXEMPTION_SETTINGS.COMMON_WORK_EXEMPT_STATUSES],
       funeralAssignmentExemptStatuses: [...DEFAULT_EXEMPTION_SETTINGS.FUNERAL_ASSIGNMENT_EXEMPT_STATUSES],
@@ -254,6 +259,24 @@ const getExemptionSettings = async () => {
       collectionExemptStatuses: [...DEFAULT_EXEMPTION_SETTINGS.COLLECTION_EXEMPT_STATUSES],
     };
   }
+};
+
+// Check whether a member matches any exempt status, role, or Admin assignment
+const isMemberExempt = (member, exemptKeys = [], exemptOfficerData = null) => {
+  if (!member) return false;
+  if (member.status && exemptKeys.includes(member.status)) return true;
+  if (exemptOfficerData) {
+    if (
+      Array.isArray(member.roles) &&
+      member.roles.some((r) => exemptOfficerData.exemptOfficerRoles.includes(r))
+    ) {
+      return true;
+    }
+    if (exemptOfficerData.exemptOfficerMemberIds.includes(member.member_id)) {
+      return true;
+    }
+  }
+  return false;
 };
 
 module.exports = {
@@ -265,5 +288,6 @@ module.exports = {
   getFinancialSettings,
   getFineSettings,
   getExemptionSettings,
-  getExemptOfficerData
+  getExemptOfficerData,
+  isMemberExempt
 };

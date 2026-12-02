@@ -196,6 +196,13 @@ exports.initializeDefaultSettings = async (req, res) => {
         updatedBy: userId
       },
       {
+        settingName: 'MEMBERSHIP_EXEMPT_STATUSES',
+        settingValue: DEFAULT_EXEMPTION_SETTINGS.MEMBERSHIP_EXEMPT_STATUSES,
+        settingType: 'exemption',
+        description: 'මාසික සාමාජික මුදල් ගෙවීමෙන් නිදහස් සාමාජික තත්ත්ව',
+        updatedBy: userId
+      },
+      {
         settingName: 'MEETING_EXEMPT_STATUSES',
         settingValue: DEFAULT_EXEMPTION_SETTINGS.MEETING_EXEMPT_STATUSES,
         settingType: 'exemption',

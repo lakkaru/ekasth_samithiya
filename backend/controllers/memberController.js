@@ -16,7 +16,7 @@ const Funeral = require("../models/Funeral");
 const Meeting = require("../models/Meeting");
 const CommonWork = require("../models/CommonWork");
 const SystemSettings = require("../models/SystemSettings");
-const { getExemptionSettings, getExemptOfficerData } = require("../utils/settingsHelper");
+const { getExemptionSettings, getExemptOfficerData, isMemberExempt } = require("../utils/settingsHelper");
 
 const normalizeOptionalNic = nic => {
   if (nic === null || nic === undefined) return undefined;
@@ -32,7 +32,7 @@ async function getMembershipDetails(member_id) {
   const member = await Member.findOne({ member_id: member_id })
     .populate("dependents", "name relationship dateOfDeath") // Populate dependents with necessary fields
     .select(
-      "_id member_id name dateOfDeath dependents area status siblingsCount due2023 deactivated_at"
+      "_id member_id name dateOfDeath dependents area status roles siblingsCount due2023 deactivated_at"
     );
 
   if (!member) {
@@ -902,13 +902,27 @@ exports.getMember = async (req, res) => {
       0 // Initial value for the total
     );
     //calculating membership due for this year
+    const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
+      getExemptionSettings(),
+      Admin.findOne({}),
+    ]);
+    const membershipExemptOfficerData = getExemptOfficerData(adminDoc, membershipExemptStatuses);
+    const isExemptFromMembership = isMemberExempt(
+      member,
+      membershipExemptStatuses,
+      membershipExemptOfficerData
+    );
+
     const currentMonth = new Date().getMonth();
     const monthlyBaseRate = await getMonthlyRateForYear(currentYear);
-    if (member.siblingsCount > 0) {
-      membershipCharge =
-        (monthlyBaseRate * member.siblingsCount * 0.3 + monthlyBaseRate) * currentMonth;
-    } else {
-      membershipCharge = monthlyBaseRate * currentMonth;
+    let membershipCharge = 0;
+    if (!isExemptFromMembership) {
+      if (member.siblingsCount > 0) {
+        membershipCharge =
+          (monthlyBaseRate * member.siblingsCount * 0.3 + monthlyBaseRate) * currentMonth;
+      } else {
+        membershipCharge = monthlyBaseRate * currentMonth;
+      }
     }
     const membershipDue = membershipCharge - totalMembershipPayments;
     // Respond with member details
@@ -1180,7 +1194,7 @@ exports.getMemberDueById = async (req, res) => {
 
     // Find member by ID
     const member = await Member.findOne({ member_id: member_id }).select(
-      "_id member_id name due2023 fines siblingsCount"
+      "_id member_id name due2023 fines siblingsCount status roles"
     );
     if (!member) {
       return res.status(404).json({ error: "Member not found." });
@@ -1227,13 +1241,27 @@ exports.getMemberDueById = async (req, res) => {
     );
 
     //calculating membership due for this year
+    const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
+      getExemptionSettings(),
+      Admin.findOne({}),
+    ]);
+    const membershipExemptOfficerData = getExemptOfficerData(adminDoc, membershipExemptStatuses);
+    const isExemptFromMembership = isMemberExempt(
+      member,
+      membershipExemptStatuses,
+      membershipExemptOfficerData
+    );
+
     const currentMonth = new Date().getMonth();
     const monthlyBaseRate = await getMonthlyRateForYear(currentYear);
-    if (member.siblingsCount > 0) {
-      membershipCharge =
-        (monthlyBaseRate * member.siblingsCount * 0.3 + monthlyBaseRate) * currentMonth;
-    } else {
-      membershipCharge = monthlyBaseRate * currentMonth;
+    let membershipCharge = 0;
+    if (!isExemptFromMembership) {
+      if (member.siblingsCount > 0) {
+        membershipCharge =
+          (monthlyBaseRate * member.siblingsCount * 0.3 + monthlyBaseRate) * currentMonth;
+      } else {
+        membershipCharge = monthlyBaseRate * currentMonth;
+      }
     }
     const membershipDue = membershipCharge - totalMembershipPayments;
 
@@ -1541,6 +1569,17 @@ exports.getMemberAllInfoById = async (req, res) => {
       monthlyRate
     );
 
+    const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
+      getExemptionSettings(),
+      Admin.findOne({}),
+    ]);
+    const membershipExemptOfficerData = getExemptOfficerData(adminDoc, membershipExemptStatuses);
+    const isExemptFromMembership = isMemberExempt(
+      member,
+      membershipExemptStatuses,
+      membershipExemptOfficerData
+    );
+
     const groupedPayments = await getAllPaymentsByMember(member_Id);
     const fines = await getAllFinesOfMember(member_Id);
 
@@ -1564,11 +1603,16 @@ exports.getMemberAllInfoById = async (req, res) => {
     for (const y of allYearsAsc) {
       const yi = parseInt(y, 10);
       const monthlyBase = await getMonthlyRateForYear(yi);
-      const yearMemberRate = await membershipRateForMember(member.siblingsCount, monthlyBase);
+      const yearMemberRate = isExemptFromMembership
+        ? 0
+        : await membershipRateForMember(member.siblingsCount, monthlyBase);
       const monthsElapsed = yi === currentYear ? new Date().getMonth() : 12;
       // Only charge 2024 expected membership if the member has 2024 ledger activity;
       // members imported later already carry any prior balance inside due2023.
-      const expectedBase = yi === 2024 && !has2024Activity ? 0 : yearMemberRate * monthsElapsed;
+      const expectedBase =
+        isExemptFromMembership || (yi === 2024 && !has2024Activity)
+          ? 0
+          : yearMemberRate * monthsElapsed;
 
       if (groupedPayments[y]) {
         groupedPayments[y].monthlyBaseRate = yearMemberRate;
@@ -1815,12 +1859,18 @@ exports.getDueForMeetingSign = async (req, res) => {
     const currentYear = new Date().getFullYear();
     const currentMonth = new Date().getMonth(); // Months are 0-based in JS
 
+    const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
+      getExemptionSettings(),
+      Admin.findOne({}),
+    ]);
+    const membershipExemptOfficerData = getExemptOfficerData(adminDoc, membershipExemptStatuses);
+
     // Get all active members
     const members = await Member.find({
       status: { $ne: "free" }, // Exclude members with status 'free'
       deactivated_at: null, // Exclude deactivated members
     })
-      .select("_id member_id name due2023 fines status meetingAbsents")
+      .select("_id member_id name due2023 fines status roles meetingAbsents")
       .sort("member_id");
 
     // Get membership payments for the current year
@@ -1876,7 +1926,13 @@ exports.getDueForMeetingSign = async (req, res) => {
     const memberDues = members.map((member) => {
       const memberShipTotalPaid =
         membershipPaymentMap.get(member._id.toString()) || 0;
-      const membershipDue = currentMonth * monthlyBaseRate - memberShipTotalPaid;
+      const isExemptFromMembership = isMemberExempt(
+        member,
+        membershipExemptStatuses,
+        membershipExemptOfficerData
+      );
+      const expectedCharge = isExemptFromMembership ? 0 : currentMonth * monthlyBaseRate;
+      const membershipDue = expectedCharge - memberShipTotalPaid;
       const totalFines = member.fines?.reduce(
         (sum, fine) => sum + fine.amount,
         0
@@ -2990,18 +3046,32 @@ exports.getAllMembersDue = async (req, res) => {
       const monthlyBaseRate = await getMonthlyRateForYear(currentYear);
         const startOfYear = new Date(currentYear, 0, 1);
 
+        const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
+            getExemptionSettings(),
+            Admin.findOne({}),
+        ]);
+        const membershipExemptOfficerData = getExemptOfficerData(adminDoc, membershipExemptStatuses);
+
         // Fetch all active members (not deactivated)
         const activeMembers = await Member.find({
             deactivated_at: null
-        }).sort({ member_id: 1 }).select('member_id name siblingsCount due2023 fines');
+        }).sort({ member_id: 1 }).select('member_id name siblingsCount due2023 fines status roles');
 
         // Calculate due for each member
         const membersWithDue = await Promise.all(
             activeMembers.map(async (member) => {
-                // Calculate membership charge
-                let membershipCharge = monthlyBaseRate * monthsToCharge;
-                if (member.siblingsCount > 0) {
-                  membershipCharge = (monthlyBaseRate * member.siblingsCount * 0.3 + monthlyBaseRate) * monthsToCharge;
+                // Calculate membership charge (0 if exempt from membership payments)
+                const isExemptFromMembership = isMemberExempt(
+                    member,
+                    membershipExemptStatuses,
+                    membershipExemptOfficerData
+                );
+                let membershipCharge = 0;
+                if (!isExemptFromMembership) {
+                    membershipCharge = monthlyBaseRate * monthsToCharge;
+                    if (member.siblingsCount > 0) {
+                      membershipCharge = (monthlyBaseRate * member.siblingsCount * 0.3 + monthlyBaseRate) * monthsToCharge;
+                    }
                 }
 
                 // Get membership payments for current year

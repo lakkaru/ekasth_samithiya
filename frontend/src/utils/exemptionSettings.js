@@ -43,6 +43,7 @@ export const EXEMPTION_STATUS_LABELS = [
 }, {})
 
 export const DEFAULT_EXEMPTION_SETTINGS = {
+  membershipExemptStatuses: ["free", "paid-free"],
   meetingExemptStatuses: ["free", "attendance-free", "paid-free"],
   commonWorkExemptStatuses: [
     "free",

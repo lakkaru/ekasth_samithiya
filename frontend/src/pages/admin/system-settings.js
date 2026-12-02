@@ -274,6 +274,7 @@ export default function SystemSettings() {
 
   const expectedSettingNames = [
     'MEETING_ABSENT_FINE_VALUE',
+    'MEMBERSHIP_EXEMPT_STATUSES',
     'MEETING_EXEMPT_STATUSES',
     'COMMON_WORK_EXEMPT_STATUSES',
     'FUNERAL_ASSIGNMENT_EXEMPT_STATUSES',
