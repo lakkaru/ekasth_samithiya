@@ -445,7 +445,7 @@ export default function ViceSecretaryMobileMenu({ isViceSecretary, onMenuItemCli
           textTransform: "none",
           width: "100%",
           paddingLeft: "40px",
-          mb: 2,
+          mb: 0.5,
           justifyContent: 'flex-start',
           backgroundColor: 'rgba(102, 126, 234, 0.05)',
           '&:hover': { backgroundColor: 'rgba(102, 126, 234, 0.1)' },
@@ -455,6 +455,24 @@ export default function ViceSecretaryMobileMenu({ isViceSecretary, onMenuItemCli
         }}
       >
         • නම අනුව සෙවීම
+      </Button>
+      <Button
+        color="inherit"
+        onClick={() => onMenuItemClick("/member/all-members")}
+        sx={{
+          textTransform: "none",
+          width: "100%",
+          paddingLeft: "40px",
+          mb: 2,
+          justifyContent: 'flex-start',
+          backgroundColor: 'rgba(102, 126, 234, 0.05)',
+          '&:hover': { backgroundColor: 'rgba(102, 126, 234, 0.1)' },
+          borderRadius: 1,
+          py: 1,
+          color: '#555'
+        }}
+      >
+        • සියලුම සාමාජික ලැයිස්තුව
       </Button>
 
       <Divider sx={{ my: 2, backgroundColor: 'rgba(102, 126, 234, 0.2)' }} />

@@ -395,6 +395,14 @@ const ViceSecretaryMenu = ({ isViceSecretary }) => {
         >
           නම අනුව සෙවීම
         </MenuItem>
+        <MenuItem
+          onClick={() => {
+            navigate("/member/all-members")
+            handleMembershipViceSecMenuClose()
+          }}
+        >
+          සියලුම සාමාජික ලැයිස්තුව
+        </MenuItem>
       </Menu>
 
       <Divider

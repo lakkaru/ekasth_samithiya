@@ -30,6 +30,7 @@ const {
   transferMembershipToDependent,
   updateMember,
   deleteMember,
+  getAllMembersWithStatus,
   searchMembersByArea,
   searchMembersByName,
   getAreas,
@@ -123,6 +124,8 @@ router.put("/update/:member_id", authMiddleware(["vice-secretary"]), updateMembe
 router.put("/opening2024Balance/:member_id", authMiddleware(["treasurer"]), updateOpening2024Balance);
 //delete member
 router.delete("/delete/:member_id", authMiddleware(["vice-secretary"]), deleteMember);
+//get all members with membership status
+router.get("/allWithStatus", authMiddleware(["vice-secretary"]), getAllMembersWithStatus);
 //search members by area
 router.get("/searchByArea", authMiddleware(["vice-secretary"]), searchMembersByArea);
 //search members by name

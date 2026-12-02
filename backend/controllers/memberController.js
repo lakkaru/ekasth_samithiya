@@ -2545,6 +2545,76 @@ exports.deleteMember = async (req, res) => {
   }
 };
 
+// Get all members with their membership status (for vice-secretary roster)
+exports.getAllMembersWithStatus = async (req, res) => {
+  try {
+    const members = await Member.find({})
+      .select("member_id name area mobile whatsApp address status joined_date deactivated_at dateOfDeath")
+      .sort({ member_id: 1 })
+      .lean();
+
+    const summary = {
+      regular: 0,
+      "funeral-free": 0,
+      "attendance-free": 0,
+      "paid-free": 0,
+      free: 0,
+      suspended: 0,
+      canceled: 0,
+      deactivated: 0,
+      activeTotal: 0,
+      deactivatedTotal: 0,
+      grandTotal: members.length,
+    };
+
+    const formattedMembers = members.map((member) => {
+      const isDeactivated = member.deactivated_at != null;
+      const rawStatus = member.status || "regular";
+      const effectiveStatus = isDeactivated ? "deactivated" : rawStatus;
+
+      if (summary[effectiveStatus] === undefined) {
+        summary[effectiveStatus] = 0;
+      }
+      summary[effectiveStatus] += 1;
+
+      if (isDeactivated) {
+        summary.deactivatedTotal += 1;
+      } else {
+        summary.activeTotal += 1;
+      }
+
+      return {
+        member_id: member.member_id,
+        name: member.name,
+        area: member.area,
+        mobile: member.mobile,
+        whatsApp: member.whatsApp,
+        address: member.address,
+        joined_date: member.joined_date,
+        deactivated_at: member.deactivated_at,
+        dateOfDeath: member.dateOfDeath,
+        rawStatus,
+        isDeactivated,
+        status: effectiveStatus,
+      };
+    });
+
+    res.status(200).json({
+      success: true,
+      count: formattedMembers.length,
+      summary,
+      members: formattedMembers,
+    });
+  } catch (error) {
+    console.error("Error fetching all members with status:", error);
+    res.status(500).json({
+      success: false,
+      error: "An error occurred while fetching all members",
+      details: error.message,
+    });
+  }
+};
+
 // Search members by area
 exports.searchMembersByArea = async (req, res) => {
   try {
