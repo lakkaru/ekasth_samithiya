@@ -6,6 +6,7 @@ import Layout from "../../components/layout"
 import PrintIcon from "@mui/icons-material/Print"
 
 import api from "../../utils/api"
+import { DEFAULT_EXEMPTION_SETTINGS, fetchExemptionSettings } from "../../utils/exemptionSettings"
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
 // Custom table component for meeting sign sheet
@@ -117,10 +118,19 @@ const MeetingSignTable = ({ columnsArray, dataArray }) => {
 
 export default function MeetingSheet() {
   const [members, setMembers] = useState([])
+  const [meetingExemptStatuses, setMeetingExemptStatuses] = useState(
+    DEFAULT_EXEMPTION_SETTINGS.meetingExemptStatuses
+  )
   
   useEffect(() => {
-    api.get(`${baseUrl}/forms/meeting-sign-due`).then(res => {
+    Promise.all([
+      api.get(`${baseUrl}/forms/meeting-sign-due`),
+      fetchExemptionSettings(),
+    ]).then(([res, exemptions]) => {
       setMembers(res.data)
+      if (exemptions?.meetingExemptStatuses) {
+        setMeetingExemptStatuses(exemptions.meetingExemptStatuses)
+      }
     })
   }, [])
 
@@ -136,7 +146,7 @@ export default function MeetingSheet() {
     const id = i + 1
     const m = memberMap.get(id)
     return m
-      ? { member_id: id, hasConsecutiveAbsents: m.hasConsecutiveAbsents || false, noMember: false, attendanceFree: m.status === 'attendance-free' || m.status === 'free' || m.status === 'paid-free' }
+      ? { member_id: id, hasConsecutiveAbsents: m.hasConsecutiveAbsents || false, noMember: false, attendanceFree: meetingExemptStatuses.includes(m.status) }
       : { member_id: id, hasConsecutiveAbsents: false, noMember: true, attendanceFree: false }
   })
 

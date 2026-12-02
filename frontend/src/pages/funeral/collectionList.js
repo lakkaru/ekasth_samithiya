@@ -31,6 +31,7 @@ import {
 import Layout from "../../components/layout"
 import AuthComponent from "../../components/common/AuthComponent"
 import api from "../../utils/api"
+import { DEFAULT_EXEMPTION_SETTINGS, fetchExemptionSettings } from "../../utils/exemptionSettings"
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
 // A4 sizing constants (mm)
@@ -112,6 +113,18 @@ export default function CollectionList() {
     }
   }
 
+  const [collectionExemptStatuses, setCollectionExemptStatuses] = useState(
+    DEFAULT_EXEMPTION_SETTINGS.collectionExemptStatuses
+  )
+
+  useEffect(() => {
+    fetchExemptionSettings().then((settings) => {
+      if (settings?.collectionExemptStatuses) {
+        setCollectionExemptStatuses(settings.collectionExemptStatuses)
+      }
+    })
+  }, [])
+
   // auto-fetch members when an area is selected
   useEffect(() => {
     if (!selectedArea) {
@@ -129,8 +142,7 @@ export default function CollectionList() {
   }
 
   const getMemberStatusInfo = (member) => {
-    // Only 'free', 'paid-free', and 'attendance-free' are exempt from additional donation collection
-    const isFreeStatus = ['free', 'paid-free', 'attendance-free'].includes(member.status)
+    const isFreeStatus = collectionExemptStatuses.includes(member.status)
     const isMuted = Boolean(member.isAreaAdmin || member.isOfficer || isFreeStatus)
 
     const labels = []

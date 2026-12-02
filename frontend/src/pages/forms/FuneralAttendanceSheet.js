@@ -3,11 +3,15 @@ import { Box, Typography, Paper, Container, Button, Dialog, DialogTitle, DialogC
 import { Print as PrintIcon, Search as SearchIcon } from '@mui/icons-material';
 import Layout from '../../components/layout';
 import AuthComponent from '../../components/common/AuthComponent';
+import { DEFAULT_EXEMPTION_SETTINGS, fetchExemptionSettings } from '../../utils/exemptionSettings';
 
 const FuneralAttendanceSheet = () => {
   const [funerals, setFunerals] = useState([]);
   const [selectedFuneral, setSelectedFuneral] = useState(null);
   const [members, setMembers] = useState([]);
+  const [funeralAttendanceExemptStatuses, setFuneralAttendanceExemptStatuses] = useState(
+    DEFAULT_EXEMPTION_SETTINGS.funeralAttendanceExemptStatuses
+  );
   const [dialogOpen, setDialogOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   
@@ -24,6 +28,11 @@ const FuneralAttendanceSheet = () => {
     // Fetch funerals when authenticated
     if (isAuthenticated) {
       fetchFunerals();
+      fetchExemptionSettings().then((settings) => {
+        if (settings?.funeralAttendanceExemptStatuses) {
+          setFuneralAttendanceExemptStatuses(settings.funeralAttendanceExemptStatuses);
+        }
+      });
     }
   };
 
@@ -400,9 +409,7 @@ const FuneralAttendanceSheet = () => {
                           }}>
                             {columnMembers.map((member, memberIndex) => {
                               // Determine if member should be grayed out (only officers and status-based exemptions)
-                              const isGrayedOut = member.status === 'free' || 
-                                                member.status === 'attendance-free' ||
-                                                member.status === 'paid-free' ||
+                              const isGrayedOut = funeralAttendanceExemptStatuses.includes(member.status) ||
                                                 member.isOfficer;
                               
                               // Determine if row should be blank (deactivated/deceased members)

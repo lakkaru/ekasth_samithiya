@@ -7,9 +7,13 @@ import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
 import Layout from '../../components/layout';
 import AuthComponent from '../../components/common/AuthComponent';
 import api from '../../utils/api';
+import { DEFAULT_EXEMPTION_SETTINGS, fetchExemptionSettings } from '../../utils/exemptionSettings';
 
 const CommonWorkAttendanceSheet = () => {
   const [members, setMembers] = useState([]);
+  const [commonWorkExemptStatuses, setCommonWorkExemptStatuses] = useState(
+    DEFAULT_EXEMPTION_SETTINGS.commonWorkExemptStatuses
+  );
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [workDescription, setWorkDescription] = useState('');
   const [loading, setLoading] = useState(false);
@@ -27,6 +31,11 @@ const CommonWorkAttendanceSheet = () => {
     // Fetch members when authenticated
     if (isAuthenticated) {
       fetchMembers();
+      fetchExemptionSettings().then((settings) => {
+        if (settings?.commonWorkExemptStatuses) {
+          setCommonWorkExemptStatuses(settings.commonWorkExemptStatuses);
+        }
+      });
     }
   };
 
@@ -330,9 +339,7 @@ const CommonWorkAttendanceSheet = () => {
                       }}>
                         {columnMembers.map((member, memberIndex) => {
                           // Determine if member should be grayed out (only officers and status-based exemptions)
-                          const isGrayedOut = member.status === 'free' || 
-                                            member.status === 'attendance-free' ||
-                                            member.status === 'paid-free' ||
+                          const isGrayedOut = commonWorkExemptStatuses.includes(member.status) ||
                                             member.isOfficer;
                           
                           // Determine if row should be blank (deactivated/deceased members)

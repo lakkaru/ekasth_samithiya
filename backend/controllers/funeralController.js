@@ -2,7 +2,7 @@ const jwt = require("jsonwebtoken"); // For decoding and verifying JWT tokens
 const bcrypt = require("bcrypt");
 const Funeral = require("../models/Funeral");
 const Member = require("../models/Member");
-const { getFineSettings } = require('../utils/settingsHelper');
+const { getFineSettings, getExemptionSettings } = require('../utils/settingsHelper');
 const { Admin } = require("../models/Admin");
 
 //getLast cemetery Assignment member and removed members for next duty assignments
@@ -308,10 +308,11 @@ exports.updateFuneralAbsents = async (req, res) => {
           ...(currentFuneral.removedMembers || []).map(member => member.member_id)
         ];
 
-        // Get members with 'free', 'attendance-free', and 'paid-free' status (they shouldn't get fines)
+        // Get members with exempt status (they shouldn't get fines)
+        const { funeralAttendanceExemptStatuses } = await getExemptionSettings();
         const membersWithFreeStatus = await Member.find({
           member_id: { $in: candidatesForFines },
-          status: { $in: ['free', 'attendance-free', 'paid-free'] }
+          status: { $in: funeralAttendanceExemptStatuses }
         }).select('member_id');
         const freeStatusMemberIds = membersWithFreeStatus.map(member => member.member_id);
 

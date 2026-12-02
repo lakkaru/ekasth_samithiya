@@ -7,15 +7,19 @@ const {
   updateSetting,
   initializeDefaultSettings,
   getSettingsByType,
-  getFineSettings
+  getFineSettings,
+  getExemptionSettings,
+  upsertSetting
 } = require("../controllers/systemSettingsController");
-const { upsertSetting } = require("../controllers/systemSettingsController");
 
 // Get all system settings (super-admin only)
 router.get("/", authMiddleware(['super-admin']), getAllSettings);
 
 // Get fine settings (accessible to all authenticated users)
 router.get("/fines", authMiddleware(), getFineSettings);
+
+// Get exemption settings (accessible to all authenticated users)
+router.get("/exemptions", authMiddleware(), getExemptionSettings);
 
 // Initialize default settings (super-admin only)
 router.post("/initialize", authMiddleware(['super-admin']), initializeDefaultSettings);

@@ -16,6 +16,7 @@ const Funeral = require("../models/Funeral");
 const Meeting = require("../models/Meeting");
 const CommonWork = require("../models/CommonWork");
 const SystemSettings = require("../models/SystemSettings");
+const { getExemptionSettings } = require("../utils/settingsHelper");
 
 const normalizeOptionalNic = nic => {
   if (nic === null || nic === undefined) return undefined;
@@ -1685,12 +1686,13 @@ exports.getNextId = async (req, res) => {
 //get all member ids for funeral attendance chart
 exports.getMemberIdsForFuneralAttendance = async (req, res) => {
   try {
+    const { funeralAttendanceExemptStatuses } = await getExemptionSettings();
     const members = await Member.find({
       $or: [
         { deactivated_at: { $exists: false } }, // No deactivatedDate field
         { deactivated_at: null },
       ],
-      status: { $nin: ["free", "attendance-free", "paid-free"] }, // Exclude free, attendance-free, and paid-free members
+      status: { $nin: funeralAttendanceExemptStatuses },
       roles: {
         $not: {
           $elemMatch: {
@@ -1715,7 +1717,7 @@ exports.getMemberIdsForFuneralAttendance = async (req, res) => {
     const membersWithStatus = members.map((member) => ({
       member_id: member.member_id,
       status: member.status || 'active', // Default to 'active' if no status
-      showStatus: member.status === 'attendance-free' || member.status === 'free' || member.status === 'paid-free' // Only show these statuses
+      showStatus: funeralAttendanceExemptStatuses.includes(member.status)
     }));
 
     res.status(200).json({
@@ -1768,12 +1770,13 @@ exports.getMembersForFuneralDocument = async (req, res) => {
 //get all member ids for meeting attendance chart
 exports.getMembersForMeetingAttendance = async (req, res) => {
   try {
+    const { meetingExemptStatuses } = await getExemptionSettings();
     const members = await Member.find({
       $or: [
         { deactivated_at: { $exists: false } }, // No deactivatedDate field
         { deactivated_at: null },
       ],
-      status: { $nin: ["attendance-free", "free", "paid-free"] },
+      status: { $nin: meetingExemptStatuses },
     })
       .select("member_id") // Select only the member_id field
       .sort("member_id"); // Sort by member_id
@@ -2679,10 +2682,12 @@ exports.getMembersForCollection = async (req, res) => {
       })
     }
 
+    const { collectionExemptStatuses } = await getExemptionSettings();
+
     // Build base query
     const baseQuery = { area: area }
-    // Exclude free members by default, unless includeFree is requested
-    if (!includeFree) baseQuery.status = { $nin: ['free', 'paid-free', 'attendance-free'] }
+    // Exclude exempt members by default, unless includeFree is requested
+    if (!includeFree) baseQuery.status = { $nin: collectionExemptStatuses }
 
     // If caller did NOT request admins, keep existing exclusions
     if (!includeAdmins) {
@@ -2739,7 +2744,7 @@ exports.getMembersForCollection = async (req, res) => {
       const isAreaHelper = areaHelperIds.includes(obj.member_id)
       const hasPrivilegedRole = Array.isArray(obj.roles) && obj.roles.some(r => privilegedRoles.includes(r))
       const isOfficer = officerIds.has(obj.member_id) || hasPrivilegedRole
-      const isFree = ['free', 'paid-free', 'attendance-free'].includes(obj.status)
+      const isFree = collectionExemptStatuses.includes(obj.status)
       return { ...obj, isAreaAdmin, isAreaHelper, isOfficer, isFree, isPrivileged: isAreaAdmin || isOfficer || isFree }
     })
 
@@ -2878,9 +2883,11 @@ exports.getMembersForCollectionMarking = async (req, res) => {
       ]
     }
 
+    const { collectionExemptStatuses } = await getExemptionSettings();
+
     const members = await Member.find({
       area: area,
-      status: { $nin: ["free", "paid-free", "attendance-free"] }, // Exclude free, paid-free, attendance-free members
+      status: { $nin: collectionExemptStatuses },
       $and: [activeDeactivatedCondition, noDeathCondition]
     })
       .select('member_id name area status roles')

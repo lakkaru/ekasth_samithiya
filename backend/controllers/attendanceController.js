@@ -1,17 +1,15 @@
 const Meeting = require("../models/Meeting");
 const Member = require("../models/Member");
-
-const FINE_AMOUNT = 500;
-
-
+const { getExemptionSettings, getFineSettings } = require("../utils/settingsHelper");
 
 async function getActiveMemberIds() {
+  const { meetingExemptStatuses } = await getExemptionSettings();
   const members = await Member.find({
     $or: [
       { deactivated_at: { $exists: false } }, // No deactivatedDate field
       { deactivated_at: null },
     ],
-    status: { $nin: ["attendance-free", "free", "paid-free"] },
+    status: { $nin: meetingExemptStatuses },
   })
     .select("member_id")
     .sort("member_id");
@@ -60,6 +58,7 @@ async function updateMemberAbsents(absentArray) {
 
 async function applyFines(updatedMembers, meetingId) {
   if (!updatedMembers || updatedMembers.length === 0) return;
+  const { meetingAbsentFine } = await getFineSettings();
 
   for (const member of updatedMembers) {
     if (member && member.meetingAbsents > 0 && member.meetingAbsents % 3 === 0) {
@@ -81,7 +80,7 @@ async function applyFines(updatedMembers, meetingId) {
               fines: {
                 eventId: meetingId,
                 eventType: "meeting",
-                amount: FINE_AMOUNT,
+                amount: meetingAbsentFine,
                 date: new Date(),
               },
             },
@@ -158,6 +157,7 @@ async function recalculateAttendanceForMembers(memberIds, currentMeetingId) {
 
           // Apply fine if this member hits 3rd, 6th, 9th consecutive absence
           if (updatedMember && updatedMember.meetingAbsents > 0 && updatedMember.meetingAbsents % 3 === 0) {
+            const { meetingAbsentFine } = await getFineSettings();
             await Member.findOneAndUpdate(
               { _id: updatedMember._id },
               {
@@ -165,7 +165,7 @@ async function recalculateAttendanceForMembers(memberIds, currentMeetingId) {
                   fines: {
                     eventId: meeting._id,
                     eventType: "meeting",
-                    amount: FINE_AMOUNT,
+                    amount: meetingAbsentFine,
                   },
                 },
               }

@@ -25,6 +25,7 @@ import "jspdf/dist/jspdf.es.min.js"
 import { navigate } from "gatsby"
 import { useLocation } from "@reach/router"
 import api from "../../utils/api"
+import { DEFAULT_EXEMPTION_SETTINGS, fetchExemptionSettings } from "../../utils/exemptionSettings"
 import loadable from "@loadable/component"
 const AuthComponent = loadable(() =>
   import("../../components/common/AuthComponent")
@@ -373,14 +374,15 @@ export default function Assignment() {
           }
         }
 
-        const filterMembers = () => {
+        const filterMembers = async () => {
+          const exemptions = await fetchExemptionSettings()
+          const exemptStatuses =
+            exemptions.funeralAssignmentExemptStatuses ||
+            DEFAULT_EXEMPTION_SETTINGS.funeralAssignmentExemptStatuses
+
           // First, filter ALL active members
           const activeMembers = allMembers.filter(
-            member =>
-              member.status !== "free" &&
-              member.status !== "funeral-free" &&
-              member.status !== "attendance-free" &&
-              member.status !== "paid-free"
+            member => !exemptStatuses.includes(member.status)
           )
           
           // Remove admins
@@ -459,10 +461,7 @@ export default function Assignment() {
                   member =>
                     ((member.member_id >= segment2Min && member.member_id <= maxMemberId) ||
                      (member.member_id >= minMemberId && member.member_id <= segment1Max)) &&
-                    (member.status === "free" ||
-                      member.status === "funeral-free" ||
-                      member.status === "attendance-free" ||
-                      member.status === "paid-free")
+                    exemptStatuses.includes(member.status)
                 )
               } else {
                 // No wrapping - simple range check
@@ -470,10 +469,7 @@ export default function Assignment() {
                   member =>
                     member.member_id >= minMemberId &&
                     member.member_id <= maxMemberId &&
-                    (member.status === "free" ||
-                      member.status === "funeral-free" ||
-                      member.status === "attendance-free" ||
-                      member.status === "paid-free")
+                    exemptStatuses.includes(member.status)
                 )
               }
               
@@ -592,10 +588,7 @@ export default function Assignment() {
                 member =>
                   ((member.member_id >= segment2Min && member.member_id <= maxMemberId) ||
                    (member.member_id >= minMemberId && member.member_id <= segment1Max)) &&
-                  (member.status === "free" ||
-                    member.status === "funeral-free" ||
-                    member.status === "attendance-free" ||
-                    member.status === "paid-free")
+                  exemptStatuses.includes(member.status)
               )
             } else {
               // No wrapping - simple range check
@@ -603,10 +596,7 @@ export default function Assignment() {
                 member =>
                   member.member_id >= minMemberId &&
                   member.member_id <= maxMemberId &&
-                  (member.status === "free" ||
-                    member.status === "funeral-free" ||
-                    member.status === "attendance-free" ||
-                    member.status === "paid-free")
+                  exemptStatuses.includes(member.status)
               )
             }
             
@@ -620,7 +610,7 @@ export default function Assignment() {
         await fetchLastAssignedMember()
         await fetchMembers()
         await fetchAdmins()
-        filterMembers()
+        await filterMembers()
         // await nextMembers()
       } catch (error) {
         console.error("Error fetching data:", error)

@@ -20,18 +20,27 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  Paper
+  Paper,
+  Checkbox,
+  FormGroup,
+  FormControlLabel
 } from "@mui/material"
 import {
   Edit as EditIcon,
   History as HistoryIcon,
   Settings as SettingsIcon,
   AttachMoney as MoneyIcon,
-  Gavel as FineIcon
+  Gavel as FineIcon,
+  PersonOff as ExemptionIcon
 } from "@mui/icons-material"
 import Layout from "../../components/layout"
 import { navigate } from "gatsby"
 import api from "../../utils/api"
+import {
+  EXEMPTION_STATUS_OPTIONS,
+  EXEMPTION_STATUS_LABELS,
+  clearExemptionSettingsCache,
+} from "../../utils/exemptionSettings"
 import loadable from "@loadable/component"
 
 const AuthComponent = loadable(() =>
@@ -117,13 +126,27 @@ export default function SystemSettings() {
 
   const handleEditClick = (setting) => {
     setCurrentSetting(setting)
-    setEditValue(setting.settingValue.toString())
+    if (setting.settingType === 'exemption') {
+      setEditValue(Array.isArray(setting.settingValue) ? [...setting.settingValue] : [])
+    } else {
+      setEditValue(setting.settingValue.toString())
+    }
     setEditReason("")
     setEditDialog(true)
   }
 
+  const handleToggleExemptionStatus = (statusKey) => {
+    setEditValue((prev) => {
+      const current = Array.isArray(prev) ? prev : []
+      return current.includes(statusKey)
+        ? current.filter((item) => item !== statusKey)
+        : [...current, statusKey]
+    })
+  }
+
   const handleSaveEdit = async () => {
-    if (!currentSetting || !editValue) {
+    if (!currentSetting) return
+    if (currentSetting.settingType !== 'exemption' && (editValue === "" || editValue === null || editValue === undefined)) {
       setError("සැකසුම් අගය අවශ්‍ය වේ")
       return
     }
@@ -140,6 +163,8 @@ export default function SystemSettings() {
           setError("වලංගු සංඛ්‍යාවක් ඇතුළත් කරන්න")
           return
         }
+      } else if (currentSetting.settingType === 'exemption') {
+        value = Array.isArray(editValue) ? editValue : []
       }
 
       const response = await api.put(`${baseUrl}/system-settings/${currentSetting.settingName}`, {
@@ -147,6 +172,7 @@ export default function SystemSettings() {
         updateReason: editReason
       })
 
+      clearExemptionSettingsCache()
       setSuccess(response.data.message)
       setEditDialog(false)
       fetchSettings() // Refresh the list
@@ -203,7 +229,12 @@ export default function SystemSettings() {
     if (type === 'financial' || type === 'fine') {
       return `රු. ${parseFloat(value).toLocaleString()}`
     }
-    return value.toString()
+    if (type === 'exemption') {
+      const arr = Array.isArray(value) ? value : []
+      if (arr.length === 0) return 'කිසිදු තත්ත්වයක් නිදහස් නැත'
+      return arr.map((s) => EXEMPTION_STATUS_LABELS[s] || s).join(', ')
+    }
+    return value?.toString?.() ?? ''
   }
 
   const getTypeIcon = (type) => {
@@ -212,6 +243,8 @@ export default function SystemSettings() {
         return <MoneyIcon color="primary" />
       case 'fine':
         return <FineIcon color="warning" />
+      case 'exemption':
+        return <ExemptionIcon color="secondary" />
       default:
         return <SettingsIcon color="action" />
     }
@@ -223,10 +256,24 @@ export default function SystemSettings() {
         return 'primary'
       case 'fine':
         return 'warning'
+      case 'exemption':
+        return 'secondary'
       default:
         return 'default'
     }
   }
+
+  const expectedSettingNames = [
+    'MEETING_ABSENT_FINE_VALUE',
+    'MEETING_EXEMPT_STATUSES',
+    'COMMON_WORK_EXEMPT_STATUSES',
+    'FUNERAL_ASSIGNMENT_EXEMPT_STATUSES',
+    'FUNERAL_ATTENDANCE_EXEMPT_STATUSES',
+    'COLLECTION_EXEMPT_STATUSES',
+  ]
+  const hasMissingDefaultSettings = expectedSettingNames.some(
+    (name) => !settings.some((s) => s.settingName === name)
+  )
 
   const groupedSettings = settings.reduce((acc, setting) => {
     if (!acc[setting.settingType]) {
@@ -267,15 +314,17 @@ export default function SystemSettings() {
           </Alert>
         )}
 
-        {/* Initialize Button */}
-        {settings.length === 0 && !loading && (
+        {/* Initialize Button (shown when no settings or new default keys are missing) */}
+        {(settings.length === 0 || hasMissingDefaultSettings) && !loading && (
           <Card sx={{ mb: 3 }}>
             <CardContent sx={{ textAlign: 'center' }}>
               <Typography variant="h6" gutterBottom>
-                සැකසුම් ආරම්භ කරන්න
+                {settings.length === 0 ? "සැකසුම් ආරම්භ කරන්න" : "නව පද්ධති සැකසුම් එක් කරන්න"}
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                පද්ධතිය සඳහා මූලික සැකසුම් ආරම්භ කරන්න
+                {settings.length === 0
+                  ? "පද්ධතිය සඳහා මූලික සැකසුම් ආරම්භ කරන්න"
+                  : "නව මූලික සැකසුම් (සාමාජික තත්ත්ව නිදහස් කිරීම් / මහා සභා දඩ) දත්ත ගබඩාවට එක් කරන්න"}
               </Typography>
               <Button
                 variant="contained"
@@ -283,7 +332,7 @@ export default function SystemSettings() {
                 disabled={loading}
                 startIcon={<SettingsIcon />}
               >
-                මූලික සැකසුම් ආරම්භ කරන්න
+                {settings.length === 0 ? "මූලික සැකසුම් ආරම්භ කරන්න" : "නව මූලික සැකසුම් එක් කරන්න"}
               </Button>
             </CardContent>
           </Card>
@@ -303,7 +352,8 @@ export default function SystemSettings() {
                 {getTypeIcon(type)}
                 <Typography variant="h6" sx={{ ml: 1 }}>
                   {type === 'financial' ? 'මූල්‍ය සැකසුම්' : 
-                   type === 'fine' ? 'දඩ සැකසුම්' : 'සාමාන්‍ය සැකසුම්'}
+                   type === 'fine' ? 'දඩ සැකසුම්' :
+                   type === 'exemption' ? 'සාමාජික තත්ත්ව නිදහස් කිරීම්' : 'සාමාන්‍ය සැකසුම්'}
                 </Typography>
               </Box>
               
@@ -328,9 +378,29 @@ export default function SystemSettings() {
                           />
                         </Box>
                         
-                        <Typography variant="h5" color="primary" sx={{ mb: 2 }}>
-                          {formatValue(setting.settingValue, setting.settingType)}
-                        </Typography>
+                        {setting.settingType === 'exemption' ? (
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2 }}>
+                            {Array.isArray(setting.settingValue) && setting.settingValue.length > 0 ? (
+                              setting.settingValue.map((statusKey) => (
+                                <Chip
+                                  key={statusKey}
+                                  label={EXEMPTION_STATUS_LABELS[statusKey] || statusKey}
+                                  color="secondary"
+                                  variant="outlined"
+                                  size="small"
+                                />
+                              ))
+                            ) : (
+                              <Typography variant="body2" color="text.secondary">
+                                කිසිදු තත්ත්වයක් නිදහස් නැත
+                              </Typography>
+                            )}
+                          </Box>
+                        ) : (
+                          <Typography variant="h5" color="primary" sx={{ mb: 2 }}>
+                            {formatValue(setting.settingValue, setting.settingType)}
+                          </Typography>
+                        )}
                         
                         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                           අවසන් වරට යාවත්කාලීන: {formatDate(setting.lastUpdateDate)}
@@ -402,17 +472,39 @@ export default function SystemSettings() {
                   වර්තමාන අගය: {formatValue(currentSetting.settingValue, currentSetting.settingType)}
                 </Typography>
                 
-                <TextField
-                  fullWidth
-                  label="නව අගය"
-                  type="number"
-                  value={editValue}
-                  onChange={(e) => setEditValue(e.target.value)}
-                  sx={{ mb: 2 }}
-                  InputProps={{
-                    startAdornment: (currentSetting.settingType === 'financial' || currentSetting.settingType === 'fine') ? 'රු. ' : undefined
-                  }}
-                />
+                {currentSetting.settingType === 'exemption' ? (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                      නිදහස් කළ යුතු සාමාජික තත්ත්ව තෝරන්න:
+                    </Typography>
+                    <FormGroup>
+                      {EXEMPTION_STATUS_OPTIONS.map((opt) => (
+                        <FormControlLabel
+                          key={opt.value}
+                          control={
+                            <Checkbox
+                              checked={Array.isArray(editValue) && editValue.includes(opt.value)}
+                              onChange={() => handleToggleExemptionStatus(opt.value)}
+                            />
+                          }
+                          label={opt.label}
+                        />
+                      ))}
+                    </FormGroup>
+                  </Box>
+                ) : (
+                  <TextField
+                    fullWidth
+                    label="නව අගය"
+                    type="number"
+                    value={editValue}
+                    onChange={(e) => setEditValue(e.target.value)}
+                    sx={{ mb: 2 }}
+                    InputProps={{
+                      startAdornment: (currentSetting.settingType === 'financial' || currentSetting.settingType === 'fine') ? 'රු. ' : undefined
+                    }}
+                  />
+                )}
                 
                 <TextField
                   fullWidth
@@ -430,7 +522,7 @@ export default function SystemSettings() {
             <Button 
               onClick={handleSaveEdit} 
               variant="contained"
-              disabled={saving || !editValue}
+              disabled={saving || (currentSetting?.settingType !== 'exemption' && !editValue)}
             >
               {saving ? <CircularProgress size={20} /> : "සුරකින්න"}
             </Button>

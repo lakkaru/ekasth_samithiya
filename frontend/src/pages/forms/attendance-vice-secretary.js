@@ -2,12 +2,16 @@ import React, { useEffect, useState } from "react"
 import Layout from "../../components/layout"
 import { Box, Paper, Typography, Button, GlobalStyles, TextField } from "@mui/material"
 import api from "../../utils/api"
+import { DEFAULT_EXEMPTION_SETTINGS, fetchExemptionSettings } from "../../utils/exemptionSettings"
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
 // A simple A4-ready attendance sheet for vice-secretary
 export default function AttendanceViceSecretary() {
   const [members, setMembers] = useState([])
+  const [meetingExemptStatuses, setMeetingExemptStatuses] = useState(
+    DEFAULT_EXEMPTION_SETTINGS.meetingExemptStatuses
+  )
   const [loading, setLoading] = useState(true)
   const [month, setMonth] = useState(() => {
     const d = new Date()
@@ -16,6 +20,11 @@ export default function AttendanceViceSecretary() {
 
   useEffect(() => {
     fetchActiveMembers()
+    fetchExemptionSettings().then((settings) => {
+      if (settings?.meetingExemptStatuses) {
+        setMeetingExemptStatuses(settings.meetingExemptStatuses)
+      }
+    })
   }, [])
 
   async function fetchActiveMembers() {
@@ -154,7 +163,7 @@ export default function AttendanceViceSecretary() {
                     for (let c = 0; c < cols; c++) {
                       const slotNumber = c * rowsCount + r + 1
                       const m = byNumber[slotNumber] || null
-                      const isFree = m && (m.status === 'free' || m.status === 'attendance-free' || m.status === 'paid-free')
+                      const isFree = m && meetingExemptStatuses.includes(m.status)
                       cells.push(
                         <Box
                           component="td"

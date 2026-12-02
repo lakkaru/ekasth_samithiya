@@ -1,5 +1,11 @@
 const SystemSettings = require("../models/SystemSettings");
 const { AdminUser } = require("../models/Admin");
+const {
+  ALLOWED_EXEMPTION_STATUSES,
+  DEFAULT_EXEMPTION_SETTINGS,
+  clearSettingCache,
+  getExemptionSettings: fetchCachedExemptionSettings,
+} = require("../utils/settingsHelper");
 
 // Helper function to get AdminUser ObjectId from JWT member_id
 const getAdminUserObjectId = async (memberIdFromToken) => {
@@ -81,14 +87,27 @@ exports.updateSetting = async (req, res) => {
         message: "සැකසුම සොයා ගත නොහැක" 
       });
     }
-    
+
+    let normalizedValue = settingValue;
+    if (existingSetting.settingType === 'exemption') {
+      if (!Array.isArray(settingValue) || !settingValue.every((s) => ALLOWED_EXEMPTION_STATUSES.includes(s))) {
+        return res.status(400).json({
+          success: false,
+          message: "වලංගු නොවන සාමාජික තත්ත්ව ලැයිස්තුවකි",
+        });
+      }
+      normalizedValue = Array.from(new Set(settingValue));
+    }
+
     // Update the setting
     const updatedSetting = await SystemSettings.updateSetting(
       settingName, 
-      settingValue, 
+      normalizedValue, 
       userId, 
       updateReason || ''
     );
+
+    clearSettingCache(settingName);
     
     res.status(200).json({
       success: true,
@@ -168,6 +187,48 @@ exports.initializeDefaultSettings = async (req, res) => {
         settingType: 'financial',
         description: 'මාසික සාමාජික අයකිරීම',
         updatedBy: userId
+      },
+      {
+        settingName: 'MEETING_ABSENT_FINE_VALUE',
+        settingValue: 500,
+        settingType: 'fine',
+        description: 'මහා සභා නොපැමිණීමේ දඩ මුදල',
+        updatedBy: userId
+      },
+      {
+        settingName: 'MEETING_EXEMPT_STATUSES',
+        settingValue: DEFAULT_EXEMPTION_SETTINGS.MEETING_EXEMPT_STATUSES,
+        settingType: 'exemption',
+        description: 'මහා සභා පැමිණීමෙන් නිදහස් සාමාජික තත්ත්ව',
+        updatedBy: userId
+      },
+      {
+        settingName: 'COMMON_WORK_EXEMPT_STATUSES',
+        settingValue: DEFAULT_EXEMPTION_SETTINGS.COMMON_WORK_EXEMPT_STATUSES,
+        settingType: 'exemption',
+        description: 'පොදු වැඩවලින් නිදහස් සාමාජික තත්ත්ව',
+        updatedBy: userId
+      },
+      {
+        settingName: 'FUNERAL_ASSIGNMENT_EXEMPT_STATUSES',
+        settingValue: DEFAULT_EXEMPTION_SETTINGS.FUNERAL_ASSIGNMENT_EXEMPT_STATUSES,
+        settingType: 'exemption',
+        description: 'අවමංගල්‍ය / සුසාන භූමි වැඩ පැවරීමෙන් නිදහස් සාමාජික තත්ත්ව',
+        updatedBy: userId
+      },
+      {
+        settingName: 'FUNERAL_ATTENDANCE_EXEMPT_STATUSES',
+        settingValue: DEFAULT_EXEMPTION_SETTINGS.FUNERAL_ATTENDANCE_EXEMPT_STATUSES,
+        settingType: 'exemption',
+        description: 'අවමංගල්‍ය පැමිණීමෙන් සහ දඩයෙන් නිදහස් සාමාජික තත්ත්ව',
+        updatedBy: userId
+      },
+      {
+        settingName: 'COLLECTION_EXEMPT_STATUSES',
+        settingValue: DEFAULT_EXEMPTION_SETTINGS.COLLECTION_EXEMPT_STATUSES,
+        settingType: 'exemption',
+        description: 'අතිරේක ආධාර / එකතු කිරීම්වලින් නිදහස් සාමාජික තත්ත්ව',
+        updatedBy: userId
       }
     ];
     
@@ -183,6 +244,8 @@ exports.initializeDefaultSettings = async (req, res) => {
         createdSettings.push(newSetting);
       }
     }
+
+    clearSettingCache();
     
     res.status(200).json({
       success: true,
@@ -202,7 +265,7 @@ exports.initializeDefaultSettings = async (req, res) => {
 exports.getSettingsByType = async (req, res) => {
   try {
     const { type } = req.params;
-    const validTypes = ['financial', 'fine', 'general'];
+    const validTypes = ['financial', 'fine', 'exemption', 'general'];
     
     if (!validTypes.includes(type)) {
       return res.status(400).json({ 
@@ -233,7 +296,7 @@ exports.getFineSettings = async (req, res) => {
   try {
     const fineSettings = await SystemSettings.find({
       settingName: { 
-        $in: ['FUNERAL_ATTENDANCE_FINE_VALUE', 'FUNERAL_WORK_FINE_VALUE', 'CEMETERY_WORK_FINE_VALUE', 'COMMON_WORK_FINE_VALUE'] 
+        $in: ['FUNERAL_ATTENDANCE_FINE_VALUE', 'FUNERAL_WORK_FINE_VALUE', 'CEMETERY_WORK_FINE_VALUE', 'COMMON_WORK_FINE_VALUE', 'MEETING_ABSENT_FINE_VALUE'] 
       }
     }).select('settingName settingValue');
 
@@ -241,7 +304,8 @@ exports.getFineSettings = async (req, res) => {
       funeralAttendanceFine: 100, // default values
       funeralWorkFine: 1000,
       cemeteryWorkFine: 1000,
-      commonWorkFine: 500
+      commonWorkFine: 500,
+      meetingAbsentFine: 500
     };
 
     fineSettings.forEach(setting => {
@@ -258,6 +322,9 @@ exports.getFineSettings = async (req, res) => {
         case 'COMMON_WORK_FINE_VALUE':
           fineData.commonWorkFine = parseInt(setting.settingValue) || 500;
           break;
+        case 'MEETING_ABSENT_FINE_VALUE':
+          fineData.meetingAbsentFine = parseInt(setting.settingValue) || 500;
+          break;
       }
     });
 
@@ -270,6 +337,23 @@ exports.getFineSettings = async (req, res) => {
     res.status(500).json({ 
       success: false, 
       message: "දඩ සැකසුම් ලබා ගැනීමේදී දෝෂයක් ඇති විය" 
+    });
+  }
+};
+
+// Get exemption status settings (accessible to all authenticated users)
+exports.getExemptionSettings = async (req, res) => {
+  try {
+    const exemptionSettings = await fetchCachedExemptionSettings();
+    res.status(200).json({
+      success: true,
+      exemptionSettings
+    });
+  } catch (error) {
+    console.error("Error getting exemption settings:", error);
+    res.status(500).json({
+      success: false,
+      message: "නිදහස් කිරීම් සැකසුම් ලබා ගැනීමේදී දෝෂයක් ඇති විය"
     });
   }
 };
@@ -303,6 +387,7 @@ exports.upsertSetting = async (req, res) => {
 
     if (existing) {
       const updated = await SystemSettings.updateSetting(settingName, settingValue, userId, 'Upsert from admin UI', effectiveFrom);
+      clearSettingCache(settingName);
       return res.status(200).json({ success: true, message: 'Setting updated', setting: updated });
     }
 
@@ -316,6 +401,7 @@ exports.upsertSetting = async (req, res) => {
       ...(effectiveFrom ? { effectiveFrom } : {})
     });
     await newSetting.save();
+    clearSettingCache(settingName);
     return res.status(201).json({ success: true, message: 'Setting created', setting: newSetting });
   } catch (error) {
     console.error('Error upserting setting:', error);
