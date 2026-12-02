@@ -63,6 +63,7 @@ const STATUS_META = {
   suspended: { label: "තාවකාලිකව අත්හිටුවන ලද", color: "error" },
   canceled: { label: "අවලංගු කරන ලද", color: "error" },
   deactivated: { label: "අක්‍රීය", color: "default" },
+  deceased: { label: "මියගිය", color: "default" },
 }
 
 const getStatusLabel = (status) => STATUS_META[status]?.label || status || "-"
@@ -132,7 +133,7 @@ export default function AllMembersList() {
     const q = searchQuery.trim().toLowerCase()
     return members.filter((member) => {
       if (statusFilter === "active") {
-        if (member.isDeactivated) return false
+        if (member.isInactive || member.isDeactivated || member.isDeceased) return false
       } else if (statusFilter !== "all") {
         if (member.status !== statusFilter) return false
       }
@@ -282,13 +283,18 @@ export default function AllMembersList() {
       label: `${STATUS_META.deactivated.label} (${summary.deactivatedTotal ?? summary.deactivated ?? 0})`,
       color: STATUS_META.deactivated.color,
     },
+    {
+      key: "deceased",
+      label: `${STATUS_META.deceased.label} (${summary.deceasedTotal ?? summary.deceased ?? 0})`,
+      color: STATUS_META.deceased.color,
+    },
   ]
 
   const filterSummaryText = [
     statusFilter === "active"
       ? "සක්‍රීය සාමාජිකයන්"
       : statusFilter === "all"
-      ? "සියලුම සාමාජිකයන් (අක්‍රීය ඇතුළුව)"
+      ? "සියලුම සාමාජිකයන් (අක්‍රීය/මියගිය ඇතුළුව)"
       : getStatusLabel(statusFilter),
     areaFilter !== "all" ? `ප්‍රදේශය: ${areaFilter}` : null,
     searchQuery.trim() ? `සෙවුම: "${searchQuery.trim()}"` : null,
@@ -379,7 +385,7 @@ export default function AllMembersList() {
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
                 <MenuItem value="active">සක්‍රීය සියල්ල</MenuItem>
-                <MenuItem value="all">සියලුම (අක්‍රීය ඇතුළුව)</MenuItem>
+                <MenuItem value="all">සියලුම (අක්‍රීය/මියගිය ඇතුළුව)</MenuItem>
                 <MenuItem value="regular">{STATUS_META.regular.label}</MenuItem>
                 <MenuItem value="funeral-free">{STATUS_META["funeral-free"].label}</MenuItem>
                 <MenuItem value="attendance-free">{STATUS_META["attendance-free"].label}</MenuItem>
@@ -388,6 +394,7 @@ export default function AllMembersList() {
                 <MenuItem value="suspended">{STATUS_META.suspended.label}</MenuItem>
                 <MenuItem value="canceled">{STATUS_META.canceled.label}</MenuItem>
                 <MenuItem value="deactivated">{STATUS_META.deactivated.label}</MenuItem>
+                <MenuItem value="deceased">{STATUS_META.deceased.label}</MenuItem>
               </TextField>
             </Grid2>
 

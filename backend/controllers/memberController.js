@@ -2548,10 +2548,15 @@ exports.deleteMember = async (req, res) => {
 // Get all members with their membership status (for vice-secretary roster)
 exports.getAllMembersWithStatus = async (req, res) => {
   try {
-    const members = await Member.find({})
-      .select("member_id name area mobile whatsApp address status joined_date deactivated_at dateOfDeath")
-      .sort({ member_id: 1 })
-      .lean();
+    const [members, continuingMemberIds] = await Promise.all([
+      Member.find({})
+        .select("member_id name area mobile whatsApp address status joined_date deactivated_at dateOfDeath")
+        .sort({ member_id: 1 })
+        .lean(),
+      getDeceasedMembersWithLivingDependents(),
+    ]);
+
+    const continuingSet = new Set(continuingMemberIds);
 
     const summary = {
       regular: 0,
@@ -2562,15 +2567,20 @@ exports.getAllMembersWithStatus = async (req, res) => {
       suspended: 0,
       canceled: 0,
       deactivated: 0,
+      deceased: 0,
       activeTotal: 0,
       deactivatedTotal: 0,
+      deceasedTotal: 0,
+      inactiveTotal: 0,
       grandTotal: members.length,
     };
 
     const formattedMembers = members.map((member) => {
       const isDeactivated = member.deactivated_at != null;
+      const isDeceased = member.dateOfDeath != null && !continuingSet.has(member.member_id);
+      const isInactive = isDeactivated || isDeceased;
       const rawStatus = member.status || "regular";
-      const effectiveStatus = isDeactivated ? "deactivated" : rawStatus;
+      const effectiveStatus = isDeactivated ? "deactivated" : isDeceased ? "deceased" : rawStatus;
 
       if (summary[effectiveStatus] === undefined) {
         summary[effectiveStatus] = 0;
@@ -2579,6 +2589,10 @@ exports.getAllMembersWithStatus = async (req, res) => {
 
       if (isDeactivated) {
         summary.deactivatedTotal += 1;
+        summary.inactiveTotal += 1;
+      } else if (isDeceased) {
+        summary.deceasedTotal += 1;
+        summary.inactiveTotal += 1;
       } else {
         summary.activeTotal += 1;
       }
@@ -2595,6 +2609,8 @@ exports.getAllMembersWithStatus = async (req, res) => {
         dateOfDeath: member.dateOfDeath,
         rawStatus,
         isDeactivated,
+        isDeceased,
+        isInactive,
         status: effectiveStatus,
       };
     });
