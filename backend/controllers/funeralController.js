@@ -2,7 +2,7 @@ const jwt = require("jsonwebtoken"); // For decoding and verifying JWT tokens
 const bcrypt = require("bcrypt");
 const Funeral = require("../models/Funeral");
 const Member = require("../models/Member");
-const { getFineSettings, getExemptionSettings } = require('../utils/settingsHelper');
+const { getFineSettings, getExemptionSettings, getExemptOfficerData } = require('../utils/settingsHelper');
 const { Admin } = require("../models/Admin");
 
 //getLast cemetery Assignment member and removed members for next duty assignments
@@ -309,7 +309,10 @@ exports.updateFuneralAbsents = async (req, res) => {
         ];
 
         // Get members with exempt status (they shouldn't get fines)
-        const { funeralAttendanceExemptStatuses } = await getExemptionSettings();
+        const {
+          funeralAttendanceExemptStatuses,
+          funeralAssignmentExemptStatuses,
+        } = await getExemptionSettings();
         const membersWithFreeStatus = await Member.find({
           member_id: { $in: candidatesForFines },
           status: { $in: funeralAttendanceExemptStatuses }
@@ -318,30 +321,11 @@ exports.updateFuneralAbsents = async (req, res) => {
 
         // Get officer member IDs from Admin collection to exclude from fines
         const adminStructure = await Admin.findOne({});
-        const officerMemberIds = [];
-
-        if (adminStructure) {
-          // Extract member IDs from main admin roles (excluding auditor - they should be fined)
-          if (adminStructure.chairman?.memberId) officerMemberIds.push(adminStructure.chairman.memberId);
-          if (adminStructure.secretary?.memberId) officerMemberIds.push(adminStructure.secretary.memberId);
-          if (adminStructure.viceChairman?.memberId) officerMemberIds.push(adminStructure.viceChairman.memberId);
-          if (adminStructure.viceSecretary?.memberId) officerMemberIds.push(adminStructure.viceSecretary.memberId);
-          if (adminStructure.treasurer?.memberId) officerMemberIds.push(adminStructure.treasurer.memberId);
-          if (adminStructure.loanTreasurer?.memberId) officerMemberIds.push(adminStructure.loanTreasurer.memberId);
-          if (adminStructure.speakerHandler?.memberId) officerMemberIds.push(adminStructure.speakerHandler.memberId);
-          if (adminStructure.cemeteryInspector?.memberId) officerMemberIds.push(adminStructure.cemeteryInspector.memberId);
-
-          // Extract member IDs from area admins (including helpers) - only for deceased member's area
-          if (adminStructure.areaAdmins && deceasedMemberArea) {
-            adminStructure.areaAdmins.forEach(areaAdmin => {
-              if (deceasedMemberArea.startsWith(areaAdmin.area)) {
-                if (areaAdmin.memberId) officerMemberIds.push(areaAdmin.memberId);
-                if (areaAdmin.helper1?.memberId) officerMemberIds.push(areaAdmin.helper1.memberId);
-                if (areaAdmin.helper2?.memberId) officerMemberIds.push(areaAdmin.helper2.memberId);
-              }
-            });
-          }
-        }
+        const { exemptOfficerMemberIds: officerMemberIds } = getExemptOfficerData(
+          adminStructure,
+          funeralAssignmentExemptStatuses,
+          deceasedMemberArea || null
+        );
 
         const excludedFromFines = [
           ...cemeteryAssignedIds,

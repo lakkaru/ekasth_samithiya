@@ -16,7 +16,7 @@ const Funeral = require("../models/Funeral");
 const Meeting = require("../models/Meeting");
 const CommonWork = require("../models/CommonWork");
 const SystemSettings = require("../models/SystemSettings");
-const { getExemptionSettings } = require("../utils/settingsHelper");
+const { getExemptionSettings, getExemptOfficerData } = require("../utils/settingsHelper");
 
 const normalizeOptionalNic = nic => {
   if (nic === null || nic === undefined) return undefined;
@@ -1686,29 +1686,30 @@ exports.getNextId = async (req, res) => {
 //get all member ids for funeral attendance chart
 exports.getMemberIdsForFuneralAttendance = async (req, res) => {
   try {
-    const { funeralAttendanceExemptStatuses } = await getExemptionSettings();
-    const members = await Member.find({
+    const [{ funeralAttendanceExemptStatuses }, adminDoc] = await Promise.all([
+      getExemptionSettings(),
+      Admin.findOne({}),
+    ]);
+    const { exemptOfficerRoles, exemptOfficerMemberIds } = getExemptOfficerData(
+      adminDoc,
+      funeralAttendanceExemptStatuses
+    );
+
+    const query = {
       $or: [
         { deactivated_at: { $exists: false } }, // No deactivatedDate field
         { deactivated_at: null },
       ],
       status: { $nin: funeralAttendanceExemptStatuses },
-      roles: {
-        $not: {
-          $elemMatch: {
-            $in: [
-              "chairman",
-              "secretary",
-              "treasurer",
-              "loan-treasurer",
-              "vice-secretary",
-              "vice-chairman",
-              "auditor",
-            ],
-          },
-        },
-      }, // Exclude officers
-    })
+    };
+    if (exemptOfficerRoles.length > 0) {
+      query.roles = { $not: { $elemMatch: { $in: exemptOfficerRoles } } };
+    }
+    if (exemptOfficerMemberIds.length > 0) {
+      query.member_id = { $nin: exemptOfficerMemberIds };
+    }
+
+    const members = await Member.find(query)
       .select("member_id status") // Select member_id and status fields
       .sort("member_id"); // Sort by member_id
 
@@ -1770,14 +1771,30 @@ exports.getMembersForFuneralDocument = async (req, res) => {
 //get all member ids for meeting attendance chart
 exports.getMembersForMeetingAttendance = async (req, res) => {
   try {
-    const { meetingExemptStatuses } = await getExemptionSettings();
-    const members = await Member.find({
+    const [{ meetingExemptStatuses }, adminDoc] = await Promise.all([
+      getExemptionSettings(),
+      Admin.findOne({}),
+    ]);
+    const { exemptOfficerRoles, exemptOfficerMemberIds } = getExemptOfficerData(
+      adminDoc,
+      meetingExemptStatuses
+    );
+
+    const query = {
       $or: [
         { deactivated_at: { $exists: false } }, // No deactivatedDate field
         { deactivated_at: null },
       ],
       status: { $nin: meetingExemptStatuses },
-    })
+    };
+    if (exemptOfficerRoles.length > 0) {
+      query.roles = { $not: { $elemMatch: { $in: exemptOfficerRoles } } };
+    }
+    if (exemptOfficerMemberIds.length > 0) {
+      query.member_id = { $nin: exemptOfficerMemberIds };
+    }
+
+    const members = await Member.find(query)
       .select("member_id") // Select only the member_id field
       .sort("member_id"); // Sort by member_id
 
@@ -2641,58 +2658,36 @@ exports.getMembersForCollection = async (req, res) => {
       });
     }
 
-    // Excluded roles - members with any of these roles are considered privileged
-    const privilegedRoles = [
-      "chairman",
-      "secretary",
-      "treasurer",
-      "loan-treasurer",
-      "vice-secretary",
-      "vice-chairman"
-    ];
+    const includeAdmins = req.query.includeAdmins === 'true' || req.query.includeAdmins === '1';
+    const includeFree = req.query.includeFree === 'true' || req.query.includeFree === '1';
 
-    // Check whether caller wants admins included in the result
-    const includeAdmins = req.query.includeAdmins === 'true' || req.query.includeAdmins === '1'
-    // Check whether caller wants free members included
-    const includeFree = req.query.includeFree === 'true' || req.query.includeFree === '1'
+    // Get admin document and exemption settings
+    const [adminDoc, { collectionExemptStatuses }] = await Promise.all([
+      Admin.findOne({}),
+      getExemptionSettings(),
+    ]);
+    const {
+      exemptOfficerRoles,
+      exemptOfficerMemberIds,
+      exemptAreaAdmin,
+      exemptAreaHelper,
+    } = getExemptOfficerData(adminDoc, collectionExemptStatuses, area);
 
-    // Get admin document so we can identify area admins/helpers and main officers
-    const adminDoc = await Admin.findOne({});
-    const areaAdminIds = [];
-    const officerIds = new Set();
-
-    if (adminDoc) {
-      if (adminDoc.areaAdmins) {
-        const areaAdmin = adminDoc.areaAdmins.find(a => a.area === area)
-        if (areaAdmin) {
-          // main admin id
-          if (areaAdmin.memberId) areaAdminIds.push(areaAdmin.memberId)
-          // helpers (keep for exclusion logic but mark separately)
-          if (areaAdmin.helper1 && areaAdmin.helper1.memberId) areaAdminIds.push(areaAdmin.helper1.memberId)
-          if (areaAdmin.helper2 && areaAdmin.helper2.memberId) areaAdminIds.push(areaAdmin.helper2.memberId)
-        }
-      }
-
-      // Collect main officer IDs
-      const officers = [
-        'chairman', 'secretary', 'viceChairman', 'viceSecretary', 'treasurer', 'loanTreasurer'
-      ]
-      officers.forEach(r => {
-        if (adminDoc[r] && adminDoc[r].memberId) officerIds.add(adminDoc[r].memberId)
-      })
-    }
-
-    const { collectionExemptStatuses } = await getExemptionSettings();
+    const officerIds = new Set(exemptOfficerMemberIds);
 
     // Build base query
     const baseQuery = { area: area }
     // Exclude exempt members by default, unless includeFree is requested
     if (!includeFree) baseQuery.status = { $nin: collectionExemptStatuses }
 
-    // If caller did NOT request admins, keep existing exclusions
+    // If caller did NOT request admins, exclude configured exempt officers and area admins/helpers
     if (!includeAdmins) {
-      baseQuery.roles = { $not: { $elemMatch: { $in: privilegedRoles } } }
-      baseQuery.member_id = { $nin: areaAdminIds }
+      if (exemptOfficerRoles.length > 0) {
+        baseQuery.roles = { $not: { $elemMatch: { $in: exemptOfficerRoles } } }
+      }
+      if (exemptOfficerMemberIds.length > 0) {
+        baseQuery.member_id = { $nin: exemptOfficerMemberIds }
+      }
     }
 
     // Exclude deactivated and deceased members from collection lists.
@@ -2740,12 +2735,13 @@ exports.getMembersForCollection = async (req, res) => {
 
     const membersWithFlags = members.map(m => {
       const obj = m.toObject()
-      const isAreaAdmin = areaAdminMainId && areaAdminMainId === obj.member_id
+      const isAreaAdmin = Boolean(areaAdminMainId && areaAdminMainId === obj.member_id)
       const isAreaHelper = areaHelperIds.includes(obj.member_id)
-      const hasPrivilegedRole = Array.isArray(obj.roles) && obj.roles.some(r => privilegedRoles.includes(r))
-      const isOfficer = officerIds.has(obj.member_id) || hasPrivilegedRole
+      const hasPrivilegedRole = Array.isArray(obj.roles) && obj.roles.some(r => exemptOfficerRoles.includes(r))
+      const isOfficer = (officerIds.has(obj.member_id) && !isAreaAdmin && !isAreaHelper) || hasPrivilegedRole
       const isFree = collectionExemptStatuses.includes(obj.status)
-      return { ...obj, isAreaAdmin, isAreaHelper, isOfficer, isFree, isPrivileged: isAreaAdmin || isOfficer || isFree }
+      const isExemptAreaRole = (isAreaAdmin && exemptAreaAdmin) || (isAreaHelper && exemptAreaHelper)
+      return { ...obj, isAreaAdmin, isAreaHelper, isOfficer, isFree, isPrivileged: isExemptAreaRole || isOfficer || isFree }
     })
 
     res.status(200).json({

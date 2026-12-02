@@ -1,18 +1,34 @@
 const CommonWork = require("../models/CommonWork");
 const Member = require("../models/Member");
-const { getFineSettings, getExemptionSettings } = require("../utils/settingsHelper");
+const { Admin } = require("../models/Admin");
+const { getFineSettings, getExemptionSettings, getExemptOfficerData } = require("../utils/settingsHelper");
 
-// Get active member IDs for common work (excludes exempt statuses and officers)
+// Get active member IDs for common work (excludes exempt statuses and configured exempt officers)
 async function getActiveMemberIdsForCommonWork() {
-  const { commonWorkExemptStatuses } = await getExemptionSettings();
-  const members = await Member.find({
+  const [{ commonWorkExemptStatuses }, adminDoc] = await Promise.all([
+    getExemptionSettings(),
+    Admin.findOne({}),
+  ]);
+  const { exemptOfficerRoles, exemptOfficerMemberIds } = getExemptOfficerData(
+    adminDoc,
+    commonWorkExemptStatuses
+  );
+
+  const query = {
     $or: [
       { deactivated_at: { $exists: false } }, // No deactivatedDate field
       { deactivated_at: null },
     ],
     status: { $nin: commonWorkExemptStatuses },
-    roles: { $not: { $elemMatch: { $in: ["chairman", "secretary", "treasurer", "loan-treasurer", "vice-secretary", "vice-chairman", "auditor"] } } }, // Exclude officers
-  })
+  };
+  if (exemptOfficerRoles.length > 0) {
+    query.roles = { $not: { $elemMatch: { $in: exemptOfficerRoles } } };
+  }
+  if (exemptOfficerMemberIds.length > 0) {
+    query.member_id = { $nin: exemptOfficerMemberIds };
+  }
+
+  const members = await Member.find(query)
     .select("member_id")
     .sort("member_id");
 

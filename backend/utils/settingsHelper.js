@@ -4,19 +4,76 @@ const SystemSettings = require("../models/SystemSettings");
 const settingsCache = new Map();
 const CACHE_EXPIRY = 5 * 60 * 1000; // 5 minutes
 
+const OFFICER_ADMIN_FIELD_MAP = {
+  chairman: 'chairman',
+  secretary: 'secretary',
+  'vice-chairman': 'viceChairman',
+  'vice-secretary': 'viceSecretary',
+  treasurer: 'treasurer',
+  'loan-treasurer': 'loanTreasurer',
+  auditor: 'auditor',
+  'speaker-handler': 'speakerHandler',
+  'cemetery-inspector': 'cemeteryInspector',
+};
+
 const ALLOWED_EXEMPTION_STATUSES = [
   'free',
   'funeral-free',
   'attendance-free',
   'paid-free',
+  'area-admin',
+  'area-helper',
+  'area-admin-helpers', // legacy alias normalized to ['area-admin', 'area-helper']
+  ...Object.keys(OFFICER_ADMIN_FIELD_MAP),
 ];
 
 const DEFAULT_EXEMPTION_SETTINGS = {
   MEETING_EXEMPT_STATUSES: ['free', 'attendance-free', 'paid-free'],
-  COMMON_WORK_EXEMPT_STATUSES: ['free', 'attendance-free', 'paid-free'],
-  FUNERAL_ASSIGNMENT_EXEMPT_STATUSES: ['free', 'funeral-free', 'attendance-free', 'paid-free'],
-  FUNERAL_ATTENDANCE_EXEMPT_STATUSES: ['free', 'attendance-free', 'paid-free'],
-  COLLECTION_EXEMPT_STATUSES: ['free', 'paid-free', 'attendance-free'],
+  COMMON_WORK_EXEMPT_STATUSES: [
+    'free',
+    'attendance-free',
+    'paid-free',
+    'chairman',
+    'vice-chairman',
+    'secretary',
+    'vice-secretary',
+    'treasurer',
+    'loan-treasurer',
+    'auditor',
+  ],
+  FUNERAL_ASSIGNMENT_EXEMPT_STATUSES: [
+    'free',
+    'funeral-free',
+    'attendance-free',
+    'paid-free',
+    'area-admin',
+    'area-helper',
+    ...Object.keys(OFFICER_ADMIN_FIELD_MAP),
+  ],
+  FUNERAL_ATTENDANCE_EXEMPT_STATUSES: [
+    'free',
+    'attendance-free',
+    'paid-free',
+    'chairman',
+    'vice-chairman',
+    'secretary',
+    'vice-secretary',
+    'treasurer',
+    'loan-treasurer',
+    'auditor',
+  ],
+  COLLECTION_EXEMPT_STATUSES: [
+    'free',
+    'paid-free',
+    'attendance-free',
+    'chairman',
+    'vice-chairman',
+    'secretary',
+    'vice-secretary',
+    'treasurer',
+    'loan-treasurer',
+    'area-admin',
+  ],
 };
 
 // Get setting value with caching
@@ -113,10 +170,55 @@ const getFineSettings = async () => {
   }
 };
 
-// Normalize an exemption status array setting safely
+// Normalize an exemption status array setting safely (expanding legacy area-admin-helpers)
 const normalizeStatusArray = (val, fallback) => {
   if (!Array.isArray(val)) return [...fallback];
-  return val.filter((s) => ALLOWED_EXEMPTION_STATUSES.includes(s));
+  const out = [];
+  val.forEach((s) => {
+    if (s === 'area-admin-helpers') {
+      out.push('area-admin', 'area-helper');
+    } else if (ALLOWED_EXEMPTION_STATUSES.includes(s)) {
+      out.push(s);
+    }
+  });
+  return Array.from(new Set(out));
+};
+
+// Extract exempt officer roles and member IDs from Admin doc based on configured exemption keys
+const getExemptOfficerData = (adminDoc, exemptKeys = [], targetArea = null) => {
+  const exemptOfficerRoles = Object.keys(OFFICER_ADMIN_FIELD_MAP).filter((roleKey) =>
+    exemptKeys.includes(roleKey)
+  );
+  const exemptOfficerMemberIds = new Set();
+  const exemptAreaAdmin = exemptKeys.includes('area-admin') || exemptKeys.includes('area-admin-helpers');
+  const exemptAreaHelper = exemptKeys.includes('area-helper') || exemptKeys.includes('area-admin-helpers');
+
+  if (adminDoc) {
+    exemptOfficerRoles.forEach((roleKey) => {
+      const id = adminDoc[OFFICER_ADMIN_FIELD_MAP[roleKey]]?.memberId;
+      if (id) exemptOfficerMemberIds.add(id);
+    });
+
+    if (Array.isArray(adminDoc.areaAdmins)) {
+      adminDoc.areaAdmins.forEach((areaAdmin) => {
+        if (targetArea && !targetArea.startsWith(areaAdmin.area)) return;
+        if (exemptAreaAdmin && areaAdmin.memberId) {
+          exemptOfficerMemberIds.add(areaAdmin.memberId);
+        }
+        if (exemptAreaHelper) {
+          if (areaAdmin.helper1?.memberId) exemptOfficerMemberIds.add(areaAdmin.helper1.memberId);
+          if (areaAdmin.helper2?.memberId) exemptOfficerMemberIds.add(areaAdmin.helper2.memberId);
+        }
+      });
+    }
+  }
+
+  return {
+    exemptOfficerRoles,
+    exemptOfficerMemberIds: Array.from(exemptOfficerMemberIds),
+    exemptAreaAdmin,
+    exemptAreaHelper,
+  };
 };
 
 // Get member-status exemption settings
@@ -155,11 +257,13 @@ const getExemptionSettings = async () => {
 };
 
 module.exports = {
+  OFFICER_ADMIN_FIELD_MAP,
   ALLOWED_EXEMPTION_STATUSES,
   DEFAULT_EXEMPTION_SETTINGS,
   getSettingValue,
   clearSettingCache,
   getFinancialSettings,
   getFineSettings,
-  getExemptionSettings
+  getExemptionSettings,
+  getExemptOfficerData
 };

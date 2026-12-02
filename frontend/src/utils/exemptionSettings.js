@@ -7,17 +7,96 @@ export const EXEMPTION_STATUS_OPTIONS = [
   { value: "funeral-free", label: "අවමංගල්‍ය වැඩවලින් නිදහස් (funeral-free)", shortLabel: "අව.නිදහස්" },
 ]
 
-export const EXEMPTION_STATUS_LABELS = EXEMPTION_STATUS_OPTIONS.reduce((acc, opt) => {
+export const OFFICER_ADMIN_FIELD_MAP = {
+  chairman: "chairman",
+  "vice-chairman": "viceChairman",
+  secretary: "secretary",
+  "vice-secretary": "viceSecretary",
+  treasurer: "treasurer",
+  "loan-treasurer": "loanTreasurer",
+  auditor: "auditor",
+  "speaker-handler": "speakerHandler",
+  "cemetery-inspector": "cemeteryInspector",
+}
+
+export const OFFICER_EXEMPTION_OPTIONS = [
+  { value: "chairman", label: "සභාපති (chairman)", shortLabel: "සභාපති" },
+  { value: "vice-chairman", label: "උප සභාපති (vice-chairman)", shortLabel: "උප සභාපති" },
+  { value: "secretary", label: "ලේකම් (secretary)", shortLabel: "ලේකම්" },
+  { value: "vice-secretary", label: "උප ලේකම් (vice-secretary)", shortLabel: "උප ලේකම්" },
+  { value: "treasurer", label: "භාණ්ඩාගාරික (treasurer)", shortLabel: "භාණ්ඩාගාරික" },
+  { value: "loan-treasurer", label: "ණය භාණ්ඩාගාරික (loan-treasurer)", shortLabel: "ණය භාණ්ඩාගාරික" },
+  { value: "auditor", label: "විගණකරු (auditor)", shortLabel: "විගණකරු" },
+  { value: "speaker-handler", label: "ශ්‍රවණාගාර භාරකරු (speaker-handler)", shortLabel: "ශ්‍රවණාගාර භාරකරු" },
+  { value: "cemetery-inspector", label: "සුසාන භූමි පරීක්ෂක (cemetery-inspector)", shortLabel: "සුසාන භූමි පරීක්ෂක" },
+  { value: "area-admin", label: "කාරක සභික / ප්‍රදේශ නියෝජිත (area-admin)", shortLabel: "කාරක සභික" },
+  { value: "area-helper", label: "ප්‍රදේශ නියෝජිත සහායක (area-helper)", shortLabel: "සහායක" },
+]
+
+export const EXEMPTION_STATUS_LABELS = [
+  ...EXEMPTION_STATUS_OPTIONS,
+  ...OFFICER_EXEMPTION_OPTIONS,
+  { value: "area-admin-helpers", label: "කාරක සභික හා සහායකයින් (area-admin-helpers)" },
+].reduce((acc, opt) => {
   acc[opt.value] = opt.label
   return acc
 }, {})
 
 export const DEFAULT_EXEMPTION_SETTINGS = {
   meetingExemptStatuses: ["free", "attendance-free", "paid-free"],
-  commonWorkExemptStatuses: ["free", "attendance-free", "paid-free"],
-  funeralAssignmentExemptStatuses: ["free", "funeral-free", "attendance-free", "paid-free"],
-  funeralAttendanceExemptStatuses: ["free", "attendance-free", "paid-free"],
-  collectionExemptStatuses: ["free", "paid-free", "attendance-free"],
+  commonWorkExemptStatuses: [
+    "free",
+    "attendance-free",
+    "paid-free",
+    "chairman",
+    "vice-chairman",
+    "secretary",
+    "vice-secretary",
+    "treasurer",
+    "loan-treasurer",
+    "auditor",
+  ],
+  funeralAssignmentExemptStatuses: [
+    "free",
+    "funeral-free",
+    "attendance-free",
+    "paid-free",
+    "chairman",
+    "vice-chairman",
+    "secretary",
+    "vice-secretary",
+    "treasurer",
+    "loan-treasurer",
+    "auditor",
+    "speaker-handler",
+    "cemetery-inspector",
+    "area-admin",
+    "area-helper",
+  ],
+  funeralAttendanceExemptStatuses: [
+    "free",
+    "attendance-free",
+    "paid-free",
+    "chairman",
+    "vice-chairman",
+    "secretary",
+    "vice-secretary",
+    "treasurer",
+    "loan-treasurer",
+    "auditor",
+  ],
+  collectionExemptStatuses: [
+    "free",
+    "paid-free",
+    "attendance-free",
+    "chairman",
+    "vice-chairman",
+    "secretary",
+    "vice-secretary",
+    "treasurer",
+    "loan-treasurer",
+    "area-admin",
+  ],
 }
 
 let cachedExemptions = null

@@ -143,11 +143,24 @@ export default function CollectionList() {
 
   const getMemberStatusInfo = (member) => {
     const isFreeStatus = collectionExemptStatuses.includes(member.status)
-    const isMuted = Boolean(member.isAreaAdmin || member.isOfficer || isFreeStatus)
+    const exemptAreaAdmin =
+      collectionExemptStatuses.includes('area-admin') ||
+      collectionExemptStatuses.includes('area-admin-helpers')
+    const exemptAreaHelper =
+      collectionExemptStatuses.includes('area-helper') ||
+      collectionExemptStatuses.includes('area-admin-helpers')
+    const isMuted = Boolean(
+      (member.isAreaAdmin && exemptAreaAdmin) ||
+      (member.isAreaHelper && exemptAreaHelper) ||
+      member.isOfficer ||
+      isFreeStatus
+    )
 
     const labels = []
-    if (member.isAreaAdmin) {
+    if (member.isAreaAdmin && exemptAreaAdmin) {
       labels.push('කාරක සභික')
+    } else if (member.isAreaHelper && exemptAreaHelper) {
+      labels.push('සහායක')
     } else if (member.isOfficer) {
       labels.push('නිලධාරී')
     }

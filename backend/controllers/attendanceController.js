@@ -1,16 +1,33 @@
 const Meeting = require("../models/Meeting");
 const Member = require("../models/Member");
-const { getExemptionSettings, getFineSettings } = require("../utils/settingsHelper");
+const { Admin } = require("../models/Admin");
+const { getExemptionSettings, getFineSettings, getExemptOfficerData } = require("../utils/settingsHelper");
 
 async function getActiveMemberIds() {
-  const { meetingExemptStatuses } = await getExemptionSettings();
-  const members = await Member.find({
+  const [{ meetingExemptStatuses }, adminDoc] = await Promise.all([
+    getExemptionSettings(),
+    Admin.findOne({}),
+  ]);
+  const { exemptOfficerRoles, exemptOfficerMemberIds } = getExemptOfficerData(
+    adminDoc,
+    meetingExemptStatuses
+  );
+
+  const query = {
     $or: [
       { deactivated_at: { $exists: false } }, // No deactivatedDate field
       { deactivated_at: null },
     ],
     status: { $nin: meetingExemptStatuses },
-  })
+  };
+  if (exemptOfficerRoles.length > 0) {
+    query.roles = { $not: { $elemMatch: { $in: exemptOfficerRoles } } };
+  }
+  if (exemptOfficerMemberIds.length > 0) {
+    query.member_id = { $nin: exemptOfficerMemberIds };
+  }
+
+  const members = await Member.find(query)
     .select("member_id")
     .sort("member_id");
 

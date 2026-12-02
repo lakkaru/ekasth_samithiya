@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from "react"
 import {
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
   Box,
   Typography,
   Card,
@@ -31,13 +34,15 @@ import {
   Settings as SettingsIcon,
   AttachMoney as MoneyIcon,
   Gavel as FineIcon,
-  PersonOff as ExemptionIcon
+  PersonOff as ExemptionIcon,
+  ExpandMore as ExpandMoreIcon
 } from "@mui/icons-material"
 import Layout from "../../components/layout"
 import { navigate } from "gatsby"
 import api from "../../utils/api"
 import {
   EXEMPTION_STATUS_OPTIONS,
+  OFFICER_EXEMPTION_OPTIONS,
   EXEMPTION_STATUS_LABELS,
   clearExemptionSettingsCache,
 } from "../../utils/exemptionSettings"
@@ -127,7 +132,11 @@ export default function SystemSettings() {
   const handleEditClick = (setting) => {
     setCurrentSetting(setting)
     if (setting.settingType === 'exemption') {
-      setEditValue(Array.isArray(setting.settingValue) ? [...setting.settingValue] : [])
+      const rawArr = Array.isArray(setting.settingValue) ? setting.settingValue : []
+      const normalized = rawArr.flatMap((v) =>
+        v === 'area-admin-helpers' ? ['area-admin', 'area-helper'] : [v]
+      )
+      setEditValue(Array.from(new Set(normalized)))
     } else {
       setEditValue(setting.settingValue.toString())
     }
@@ -344,19 +353,26 @@ export default function SystemSettings() {
           </Box>
         )}
 
-        {/* Settings by Type */}
+        {/* Settings by Type (Collapsible Sections) */}
         {Object.entries(groupedSettings).map(([type, typeSettings]) => (
-          <Card key={type} sx={{ mb: 3 }}>
-            <CardContent>
-              <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+          <Accordion key={type} defaultExpanded={false} sx={{ mb: 2, borderRadius: 1, '&:before': { display: 'none' } }}>
+            <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+              <Box sx={{ display: 'flex', alignItems: 'center', width: '100%', pr: 1 }}>
                 {getTypeIcon(type)}
-                <Typography variant="h6" sx={{ ml: 1 }}>
+                <Typography variant="h6" sx={{ ml: 1, flexGrow: 1 }}>
                   {type === 'financial' ? 'මූල්‍ය සැකසුම්' : 
                    type === 'fine' ? 'දඩ සැකසුම්' :
                    type === 'exemption' ? 'සාමාජික තත්ත්ව නිදහස් කිරීම්' : 'සාමාන්‍ය සැකසුම්'}
                 </Typography>
+                <Chip
+                  label={`${typeSettings.length}`}
+                  color={getTypeColor(type)}
+                  size="small"
+                  variant="outlined"
+                />
               </Box>
-              
+            </AccordionSummary>
+            <AccordionDetails>
               <Grid container spacing={2}>
                 {typeSettings.map((setting) => (
                   <Grid item xs={12} md={6} key={setting._id}>
@@ -455,8 +471,8 @@ export default function SystemSettings() {
                   </Grid>
                 ))}
               </Grid>
-            </CardContent>
-          </Card>
+            </AccordionDetails>
+          </Accordion>
         ))}
 
         {/* Edit Dialog */}
@@ -477,20 +493,21 @@ export default function SystemSettings() {
                     <Typography variant="subtitle2" sx={{ mb: 1 }}>
                       නිදහස් කළ යුතු සාමාජික තත්ත්ව තෝරන්න:
                     </Typography>
-                    <FormGroup>
-                      {EXEMPTION_STATUS_OPTIONS.map((opt) => (
-                        <FormControlLabel
-                          key={opt.value}
-                          control={
-                            <Checkbox
-                              checked={Array.isArray(editValue) && editValue.includes(opt.value)}
-                              onChange={() => handleToggleExemptionStatus(opt.value)}
-                            />
-                          }
-                          label={opt.label}
-                        />
+                    <Grid container spacing={0.5}>
+                      {[...EXEMPTION_STATUS_OPTIONS, ...OFFICER_EXEMPTION_OPTIONS].map((opt) => (
+                        <Grid item xs={12} sm={6} key={opt.value}>
+                          <FormControlLabel
+                            control={
+                              <Checkbox
+                                checked={Array.isArray(editValue) && editValue.includes(opt.value)}
+                                onChange={() => handleToggleExemptionStatus(opt.value)}
+                              />
+                            }
+                            label={opt.label}
+                          />
+                        </Grid>
                       ))}
-                    </FormGroup>
+                    </Grid>
                   </Box>
                 ) : (
                   <TextField

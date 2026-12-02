@@ -25,7 +25,11 @@ import "jspdf/dist/jspdf.es.min.js"
 import { navigate } from "gatsby"
 import { useLocation } from "@reach/router"
 import api from "../../utils/api"
-import { DEFAULT_EXEMPTION_SETTINGS, fetchExemptionSettings } from "../../utils/exemptionSettings"
+import {
+  DEFAULT_EXEMPTION_SETTINGS,
+  OFFICER_ADMIN_FIELD_MAP,
+  fetchExemptionSettings,
+} from "../../utils/exemptionSettings"
 import loadable from "@loadable/component"
 const AuthComponent = loadable(() =>
   import("../../components/common/AuthComponent")
@@ -328,6 +332,18 @@ export default function Assignment() {
               console.error("Error getting all members from DB:", error)
             })
         }
+        const exemptions = await fetchExemptionSettings()
+        const exemptStatuses =
+          exemptions.funeralAssignmentExemptStatuses ||
+          DEFAULT_EXEMPTION_SETTINGS.funeralAssignmentExemptStatuses
+        const exemptAreaAdmin =
+          exemptStatuses.includes("area-admin") || exemptStatuses.includes("area-admin-helpers")
+        const exemptAreaHelper =
+          exemptStatuses.includes("area-helper") || exemptStatuses.includes("area-admin-helpers")
+        const exemptOfficerRoles = Object.keys(OFFICER_ADMIN_FIELD_MAP).filter((roleKey) =>
+          exemptStatuses.includes(roleKey)
+        )
+
         // Fetch admins and area admins from Admin model
         const fetchAdmins = async () => {
           try {
@@ -335,28 +351,22 @@ export default function Assignment() {
             const adminResponse = await api.get(`${baseUrl}/admin-management/admin-structure`)
             const adminData = adminResponse.data
             
-            // Extract member IDs of all officers for exclusion from assignments
+            // Extract member IDs of exempt officers for exclusion from assignments
             if (adminData && adminData.admin) {
               const admin = adminData.admin
-              allAdmins = [
-                admin.chairman?.memberId,
-                admin.secretary?.memberId,
-                admin.treasurer?.memberId,
-                admin.loanTreasurer?.memberId,
-                admin.viceSecretary?.memberId,
-                admin.viceChairman?.memberId,
-                admin.auditor?.memberId,
-                admin.speakerHandler?.memberId,
-                admin.cemeteryInspector?.memberId
-              ].filter(Boolean)
+              allAdmins = exemptOfficerRoles
+                .map((roleKey) => admin[OFFICER_ADMIN_FIELD_MAP[roleKey]]?.memberId)
+                .filter(Boolean)
               
-              // Only add area admins and helpers from the deceased member's area
-              if (member.area) {
+              // Only add area admins and/or helpers from the deceased member's area if exempt
+              if ((exemptAreaAdmin || exemptAreaHelper) && member.area) {
                 const memberAreaAdmin = admin.areaAdmins?.find(areaAdmin => member.area.startsWith(areaAdmin.area))
                 if (memberAreaAdmin) {
-                  if (memberAreaAdmin.memberId) allAdmins.push(memberAreaAdmin.memberId)
-                  if (memberAreaAdmin.helper1?.memberId) allAdmins.push(memberAreaAdmin.helper1.memberId)
-                  if (memberAreaAdmin.helper2?.memberId) allAdmins.push(memberAreaAdmin.helper2.memberId)
+                  if (exemptAreaAdmin && memberAreaAdmin.memberId) allAdmins.push(memberAreaAdmin.memberId)
+                  if (exemptAreaHelper) {
+                    if (memberAreaAdmin.helper1?.memberId) allAdmins.push(memberAreaAdmin.helper1.memberId)
+                    if (memberAreaAdmin.helper2?.memberId) allAdmins.push(memberAreaAdmin.helper2.memberId)
+                  }
                 }
               }
             }
@@ -374,12 +384,7 @@ export default function Assignment() {
           }
         }
 
-        const filterMembers = async () => {
-          const exemptions = await fetchExemptionSettings()
-          const exemptStatuses =
-            exemptions.funeralAssignmentExemptStatuses ||
-            DEFAULT_EXEMPTION_SETTINGS.funeralAssignmentExemptStatuses
-
+        const filterMembers = () => {
           // First, filter ALL active members
           const activeMembers = allMembers.filter(
             member => !exemptStatuses.includes(member.status)
@@ -390,9 +395,9 @@ export default function Assignment() {
             member => !allAdmins.includes(member.member_id)
           )
           
-          // Remove speaker-handlers and cemetery-inspectors from funeral assignments
+          // Remove members whose officer roles are configured as exempt
           const eligibleMembers = membersWithoutAdmins.filter(
-            member => !member.roles || (!member.roles.includes("speaker-handler") && !member.roles.includes("cemetery-inspector"))
+            member => !member.roles || !member.roles.some((r) => exemptOfficerRoles.includes(r))
           )
           
           if (eligibleMembers.length === 0) {
@@ -610,7 +615,7 @@ export default function Assignment() {
         await fetchLastAssignedMember()
         await fetchMembers()
         await fetchAdmins()
-        await filterMembers()
+        filterMembers()
         // await nextMembers()
       } catch (error) {
         console.error("Error fetching data:", error)
