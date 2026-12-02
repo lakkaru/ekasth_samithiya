@@ -3135,3 +3135,42 @@ exports.getMembersWithSiblings = async (req, res) => {
         });
     }
 };
+
+// Update 2024 opening balance (due2023) for a member (treasurer only)
+exports.updateOpening2024Balance = async (req, res) => {
+  try {
+    const numericMemberId = parseInt(req.params.member_id, 10);
+    if (!Number.isInteger(numericMemberId) || numericMemberId <= 0) {
+      return res.status(400).json({ error: "Invalid member ID" });
+    }
+
+    const rawDue = req.body?.due2023;
+    if (rawDue === undefined || rawDue === null || rawDue === "") {
+      return res.status(400).json({ error: "Starting balance (due2023) is required" });
+    }
+
+    const parsedDue = Number(rawDue);
+    if (!Number.isFinite(parsedDue)) {
+      return res.status(400).json({ error: "Starting balance must be a valid number" });
+    }
+
+    const updated = await Member.findOneAndUpdate(
+      { member_id: numericMemberId },
+      { $set: { due2023: parsedDue } },
+      { new: true }
+    ).select("member_id name due2023");
+
+    if (!updated) {
+      return res.status(404).json({ error: "Member not found" });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "2024 starting balance updated successfully",
+      member: updated,
+    });
+  } catch (error) {
+    console.error("Error updating 2024 starting balance:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};

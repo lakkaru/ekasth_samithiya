@@ -5,8 +5,13 @@ import {
   Box,
   Button,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   Grid,
+  IconButton,
   LinearProgress,
   Paper,
   TextField,
@@ -19,6 +24,7 @@ import GavelIcon from '@mui/icons-material/Gavel';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import MonetizationOnIcon from '@mui/icons-material/MonetizationOn';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import EditIcon from '@mui/icons-material/Edit';
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
@@ -38,7 +44,12 @@ export default function FullDetails() {
   const [hasSearched, setHasSearched] = useState(false)
   const [isSearching, setIsSearching] = useState(false)
   const [fetchError, setFetchError] = useState("")
+  const [editOpeningDialogOpen, setEditOpeningDialogOpen] = useState(false)
+  const [openingBalanceInput, setOpeningBalanceInput] = useState("")
+  const [savingOpeningBalance, setSavingOpeningBalance] = useState(false)
+  const [openingBalanceError, setOpeningBalanceError] = useState("")
   const activeAbortRef = useRef(null)
+  const isTreasurer = roles.includes("treasurer")
 
   const fetchMemberDetails = useCallback(async (targetId) => {
     if (!targetId) return
@@ -144,6 +155,39 @@ export default function FullDetails() {
 
   const getMemberById = () => {
     fetchMemberDetails(memberId)
+  }
+
+  const handleOpenEditOpeningBalance = () => {
+    setOpeningBalanceInput(String(member.memberDetails?.due2023 ?? 0))
+    setOpeningBalanceError("")
+    setEditOpeningDialogOpen(true)
+  }
+
+  const handleSaveOpeningBalance = async () => {
+    const trimmed = String(openingBalanceInput).trim()
+    const parsed = Number(trimmed)
+    if (trimmed === "" || !Number.isFinite(parsed)) {
+      setOpeningBalanceError("වලංගු මුදලක් ඇතුළත් කරන්න.")
+      return
+    }
+    const targetMemberId = member.memberDetails?.member_id
+    if (!targetMemberId) return
+
+    setSavingOpeningBalance(true)
+    setOpeningBalanceError("")
+    try {
+      await api.put(`/member/opening2024Balance/${targetMemberId}`, { due2023: parsed })
+      setEditOpeningDialogOpen(false)
+      await fetchMemberDetails(targetMemberId)
+    } catch (error) {
+      setOpeningBalanceError(
+        error?.response?.data?.error ||
+          error?.response?.data?.message ||
+          "2024 ආරම්භක ශේෂය යාවත්කාලීන කිරීමේදී දෝෂයක් ඇති විය."
+      )
+    } finally {
+      setSavingOpeningBalance(false)
+    }
   }
 
   const dependentsColumnsArray = [
@@ -304,9 +348,25 @@ export default function FullDetails() {
       const openingCredit = opening2024Balance < 0 ? Math.abs(opening2024Balance) : 0
       totalFineCharged += openingCharge
       totalFinePaid += openingCredit
+      const openingLabel = opening2024Balance > 0 ? "2024 ආරම්භක හිඟ" : "2024 ආරම්භක ඉතිරිය"
       rows.unshift({
         date: "2024/01/01",
-        fineType: opening2024Balance > 0 ? "2024 ආරම්භක හිඟ" : "2024 ආරම්භක ඉතිරිය",
+        fineType: isTreasurer ? (
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+            <span>{openingLabel}</span>
+            <IconButton
+              size="small"
+              color="primary"
+              onClick={handleOpenEditOpeningBalance}
+              aria-label="Edit 2024 starting balance"
+              sx={{ p: 0.25 }}
+            >
+              <EditIcon fontSize="small" />
+            </IconButton>
+          </Box>
+        ) : (
+          openingLabel
+        ),
         memAmount: 0,
         fineCharged: openingCharge > 0 ? (
           <Box sx={{ color: "#d32f2f", fontWeight: 700 }}>{openingCharge}</Box>
@@ -594,20 +654,36 @@ export default function FullDetails() {
 
         return (
           <Box key={`ledger-${year}`} sx={{ marginBottom: "30px" }}>
-            <Typography
-              variant="h6"
-              align="center"
-              sx={{ 
+            <Box
+              sx={{
                 marginBottom: "15px",
-                fontWeight: "bold",
                 color: "#1976d2",
                 backgroundColor: "#e3f2fd",
                 padding: "10px",
-                borderRadius: "8px"
+                borderRadius: "8px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                position: "relative",
+                flexWrap: "wrap",
+                gap: 1,
               }}
             >
-              {year} - වසරේ අයවීම් හා ගෙවීම්
-            </Typography>
+              <Typography variant="h6" align="center" sx={{ fontWeight: "bold" }}>
+                {year} - වසරේ අයවීම් හා ගෙවීම්
+              </Typography>
+              {isTreasurer && parseInt(year, 10) === 2024 && member.memberDetails && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<EditIcon />}
+                  onClick={handleOpenEditOpeningBalance}
+                  sx={{ textTransform: "none", bgcolor: "white" }}
+                >
+                  2024 ආරම්භක ශේෂය
+                </Button>
+              )}
+            </Box>
             <Paper 
               elevation={4} 
               sx={{ 
@@ -692,6 +768,52 @@ export default function FullDetails() {
       )}
       </>
       )}
+      {isTreasurer && member.memberDetails && !allLedgerYears.includes("2024") && !isSearching && (
+        <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 2 }}>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<EditIcon />}
+            onClick={handleOpenEditOpeningBalance}
+          >
+            2024 ආරම්භක ශේෂය ඇතුළත් කරන්න
+          </Button>
+        </Box>
+      )}
+      <Dialog
+        open={editOpeningDialogOpen}
+        onClose={() => !savingOpeningBalance && setEditOpeningDialogOpen(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>2024 ආරම්භක ශේෂය සංස්කරණය</DialogTitle>
+        <DialogContent>
+          {openingBalanceError && (
+            <Alert severity="error" sx={{ mb: 2, mt: 1 }}>
+              {openingBalanceError}
+            </Alert>
+          )}
+          <TextField
+            autoFocus
+            margin="dense"
+            label="2024 ආරම්භක ශේෂය (රු.)"
+            type="number"
+            fullWidth
+            value={openingBalanceInput}
+            onChange={(e) => setOpeningBalanceInput(e.target.value)}
+            disabled={savingOpeningBalance}
+            helperText="හිඟ මුදල් සඳහා ධන (+) අගයද, ඉතිරි මුදල් සඳහා සෘණ (-) අගයද යොදන්න."
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEditOpeningDialogOpen(false)} disabled={savingOpeningBalance}>
+            අවලංගු කරන්න
+          </Button>
+          <Button variant="contained" onClick={handleSaveOpeningBalance} disabled={savingOpeningBalance}>
+            {savingOpeningBalance ? "සුරකිමින්..." : "සුරකින්න"}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Layout>
   )
 }

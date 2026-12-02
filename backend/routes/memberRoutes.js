@@ -38,6 +38,7 @@ const {
   getMembersStatusPublic,
   getAllMembersDue,
   getMembersWithSiblings,
+  updateOpening2024Balance,
 } = require("../controllers/memberController");
 const authMiddleware = require("../middleware/authMiddleware");
 
@@ -118,6 +119,8 @@ router.get("/get/:member_id", authMiddleware(["vice-secretary"]), getMemberForUp
 router.post("/transfer/:member_id", authMiddleware(["vice-secretary"]), transferMembershipToDependent);
 //update member
 router.put("/update/:member_id", authMiddleware(["vice-secretary"]), updateMember);
+//update 2024 starting balance (treasurer only)
+router.put("/opening2024Balance/:member_id", authMiddleware(["treasurer"]), updateOpening2024Balance);
 //delete member
 router.delete("/delete/:member_id", authMiddleware(["vice-secretary"]), deleteMember);
 //search members by area
