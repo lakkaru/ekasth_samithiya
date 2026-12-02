@@ -1,6 +1,17 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useRef, useCallback } from "react"
 import Layout from "../../components/layout"
-import { Box, Button, Paper, TextField, Typography, Grid, Divider } from "@mui/material"
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Divider,
+  Grid,
+  LinearProgress,
+  Paper,
+  TextField,
+  Typography,
+} from "@mui/material"
 import AccountCircleIcon from '@mui/icons-material/AccountCircle';
 import SummarizeIcon from '@mui/icons-material/Summarize';
 import GroupIcon from '@mui/icons-material/Group';
@@ -26,6 +37,46 @@ export default function FullDetails() {
   const [member, setMember] = useState({})
   const [hasSearched, setHasSearched] = useState(false)
   const [isSearching, setIsSearching] = useState(false)
+  const [fetchError, setFetchError] = useState("")
+  const activeAbortRef = useRef(null)
+
+  const fetchMemberDetails = useCallback(async (targetId) => {
+    if (!targetId) return
+
+    if (activeAbortRef.current) {
+      activeAbortRef.current.abort()
+    }
+    const controller = new AbortController()
+    activeAbortRef.current = controller
+
+    setHasSearched(true)
+    setIsSearching(true)
+    setFetchError("")
+    setMember({})
+
+    try {
+      const response = await api.get(
+        `/member/getMemberAllInfoById?member_id=${targetId}`,
+        { signal: controller.signal }
+      )
+      if (activeAbortRef.current !== controller) return
+      setMember(response?.data?.memberData || {})
+    } catch (error) {
+      if (error?.name === "CanceledError" || error?.code === "ERR_CANCELED") {
+        return
+      }
+      if (activeAbortRef.current !== controller) return
+      setMember({})
+      if (error?.response?.status !== 404) {
+        console.error("Axios error: ", error)
+        setFetchError("සාමාජික තොරතුරු ලබා ගැනීමේදී දෝෂයක් ඇති විය. කරුණාකර නැවත උත්සාහ කරන්න.")
+      }
+    } finally {
+      if (activeAbortRef.current === controller) {
+        setIsSearching(false)
+      }
+    }
+  }, [])
 
   // Check for memberId in URL parameters and auto-fetch member data
   useEffect(() => {
@@ -34,25 +85,15 @@ export default function FullDetails() {
       const memberIdFromUrl = params.get('memberId')
       if (memberIdFromUrl) {
         setMemberId(memberIdFromUrl)
-        setIsSearching(true)
-        // Fetch member data automatically
-        api
-          .get(`/member/getMemberAllInfoById?member_id=${memberIdFromUrl}`)
-          .then(response => {
-            const member = response?.data?.memberData || {}
-            setMember(member || {})
-            setHasSearched(true)
-            setIsSearching(false)
-          })
-          .catch(error => {
-            console.error("Axios error: ", error)
-            // mark that we attempted a search via URL even if it failed
-            setHasSearched(true)
-            setIsSearching(false)
-          })
+        fetchMemberDetails(memberIdFromUrl)
       }
     }
-  }, [])
+    return () => {
+      if (activeAbortRef.current) {
+        activeAbortRef.current.abort()
+      }
+    }
+  }, [fetchMemberDetails])
 
   // Normalize and parse deactivated date from various possible shapes
   // Only treat member as deactivated when the field parses to a valid date.
@@ -101,40 +142,8 @@ export default function FullDetails() {
     }
   }
 
-  const getMemberById = e => {
-    // mark that a search was performed
-    setHasSearched(true)
-    setIsSearching(true)
-    api
-      .get(`/member/getMemberAllInfoById?member_id=${memberId}`)
-      .then(response => {
-        const member = response?.data?.memberData || {}
-        setMember(member || {})
-        setIsSearching(false)
-        //getting loan info of the member
-        // api
-        // .get(`${baseUrl}/member/memberLoan?member_id=${member.memberDetails._id}`)
-        // .then(res => {
-        //   console.log("Loan res: ", res.data)
-        //   setLoan(res.data?.loan||null)
-        //   setCalculatedInterest(res.data?.calculatedInterest||[])
-        //   setEarlyPayments(res.data?.groupedPayments||null)
-        // })
-        // .catch(error => {
-        //   console.error("Error getting member loan:", error)
-        // })
-      })
-      .catch(error => {
-        // If backend returns 404 (member not found) or other error, set empty member and keep hasSearched true
-        if (error?.response?.status === 404) {
-          setMember({})
-        } else {
-          console.error("Axios error: ", error)
-          setMember({})
-        }
-        setHasSearched(true)
-        setIsSearching(false)
-      })
+  const getMemberById = () => {
+    fetchMemberDetails(memberId)
   }
 
   const dependentsColumnsArray = [
@@ -156,29 +165,203 @@ export default function FullDetails() {
     }) || []
   // format currency in LKR (Sinhala locale)
   const formatCurrency = (v) => new Intl.NumberFormat("si-LK", { style: "currency", currency: "LKR" }).format(v || 0)
-  // Expected membership payment up to current month (month index is 0-based)
+  const currentYear = new Date().getFullYear()
   const monthsElapsed = new Date().getMonth() // 0 for Jan
-  const expectedMembershipPayment = (member.membershipRate || 0) * monthsElapsed
-  const paymentsColumnsArray = [
-    { id: "date", label: "දිනය", minWidth: 50, align: "center" },
-    {
-      id: "memAmount",
-      label: (
-        <>
-          <div>සාමාජික මුදල් ගෙවීම්</div>
-          <div style={{ fontSize: '0.85rem', fontWeight: 400 }}>{`(${formatCurrency(expectedMembershipPayment)})`}</div>
-        </>
+  const carryForwardMap = member.yearlyCarryForward || {}
+
+  const renderBalanceCell = (amount) => {
+    const val = Number(amount || 0)
+    if (val === 0) return formatCurrency(0)
+    if (val > 0) {
+      return (
+        <Box
+          component="span"
+          sx={{
+            bgcolor: "#ffebee",
+            color: "#c62828 !important",
+            fontWeight: 800,
+            px: 1,
+            py: 0.25,
+            borderRadius: 1,
+            display: "inline-block",
+          }}
+        >
+          {`හිඟ: ${formatCurrency(val)}`}
+        </Box>
+      )
+    }
+    return `ඉතිරි: ${formatCurrency(Math.abs(val))}`
+  }
+
+  const renderCarryBadge = (amount, positivePrefix, negativePrefix) => {
+    if (!amount) return null
+    return (
+      <div
+        style={{
+          fontSize: "0.75rem",
+          fontWeight: 600,
+          color: amount > 0 ? "#d32f2f" : "#2e7d32",
+        }}
+      >
+        {amount > 0
+          ? `${positivePrefix}: ${formatCurrency(amount)}`
+          : `${negativePrefix}: ${formatCurrency(Math.abs(amount))}`}
+      </div>
+    )
+  }
+
+  const renderMembershipHeader = (expectedBase, openingMem) => (
+    <>
+      <div>සාමාජික මුදල් ගෙවීම්</div>
+      <div style={{ fontSize: "0.82rem", fontWeight: 400 }}>{`(${formatCurrency(expectedBase)})`}</div>
+      {renderCarryBadge(openingMem, "+ පෙර හිඟ", "- පෙර ඉතිරි")}
+    </>
+  )
+
+  const renderFineChargedHeader = (openingFine) => (
+    <>
+      <div>දඩ/හිඟ මුදල</div>
+      {openingFine > 0 && renderCarryBadge(openingFine, "+ පෙර හිඟ", "")}
+    </>
+  )
+
+  const renderFinePaidHeader = (label, openingFine) => (
+    <>
+      <div>{label}</div>
+      {openingFine < 0 && renderCarryBadge(openingFine, "", "+ පෙර ඉතිරි")}
+    </>
+  )
+
+  const buildYearLedger = (year) => {
+    const rawFines = (member.fines?.[year]?.fines || []).filter(r => r.fineType !== "Total")
+    const rawPayments = (member.groupedPayments?.[year]?.payments || []).filter(r => r.date !== "Total")
+    const yearCarry = carryForwardMap[year] || { openingMem: 0, openingFine: 0 }
+    const openingMem = Number(yearCarry.openingMem || 0)
+    const openingFine = Number(yearCarry.openingFine || 0)
+    const opening2024Balance = Number(
+      yearCarry.opening2024Balance ?? (parseInt(year, 10) === 2024 ? member.memberDetails?.due2023 : 0) ?? 0
+    )
+    const monthsForYear = parseInt(year, 10) === currentYear ? monthsElapsed : 12
+    const expectedForYear =
+      yearCarry.expectedBase ??
+      member.groupedPayments?.[year]?.expectedMembershipPayment ??
+      ((yearCarry.monthlyBaseRate ?? member.groupedPayments?.[year]?.monthlyBaseRate ?? member.membershipRate ?? 0) * monthsForYear)
+
+    const byDate = new Map()
+
+    const ensureEntry = (dateKey) => {
+      if (!byDate.has(dateKey)) {
+        byDate.set(dateKey, {
+          date: dateKey,
+          fineReasons: [],
+          memAmount: 0,
+          fineCharged: 0,
+          fineAmount: 0,
+        })
+      }
+      return byDate.get(dateKey)
+    }
+
+    rawFines.forEach((f) => {
+      const normalizedDate = String(f.date || "").replace(/-/g, "/")
+      const entry = ensureEntry(normalizedDate)
+      if (f.fineType) entry.fineReasons.push(f.fineType.trim())
+      entry.fineCharged += Number(f.fineAmount || 0)
+    })
+
+    rawPayments.forEach((p) => {
+      const normalizedDate = String(p.date || "").replace(/-/g, "/")
+      const entry = ensureEntry(normalizedDate)
+      entry.memAmount += Number(p.memAmount || 0)
+      entry.fineAmount += Number(p.fineAmount || 0)
+    })
+
+    let totalMem = 0
+    let totalFineCharged = 0
+    let totalFinePaid = 0
+
+    const rows = Array.from(byDate.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((item) => {
+        totalMem += item.memAmount
+        totalFineCharged += item.fineCharged
+        totalFinePaid += item.fineAmount
+        return {
+          date: item.date,
+          fineType: item.fineReasons.length > 0 ? item.fineReasons.join(" / ") : "-",
+          memAmount: item.memAmount,
+          fineCharged: item.fineCharged > 0 ? (
+            <Box sx={{ color: "#d32f2f", fontWeight: 700 }}>{item.fineCharged}</Box>
+          ) : 0,
+          fineAmount: item.fineAmount > 0 ? (
+            <Box sx={{ color: "#2e7d32", fontWeight: 700 }}>{item.fineAmount}</Box>
+          ) : 0,
+        }
+      })
+
+    if (parseInt(year, 10) === 2024 && opening2024Balance !== 0) {
+      const openingCharge = opening2024Balance > 0 ? opening2024Balance : 0
+      const openingCredit = opening2024Balance < 0 ? Math.abs(opening2024Balance) : 0
+      totalFineCharged += openingCharge
+      totalFinePaid += openingCredit
+      rows.unshift({
+        date: "2024/01/01",
+        fineType: opening2024Balance > 0 ? "2024 ආරම්භක හිඟ" : "2024 ආරම්භක ඉතිරිය",
+        memAmount: 0,
+        fineCharged: openingCharge > 0 ? (
+          <Box sx={{ color: "#d32f2f", fontWeight: 700 }}>{openingCharge}</Box>
+        ) : 0,
+        fineAmount: openingCredit > 0 ? (
+          <Box sx={{ color: "#2e7d32", fontWeight: 700 }}>{openingCredit}</Box>
+        ) : 0,
+      })
+    }
+
+    const rawMem = expectedForYear + openingMem - totalMem
+    const rawFine = openingFine + totalFineCharged - totalFinePaid
+    const fallbackOffset = rawFine < 0 && rawMem > 0 ? Math.min(rawMem, Math.abs(rawFine)) : 0
+    const offsetToMembership = yearCarry.offsetToMembership ?? fallbackOffset
+    const closingMem = yearCarry.closingMem ?? (rawMem - fallbackOffset)
+    const closingFine = yearCarry.closingFine ?? (rawFine + fallbackOffset)
+
+    const footerRow = {
+      date: "Balance",
+      fineType: "",
+      memAmount: renderBalanceCell(closingMem),
+      fineCharged: closingFine > 0 ? renderBalanceCell(closingFine) : closingFine === 0 ? formatCurrency(0) : "-",
+      fineAmount:
+        closingFine < 0 ? (
+          renderBalanceCell(closingFine)
+        ) : offsetToMembership > 0 ? (
+          <Box>
+            <div>{formatCurrency(0)}</div>
+            <Typography variant="caption" sx={{ display: "block", fontSize: "0.7rem", opacity: 0.9 }}>
+              {`(සා. හිඟයෙන් ${formatCurrency(offsetToMembership)} අඩු කළා)`}
+            </Typography>
+          </Box>
+        ) : closingFine === 0 ? (
+          formatCurrency(0)
+        ) : (
+          "-"
+        ),
+    }
+
+    return { rows, footerRow, openingMem, openingFine, expectedForYear }
+  }
+
+  const allLedgerYears = Array.from(
+    new Set([
+      ...Object.keys(member.groupedPayments || {}),
+      ...Object.keys(member.fines || {}),
+      ...Object.keys(carryForwardMap).filter(
+        y =>
+          Number(carryForwardMap[y]?.openingMem || 0) !== 0 ||
+          Number(carryForwardMap[y]?.openingFine || 0) !== 0 ||
+          Number(carryForwardMap[y]?.opening2024Balance || 0) !== 0 ||
+          Number(carryForwardMap[y]?.expectedBase || 0) > 0
       ),
-      minWidth: 50,
-      align: "center",
-    },
-    { id: "fineAmount", label: "දඩ/හිඟ මුදල් ගෙවීම් ", minWidth: 50, align: "center" },
-  ]
-  const finesColumnsArray = [
-    { id: "date", label: "දිනය", minWidth: 50, align: "center" },
-    { id: "fineType", label: "කාරණය", minWidth: 50, align: "center" },
-    { id: "fineAmount", label: "දඩ මුදල ", minWidth: 50, align: "center" },
-  ]
+    ])
+  ).sort((a, b) => Number(b) - Number(a))
 
   const loanColumns = [
     { id: "date", label: "ණය වු දිනය", minWidth: 50 },
@@ -231,21 +414,62 @@ export default function FullDetails() {
                 setMemberId(v)
                 // reset hasSearched when input cleared so message doesn't show while typing
                 if (!v) {
+                  if (activeAbortRef.current) activeAbortRef.current.abort()
                   setHasSearched(false)
                   setMember({})
                   setIsSearching(false)
+                  setFetchError("")
+                }
+              }}
+              onKeyDown={e => {
+                if (e.key === "Enter" && memberId && !isSearching) {
+                  getMemberById()
                 }
               }}
               fullWidth
             />
           </Grid>
           <Grid item xs={12} sm={4}>
-            <Button variant="contained" onClick={getMemberById} fullWidth>
-              Search
+            <Button
+              variant="contained"
+              onClick={getMemberById}
+              disabled={!memberId || isSearching}
+              startIcon={isSearching ? <CircularProgress size={18} color="inherit" /> : null}
+              fullWidth
+            >
+              {isSearching ? "සොයමින්..." : "Search"}
             </Button>
           </Grid>
         </Grid>
+        {isSearching && <LinearProgress sx={{ mt: 2 }} />}
       </Paper>
+
+      {fetchError && (
+        <Alert
+          severity="error"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={getMemberById}>
+              නැවත උත්සාහ කරන්න
+            </Button>
+          }
+        >
+          {fetchError}
+        </Alert>
+      )}
+
+      {isSearching ? (
+        <Paper elevation={2} sx={{ p: 5, mb: 3, textAlign: "center" }}>
+          <CircularProgress size={42} sx={{ mb: 2 }} />
+          <Typography variant="h6" color="text.secondary">
+            සාමාජික තොරතුරු පූරණය වෙමින් පවතී...
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            කරුණාකර මදක් රැඳී සිටින්න
+          </Typography>
+        </Paper>
+      ) : (
+        <>
       {/* Member Basic Info */}
       <Paper elevation={2} sx={{ p: { xs: 2, sm: 3 }, mb: 2, bgcolor: memberWarningBg }}>
           <Grid container spacing={2} alignItems="center">
@@ -321,11 +545,11 @@ export default function FullDetails() {
       {/* Account Summary */}
       <Paper elevation={2} sx={{ p: { xs: 2, sm: 3 }, mb: 3, bgcolor: '#e3f2fd' }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
-          <Typography sx={{ fontWeight: 800, fontSize: { xs: '.8rem', sm: '1.1rem' }, color: member.memberDetails?.due2023 < 0 ? 'green' : 'orange' }}>
-            {member.memberDetails?.due2023 < 0 ? `2024 ඉතිරිය රු. ${Math.abs(member.memberDetails.due2023)}` : `2024 හිඟ රු. ${Math.abs(member.memberDetails?.due2023 || 0)}`}
-          </Typography>
           <Typography sx={{ fontWeight: 800, fontSize: { xs: '.8rem', sm: '1.1rem' }, color: member.currentMembershipDue < 0 ? 'green' : 'orange' }}>
             {member.currentMembershipDue < 0 ? `සාමාජික මුදල් ඉතිරිය රු. ${Math.abs(member.currentMembershipDue)}` : `සාමාජික මුදල් හිඟ රු. ${Math.abs(member.currentMembershipDue || 0)}`}
+          </Typography>
+          <Typography sx={{ fontWeight: 800, fontSize: { xs: '.8rem', sm: '1.1rem' }, color: (member.currentFineDue || 0) < 0 ? 'green' : 'orange' }}>
+            {(member.currentFineDue || 0) < 0 ? `දඩ මුදල් ඉතිරිය රු. ${Math.abs(member.currentFineDue)}` : `දඩ මුදල් හිඟ රු. ${Math.abs(member.currentFineDue || 0)}`}
           </Typography>
           {member.loanInfo?.calculatedInterest?.installment > 0 && (
             <Typography sx={{ fontWeight: 800, fontSize: { xs: '.8rem', sm: '1.1rem' }, color: '#1976d2' }}>
@@ -352,98 +576,57 @@ export default function FullDetails() {
           dataAlignment={"left"}
         />
       </Paper>
-      {member.fines &&
-        Object.keys(member.fines)
-          .sort((a, b) => b - a) // Sort years in descending order
-          .map(year => (
-            <Box key={year} sx={{ marginBottom: "30px" }}>
-              <Typography
-                variant="h6"
-                align="center"
-                sx={{ 
-                  marginBottom: "15px",
-                  fontWeight: "bold",
-                  color: "#00897b",
-                  backgroundColor: "#e0f2f1",
-                  padding: "10px",
-                  borderRadius: "8px"
-                }}
-              >
-                {year} - වසරේ දඩ මුදල්
-              </Typography>
-              <Paper 
-                elevation={4} 
-                sx={{ 
-                  padding: "20px",
-                  borderRadius: "12px",
-                  border: "1px solid #e0e0e0"
-                }}
-              >
-                <StickyHeadTable
-                  columnsArray={finesColumnsArray}
-                  dataArray={member.fines[year]?.fines || []} // Access fines data through member.fines
-                  headingAlignment={"left"}
-                  dataAlignment={"left"}
-                />
-              </Paper>
-            </Box>
-          ))}
-      {member.groupedPayments &&
-        Object.keys(member.groupedPayments)
-          .sort((a, b) => b - a) // Sort years in descending order
-          .map(year => {
-            const monthlyBase = member.groupedPayments[year]?.monthlyBaseRate ?? member.membershipRate ?? 0
-            const monthsForYear = parseInt(year, 10) === new Date().getFullYear() ? monthsElapsed : 12
-            const expectedForYear = member.groupedPayments[year]?.expectedMembershipPayment ?? (monthlyBase * monthsForYear)
-            const columnsForYear = paymentsColumnsArray.map(col => {
-              if (col.id === 'memAmount') {
-                return {
-                  ...col,
-                  label: (
-                    <>
-                      <div>සාමාජික මුදල් ගෙවීම්</div>
-                      <div style={{ fontSize: '0.85rem', fontWeight: 400 }}>{`(${formatCurrency(expectedForYear)})`}</div>
-                    </>
-                  )
-                }
-              }
-              return col
-            })
+      {allLedgerYears.map(year => {
+        const { rows, footerRow, openingMem, openingFine, expectedForYear } = buildYearLedger(year)
 
-            return (
-              <Box key={year} sx={{ marginBottom: "30px" }}>
-                <Typography
-                  variant="h6"
-                  align="center"
-                  sx={{ 
-                    marginBottom: "15px",
-                    fontWeight: "bold",
-                    color: "#1976d2",
-                    backgroundColor: "#e3f2fd",
-                    padding: "10px",
-                    borderRadius: "8px"
-                  }}
-                >
-                  {year} - වසරේ ගෙවීම්
-                </Typography>
-                <Paper 
-                  elevation={4} 
-                  sx={{ 
-                    padding: "20px",
-                    borderRadius: "12px",
-                    border: "1px solid #e0e0e0"
-                  }}
-                >
-                  <StickyHeadTable
-                    columnsArray={columnsForYear}
-                    dataArray={member.groupedPayments[year]?.payments || []} // Ensure `payments` is defined
-                    headingAlignment={"left"}
-                    dataAlignment={"left"}
-                  />
-                </Paper>
-              </Box>
-            )
-          })}
+        const yearColumns = [
+          { id: "date", label: "දිනය", minWidth: 95, align: "center" },
+          { id: "fineType", label: "දඩ කාරණය", minWidth: 160, align: "left" },
+          {
+            id: "memAmount",
+            label: renderMembershipHeader(expectedForYear, openingMem),
+            minWidth: 135,
+            align: "center",
+          },
+          { id: "fineCharged", label: renderFineChargedHeader(openingFine), minWidth: 115, align: "center" },
+          { id: "fineAmount", label: renderFinePaidHeader("දඩ/හිඟ ගෙවීම්", openingFine), minWidth: 120, align: "center" },
+        ]
+
+        return (
+          <Box key={`ledger-${year}`} sx={{ marginBottom: "30px" }}>
+            <Typography
+              variant="h6"
+              align="center"
+              sx={{ 
+                marginBottom: "15px",
+                fontWeight: "bold",
+                color: "#1976d2",
+                backgroundColor: "#e3f2fd",
+                padding: "10px",
+                borderRadius: "8px"
+              }}
+            >
+              {year} - වසරේ අයවීම් හා ගෙවීම්
+            </Typography>
+            <Paper 
+              elevation={4} 
+              sx={{ 
+                padding: "20px",
+                borderRadius: "12px",
+                border: "1px solid #e0e0e0"
+              }}
+            >
+              <StickyHeadTable
+                columnsArray={yearColumns}
+                dataArray={rows}
+                footerRow={footerRow}
+                headingAlignment={"left"}
+                dataAlignment={"left"}
+              />
+            </Paper>
+          </Box>
+        )
+      })}
       <hr />
       {member.loanInfo?.loan && (
         <>
@@ -453,6 +636,8 @@ export default function FullDetails() {
           <Paper elevation={3} sx={{ padding: "20px" }}>
             <StickyHeadTable
               columnsArray={loanColumns}
+              totalRow={false}
+              hidePagination={true}
               dataArray={[
                 {
                   date: new Date(
@@ -481,6 +666,7 @@ export default function FullDetails() {
           <Paper elevation={3} sx={{ padding: "20px" }}>
             <StickyHeadTable
               columnsArray={loanPaymentColumns}
+              totalRow={false}
               dataArray={member.loanInfo.groupedPayments.map(val => ({
                 date: new Date(val.date).toLocaleDateString("en-CA"),
                 payedTotal:
@@ -503,6 +689,8 @@ export default function FullDetails() {
             />
           </Paper>
         </>
+      )}
+      </>
       )}
     </Layout>
   )

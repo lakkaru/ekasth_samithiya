@@ -16,6 +16,7 @@ export default function StickyHeadTable({
   dataAlignment,
   firstPage,
   totalRow = true,
+  footerRow = null,
   hidePagination = false,
   headBorder = false,
   borders = false,
@@ -41,6 +42,49 @@ export default function StickyHeadTable({
     setRowsPerPage(+event.target.value)
     setPage(0)
   }
+
+  const renderRowCells = (row) =>
+    columnsArray.map(column => {
+      const value = row[column.id]
+      return (
+        <TableCell
+          key={column.id}
+          align={column.align || dataAlignment || "right"}
+          sx={{
+            padding: "4px",
+            borderLeft: borders ? ".5px solid black" : "none",
+            borderRight: borders ? ".5px solid black" : "none",
+          }}
+        >
+          {column.format && typeof value === "string"
+            ? column.format(value)
+            : value}
+        </TableCell>
+      )
+    })
+
+  const getRowSx = (isTotalStyled, hasClick) => ({
+    border: borders ? "1px solid black" : "none",
+    borderBottom: isTotalStyled
+      ? "2px solid rgba(224, 224, 224, 1)"
+      : "1px solid rgba(224, 224, 224, 0.5)",
+    cursor: hasClick ? "pointer" : "default",
+    fontWeight: isTotalStyled ? "bold" : "normal",
+    backgroundColor: isTotalStyled ? "#00897b" : "inherit",
+    color: isTotalStyled ? "white" : "inherit",
+    "&:hover": {
+      backgroundColor: isTotalStyled
+        ? "#00695c !important"
+        : "rgba(0, 0, 0, 0.04) !important",
+    },
+    "&:hover .MuiTableCell-root": {
+      color: isTotalStyled ? "white !important" : "inherit",
+    },
+    "& .MuiTableCell-root": {
+      color: isTotalStyled ? "white" : "inherit",
+      fontSize: isTotalStyled ? "0.95rem" : "0.875rem",
+    },
+  })
 
   return (
     <Paper sx={{ width: "100%", overflow: "hidden" }}>
@@ -68,7 +112,8 @@ export default function StickyHeadTable({
             {data
               .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
               .map((row, index) => {
-                const isLastRow = page * rowsPerPage + index + 1 === data.length
+                const isLastRow = !footerRow && page * rowsPerPage + index + 1 === data.length
+                const isTotalStyled = isLastRow && totalRow
                 return (
                   <TableRow
                     hover
@@ -77,22 +122,16 @@ export default function StickyHeadTable({
                     key={index}
                     onClick={() => row.onClick && row.onClick()}
                     sx={{
-                      border: borders ? "1px solid black" : "none",
-                      borderBottom: isLastRow 
-                        ? "2px solid rgba(224, 224, 224, 1)" 
-                        : "1px solid rgba(224, 224, 224, 0.5)",
-                      cursor: row.onClick ? "pointer" : "default",
-                      fontWeight: isLastRow ? "bold" : "normal",
+                      ...getRowSx(isTotalStyled, Boolean(row.onClick)),
                       backgroundColor: isLastRow
                         ? totalRow
                           ? "#00897b"
                           : "#f5f5f5"
                         : "inherit",
-                      color: isLastRow
-                        ? totalRow
-                          ? "white"
-                          : "inherit"
-                        : "inherit",
+                      borderBottom: isLastRow
+                        ? "2px solid rgba(224, 224, 224, 1)"
+                        : "1px solid rgba(224, 224, 224, 0.5)",
+                      fontWeight: isLastRow ? "bold" : "normal",
                       "&:hover": {
                         backgroundColor: isLastRow
                           ? totalRow
@@ -100,36 +139,22 @@ export default function StickyHeadTable({
                             : "#eeeeee !important"
                           : "rgba(0, 0, 0, 0.04) !important",
                       },
-                      "&:hover .MuiTableCell-root": {
-                        color: isLastRow && totalRow ? "white !important" : "inherit",
-                      },
-                      "& .MuiTableCell-root": {
-                        color: isLastRow && totalRow ? "white" : "inherit",
-                        fontSize: isLastRow ? "0.95rem" : "0.875rem",
-                      },
                     }}
                   >
-                    {columnsArray.map(column => {
-                      const value = row[column.id]
-                      return (
-                        <TableCell
-                          key={column.id}
-                          align={column.align || dataAlignment || "right"}
-                          sx={{
-                            padding: "4px",
-                            borderLeft: borders ? ".5px solid black" : "none",
-                            borderRight: borders ? ".5px solid black" : "none",
-                          }}
-                        >
-                          {column.format && typeof value === "string"
-                            ? column.format(value)
-                            : value}
-                        </TableCell>
-                      )
-                    })}
+                    {renderRowCells(row)}
                   </TableRow>
                 )
               })}
+            {footerRow && (
+              <TableRow
+                hover
+                tabIndex={-1}
+                key="footer-total-row"
+                sx={getRowSx(true, false)}
+              >
+                {renderRowCells(footerRow)}
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </TableContainer>

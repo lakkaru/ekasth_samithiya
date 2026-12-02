@@ -66,15 +66,49 @@ async function getDeceasedMembersWithLivingDependents() {
 }
 
 // Get monthly membership rate for a specific year. Prefer year-specific setting
-// e.g. MONTHLY_MEMBERSHIP_RATE_2025. Fallback to generic MONTHLY_MEMBERSHIP_RATE
-// and then to 300 if nothing is set.
+// e.g. MONTHLY_MEMBERSHIP_RATE_2025. For past years without a year-specific key,
+// resolve the historical rate from MONTHLY_MEMBERSHIP_RATE.updateHistory.
 async function getMonthlyRateForYear(year) {
   try {
-    const yearKey = `MONTHLY_MEMBERSHIP_RATE_${year}`;
+    const numericYear = Number(year);
+    const yearKey = `MONTHLY_MEMBERSHIP_RATE_${numericYear}`;
     let value = await SystemSettings.getSettingValue(yearKey, null);
-    if (value === null || value === undefined) {
-      value = await SystemSettings.getSettingValue('MONTHLY_MEMBERSHIP_RATE', 300);
+    if (value !== null && value !== undefined) {
+      return Number(value) || 500;
     }
+
+    const currentYear = new Date().getFullYear();
+    if (numericYear < currentYear) {
+      const setting = await SystemSettings.findOne({ settingName: 'MONTHLY_MEMBERSHIP_RATE' });
+      if (setting) {
+        const history = Array.isArray(setting.updateHistory) ? [...setting.updateHistory] : [];
+        if (history.length > 0) {
+          history.sort(
+            (a, b) =>
+              new Date(a.newEffectiveFrom || a.updateDate) -
+              new Date(b.newEffectiveFrom || b.updateDate)
+          );
+          // Use Dec 1 of the target year as cutoff so late-December updates for the upcoming year
+          // (e.g. Dec 26, 2024 -> 300 for 2025) do not retroactively change the ending year's rate.
+          const yearCutoff = new Date(Date.UTC(numericYear, 11, 1, 23, 59, 59, 999));
+          let resolvedRate = history[0].previousValue ?? setting.settingValue;
+          for (const entry of history) {
+            const effectiveAt = new Date(entry.newEffectiveFrom || entry.updateDate);
+            if (!Number.isNaN(effectiveAt.getTime()) && effectiveAt <= yearCutoff) {
+              resolvedRate = entry.newValue;
+            }
+          }
+          if (resolvedRate !== null && resolvedRate !== undefined) {
+            return Number(resolvedRate) || 300;
+          }
+        }
+        if (!setting.effectiveFrom || new Date() >= new Date(setting.effectiveFrom)) {
+          return Number(setting.settingValue) || 300;
+        }
+      }
+    }
+
+    value = await SystemSettings.getSettingValue('MONTHLY_MEMBERSHIP_RATE', 300);
     return Number(value) || 500;
   } catch (err) {
     console.error('Error reading monthly rate for year', year, err);
@@ -197,144 +231,109 @@ async function getAllPaymentsByMember(member_Id) {
   return grouped;
 }
 
+const FUNERAL_FINE_LABELS = {
+  funeral: (prefix) => `${prefix} අවමංගල්‍ය `,
+  "funeral-ceremony": (prefix) => `${prefix} අවමංගල්‍යයට දේහය ගෙන යාම`,
+  "funeral-work": (prefix) => `${prefix} අවමංගල්‍ය වැඩ නොපැමිණීම`,
+  "cemetery-work": (prefix) => `${prefix} සුසන භූමි වැඩ නොපැමිණීම`,
+  extraDue: (prefix) => `අතිරේක ආධාර හිඟ - ${prefix} (අවමංගල්‍යය)`,
+};
+
+const FUNERAL_FINE_FALLBACK_LABELS = {
+  funeral: "අවමංගල්‍ය නොපැමිණීම",
+  "funeral-ceremony": "අවමංගල්‍යයට දේහය ගෙන යාම",
+  "funeral-work": "අවමංගල්‍ය වැඩ නොපැමිණීම",
+  "cemetery-work": "සුසන භූමි වැඩ නොපැමිණීම",
+  extraDue: "අතිරේක ආධාර හිඟ මුදල (බලප්‍රදේශයෙන් පිට අවමංගල්‍යය)",
+};
+
+function formatFineDate(primaryDate, fallbackDate) {
+  const source = primaryDate || fallbackDate || new Date();
+  return new Date(source).toISOString().split("T")[0];
+}
+
+// Resolve a single Member.fines entry into { date, fineType, fineAmount, name?, area? }
+async function resolveFineDetail(fine) {
+  const fineType = fine?.eventType;
+  const fineAmount = Number(fine?.amount || 0);
+
+  try {
+    if (Object.prototype.hasOwnProperty.call(FUNERAL_FINE_LABELS, fineType)) {
+      const funeral = fine.eventId
+        ? await Funeral.findById(fine.eventId)
+            .select("date member_id")
+            .populate("member_id", "name area")
+        : null;
+
+      if (funeral) {
+        const date = formatFineDate(funeral.date, fine.date);
+        const area = funeral.member_id?.area || "";
+        const name = funeral.member_id?.name || "";
+        const prefix =
+          fineType === "extraDue"
+            ? `${area} ${name}`.trim()
+            : `${area} ${name} ගේ සාමාජිකත්වය යටතේ`.trim();
+
+        return {
+          date,
+          fineType: FUNERAL_FINE_LABELS[fineType](prefix),
+          fineAmount,
+          name: name || "Unknown",
+          area: area || "Unknown",
+        };
+      }
+
+      return {
+        date: formatFineDate(fine.date),
+        fineType: FUNERAL_FINE_FALLBACK_LABELS[fineType],
+        fineAmount,
+      };
+    }
+
+    if (fineType === "meeting") {
+      const meeting = fine.eventId
+        ? await Meeting.findById(fine.eventId).select("date")
+        : null;
+      return {
+        date: formatFineDate(meeting?.date, fine.date),
+        fineType: "දින මහා සභාව වන විට මහා සභා වාර තුනක් නොපැමිණීම.",
+        fineAmount,
+      };
+    }
+
+    if (fineType === "common-work") {
+      const commonWork = fine.eventId
+        ? await CommonWork.findById(fine.eventId).select("date title")
+        : null;
+      return {
+        date: formatFineDate(commonWork?.date, fine.date),
+        fineType: commonWork?.title
+          ? `පොදු වැඩ නොපැමිණීම - ${commonWork.title}`
+          : "පොදු වැඩ නොපැමිණීම",
+        fineAmount,
+      };
+    }
+
+    return {
+      date: formatFineDate(fine.date),
+      fineType: fineType || "වෙනත් අයවීම්",
+      fineAmount,
+    };
+  } catch (err) {
+    console.error("Error fetching fine data:", err);
+    return null;
+  }
+}
+
 // getting all fine data of a member
 async function getAllFinesOfMember(member_Id) {
   try {
     const memberData = await Member.findById(member_Id).select("fines");
     const memberFines = memberData?.fines || [];
 
-    const finePromises = memberFines.map(async (fine) => {
-      const fineType = fine.eventType;
-      const fineAmount = fine.amount;
-
-      try {
-        let date, fineDetails;
-
-        if (
-          fineType === "funeral" ||
-          fineType === "funeral-ceremony"
-        ) {
-          // Skip if eventId is null or invalid
-          if (!fine.eventId) {
-            console.error(`Missing eventId for fine type: ${fineType}`);
-            return null;
-          }
-
-          const funeral = await Funeral.findById(fine.eventId)
-            .select("date member_id")
-            .populate("member_id", "name area");
-
-          if (!funeral) {
-            console.error(`Funeral not found for eventId: ${fine.eventId}`);
-            return null;
-          }
-
-          date = new Date(funeral.date).toISOString().split("T")[0];
-          let fineDescription = "";
-
-          if (fineType === "funeral") {
-            fineDescription = `${funeral.member_id?.area} ${funeral.member_id?.name} ගේ සාමාජිකත්වය යටතේ අවමංගල්‍ය `;
-          } else if (fineType === "funeral-ceremony") {
-            fineDescription = `${funeral.member_id?.area} ${funeral.member_id?.name} ගේ සාමාජිකත්වය යටතේ අවමංගල්‍යයට දේහය ගෙන යාම`;
-          }
-
-          fineDetails = {
-            date,
-            fineType: fineDescription,
-            fineAmount,
-            // name: funeral.member_id?.name || "Unknown",
-            // area: funeral.member_id?.area || "Unknown",
-          };
-        } else if (fineType === "extraDue") {
-          // Handle extraDue fines (may or may not have eventId)
-          if (fine.eventId) {
-            const funeral = await Funeral.findById(fine.eventId)
-              .select("date member_id")
-              .populate("member_id", "name area");
-            
-            if (funeral) {
-              date = new Date(funeral.date).toISOString().split("T")[0];
-              fineDetails = {
-                date,
-                fineType: `අතිරේක ආධාර හිඟ - ${funeral.member_id?.area} ${funeral.member_id?.name} (අවමංගල්‍යය)`,
-                fineAmount,
-              };
-            } else {
-              // Funeral not found, use fine date
-              date = fine.date ? new Date(fine.date).toISOString().split("T")[0] : new Date().toISOString().split("T")[0];
-              fineDetails = {
-                date,
-                fineType: "අතිරේක ආධාර හිඟ මුදල (බලප්‍රදේශයෙන් පිට අවමංගල්‍යය)",
-                fineAmount,
-              };
-            }
-          } else {
-            // No eventId, use fine date
-            date = fine.date ? new Date(fine.date).toISOString().split("T")[0] : new Date().toISOString().split("T")[0];
-            fineDetails = {
-              date,
-              fineType: "අතිරේක ආධාර හිඟ මුදල (බලප්‍රදේශයෙන් පිට අවමංගල්‍යය)",
-              fineAmount,
-            };
-          }
-        } else if (fineType === "meeting") {
-          const meeting = await Meeting.findById(fine.eventId).select("date");
-
-          if (!meeting) {
-            console.error(`Meeting not found for eventId: ${fine.eventId}`);
-            return null;
-          }
-
-          date = new Date(meeting.date).toISOString().split("T")[0];
-
-          fineDetails = {
-            date,
-            fineType: `දින මහා සභාව වන විට මහා සභා වාර තුනක් නොපැමිණීම. `,
-            fineAmount,
-          };
-        } else if (fineType === "common-work") {
-          // Handle common-work fines with eventId lookup
-          if (fine.eventId) {
-            const commonWork = await CommonWork.findById(fine.eventId)
-              .select("date title");
-            
-            if (commonWork) {
-              date = new Date(commonWork.date).toISOString().split("T")[0];
-              fineDetails = {
-                date,
-                fineType: `පොදු වැඩ නොපැමිණීම - ${commonWork.title}`,
-                fineAmount,
-              };
-            } else {
-              // CommonWork not found, use fine date
-              date = fine.date ? new Date(fine.date).toISOString().split("T")[0] : new Date().toISOString().split("T")[0];
-              fineDetails = {
-                date,
-                fineType: "පොදු වැඩ නොපැමිණීම",
-                fineAmount,
-              };
-            }
-          } else {
-            // No eventId, use fine date
-            date = fine.date ? new Date(fine.date).toISOString().split("T")[0] : new Date().toISOString().split("T")[0];
-            fineDetails = {
-              date,
-              fineType: "පොදු වැඩ නොපැමිණීම",
-              fineAmount,
-            };
-          }
-        } else {
-          console.error(`Unknown fine type: ${fineType}`);
-          return null;
-        }
-        return fineDetails;
-      } catch (err) {
-        console.error("Error fetching fine data:", err);
-        return null;
-      }
-    });
-
-    const memberFineData = (await Promise.all(finePromises)).filter(Boolean);
+    const memberFineData = (
+      await Promise.all(memberFines.map((fine) => resolveFineDetail(fine)))
+    ).filter(Boolean);
 
     // Group fines by year
     const groupedFines = memberFineData.reduce((acc, fine) => {
@@ -1146,118 +1145,10 @@ exports.getFines = async (req, res) => {
     const memberData = await Member.findById(member_Id).select("fines");
     const memberFines = memberData?.fines || [];
 
-    // Process fines asynchronously
-    const finePromises = memberFines.map((fine) => {
-      const fineType = fine.eventType;
-      const fineAmount = fine.amount;
-
-      if (fineType === "funeral") {
-        return Funeral.findById(fine.eventId)
-          .select("date member_id")
-          .populate("member_id", "name area")
-          .then((funeral) => {
-            if (!funeral) {
-              console.error(`Funeral not found for eventId: ${fine.eventId}`);
-              return null;
-            }
-
-            const date = new Date(funeral.date).toISOString().split("T")[0];
-
-            return {
-              date,
-              fineType: `${funeral.member_id?.area} ${funeral.member_id?.name} ගේ සාමාජිකත්වය යටතේ අවමංගල්‍ය `,
-              fineAmount,
-              name: funeral.member_id?.name || "Unknown",
-              area: funeral.member_id?.area || "Unknown",
-            };
-          })
-          .catch((err) => {
-            console.error("Error fetching funeral:", err);
-            return null;
-          });
-      } else {
-        if (fineType === "extraDue") {
-          return Funeral.findById(fine.eventId)
-            .select("date member_id")
-            .populate("member_id", "name area")
-            .then((funeral) => {
-              if (!funeral) {
-                console.error(`Funeral not found for eventId: ${fine.eventId}`);
-                return null;
-              }
-
-              const date = new Date(funeral.date).toISOString().split("T")[0];
-
-              return {
-                date,
-                fineType: `${funeral.member_id?.area} ${funeral.member_id?.name} ගේ සාමාජිකත්වය යටතේ අවමංගල්‍යයට අතිරේක ආධාර `,
-                fineAmount,
-                name: funeral.member_id?.name || "Unknown",
-                area: funeral.member_id?.area || "Unknown",
-              };
-            })
-            .catch((err) => {
-              console.error("Error fetching funeral:", err);
-              return null;
-            });
-        } else {
-          if (fineType === "funeral-ceremony") {
-            return Funeral.findById(fine.eventId)
-              .select("date member_id")
-              .populate("member_id", "name area")
-              .then((funeral) => {
-                if (!funeral) {
-                  console.error(
-                    `Funeral not found for eventId: ${fine.eventId}`
-                  );
-                  return null;
-                }
-
-                const date = new Date(funeral.date).toISOString().split("T")[0];
-
-                return {
-                  date,
-                  fineType: `${funeral.member_id?.area} ${funeral.member_id?.name} ගේ සාමාජිකත්වය යටතේ අවමංගල්‍යයට දේහය ගෙන යාම`,
-                  fineAmount,
-                  name: funeral.member_id?.name || "Unknown",
-                  area: funeral.member_id?.area || "Unknown",
-                };
-              })
-              .catch((err) => {
-                console.error("Error fetching funeral:", err);
-                return null;
-              });
-          } else {
-            if (fineType === "meeting") {
-              return Meeting.findById(fine.eventId)
-                .select("date")
-                .then((meeting) => {
-                  const date = new Date(meeting.date)
-                    .toISOString()
-                    .split("T")[0];
-
-                  return {
-                    date,
-                    fineType: ` දින මහා සභාව වන විට මහා සභා වාර තුනක් නොපැමිණීම. `,
-                    fineAmount,
-                    // name: funeral.member_id?.name || "Unknown",
-                    // area: funeral.member_id?.area || "Unknown",
-                  };
-                })
-                .catch((err) => {
-                  console.error("Error fetching funeral:", err);
-                  return null;
-                });
-            }
-          }
-        }
-      }
-
-      return null;
-    });
-
-    // ✅ Wait for all fine processing to complete
-    const fines = (await Promise.all(finePromises)).filter(Boolean);
+    // Process fines using shared resolver
+    const fines = (
+      await Promise.all(memberFines.map((fine) => resolveFineDetail(fine)))
+    ).filter(Boolean);
 
 
     // ✅ Send the response with the properly populated fines array
@@ -1649,64 +1540,86 @@ exports.getMemberAllInfoById = async (req, res) => {
       monthlyRate
     );
 
-    const totalMembershipPayment = await getTotalMembershipPayment(
-      String(currentYear),
-      member_Id
-    );
-    const currentMembershipDue =
-      new Date().getMonth() * membershipRate - totalMembershipPayment;
-    // const membershipDue=membershipRateForMember
     const groupedPayments = await getAllPaymentsByMember(member_Id);
-    // Augment groupedPayments with year-aware membership rate and expected membership payment
-    try {
-      const paymentYears = Object.keys(groupedPayments || {});
-      const nowYear = new Date().getFullYear();
-      for (const y of paymentYears) {
-        const yi = parseInt(y, 10);
-        const monthlyBase = await getMonthlyRateForYear(yi);
-        const monthsElapsed = yi === nowYear ? new Date().getMonth() : 12;
-        const expected = monthlyBase * monthsElapsed;
-        if (!groupedPayments[y]) groupedPayments[y] = { payments: [], totals: { memAmount: 0, fineAmount: 0 } };
-        groupedPayments[y].monthlyBaseRate = monthlyBase;
-        groupedPayments[y].expectedMembershipPayment = expected;
-      }
-    } catch (err) {
-      console.error('Error augmenting groupedPayments with membership rates:', err);
-    }
-    const finesTotalPayments = groupedPayments["2025"]?.totals.fineAmount || 0;
     const fines = await getAllFinesOfMember(member_Id);
-    const finesTotal = fines["2025"]?.total.fineAmount || 0;
+
+    // Augment all years (payments, fines, and current year) with expected membership & carry-forward balances
+    const has2024Activity = Boolean(groupedPayments?.["2024"] || fines?.["2024"]);
+    const opening2024Due = Number(member.due2023 || 0);
+    const yearKeySet = new Set([
+      ...Object.keys(groupedPayments || {}),
+      ...Object.keys(fines || {}),
+      String(currentYear),
+    ]);
+    if (opening2024Due !== 0) {
+      yearKeySet.add("2024");
+    }
+    const allYearsAsc = Array.from(yearKeySet).sort((a, b) => Number(a) - Number(b));
+
+    let carryMem = 0;
+    let carryFine = 0;
+    const yearlyCarryForward = {};
+
+    for (const y of allYearsAsc) {
+      const yi = parseInt(y, 10);
+      const monthlyBase = await getMonthlyRateForYear(yi);
+      const yearMemberRate = await membershipRateForMember(member.siblingsCount, monthlyBase);
+      const monthsElapsed = yi === currentYear ? new Date().getMonth() : 12;
+      // Only charge 2024 expected membership if the member has 2024 ledger activity;
+      // members imported later already carry any prior balance inside due2023.
+      const expectedBase = yi === 2024 && !has2024Activity ? 0 : yearMemberRate * monthsElapsed;
+
+      if (groupedPayments[y]) {
+        groupedPayments[y].monthlyBaseRate = yearMemberRate;
+        groupedPayments[y].expectedMembershipPayment = expectedBase;
+      }
+
+      const memPaid = groupedPayments[y]?.totals?.memAmount || 0;
+      const finesPaid = groupedPayments[y]?.totals?.fineAmount || 0;
+      const finesCharged = fines[y]?.total?.fineAmount || 0;
+
+      const openingMem = carryMem;
+      const openingFine = carryFine;
+      const opening2024Balance = yi === 2024 ? opening2024Due : 0;
+      const rawMem = expectedBase + openingMem - memPaid;
+      const rawFine = openingFine + opening2024Balance + finesCharged - finesPaid;
+
+      // If there are no unpaid fines (rawFine < 0) and membership due remains (rawMem > 0),
+      // apply the excess fine/arrears payment to reduce membership due.
+      const offsetToMembership = rawFine < 0 && rawMem > 0 ? Math.min(rawMem, Math.abs(rawFine)) : 0;
+      const closingMem = rawMem - offsetToMembership;
+      const closingFine = rawFine + offsetToMembership;
+
+      yearlyCarryForward[y] = {
+        monthlyBaseRate: yearMemberRate,
+        expectedBase,
+        openingMem,
+        openingFine,
+        opening2024Balance,
+        memPaid,
+        finesCharged,
+        finesPaid,
+        offsetToMembership,
+        closingMem,
+        closingFine,
+      };
+
+      carryMem = closingMem;
+      carryFine = closingFine;
+    }
+
+    const currentMembershipDue = carryMem;
+    const currentFineDue = carryFine;
     const loanInfo = await memberLoanInfo(member_Id);
 
     // Calculate totalDue - include loan installment based on unpaid months
-    let totalDue;
     const hasUnpaidLoanMonths = loanInfo?.calculatedInterest?.int > 0 || loanInfo?.calculatedInterest?.penInt > 0;
+    const loanInstallmentDue =
+      hasUnpaidLoanMonths && loanInfo?.calculatedInterest?.installment
+        ? loanInfo.calculatedInterest.installment
+        : 0;
 
-    if (exclude_loan_installment === 'true') {
-      // For guarantors: include loan installments only if there are unpaid months
-      totalDue = hasUnpaidLoanMonths && loanInfo?.calculatedInterest?.installment
-        ? member.due2023 +
-        finesTotal -
-        finesTotalPayments +
-        currentMembershipDue +
-        loanInfo.calculatedInterest.installment
-        : member.due2023 +
-        finesTotal -
-        finesTotalPayments +
-        currentMembershipDue;
-    } else {
-      // For loan borrowers: include loan installments only if there are unpaid months
-      totalDue = hasUnpaidLoanMonths && loanInfo?.calculatedInterest?.installment
-        ? member.due2023 +
-        finesTotal -
-        finesTotalPayments +
-        currentMembershipDue +
-        loanInfo.calculatedInterest.installment
-        : member.due2023 +
-        finesTotal -
-        finesTotalPayments +
-        currentMembershipDue;
-    }
+    const totalDue = currentMembershipDue + currentFineDue + loanInstallmentDue;
 
     // Determine if there's a year-specific rate for next year (so UI can show upcoming changes).
     // We read the raw setting document here so the UI can display the upcoming value
@@ -1729,8 +1642,10 @@ exports.getMemberAllInfoById = async (req, res) => {
         memberDetails: member,
         membershipRate,
         currentMembershipDue,
+        currentFineDue,
         fines,
         groupedPayments,
+        yearlyCarryForward,
         loanInfo,
         totalDue,
         upcomingMembershipYear: currentYear + 1,
