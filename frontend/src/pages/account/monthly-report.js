@@ -46,6 +46,7 @@ export default function MonthlyReport() {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [loading, setLoading] = useState(false)
   const [reportData, setReportData] = useState(null)
+  const [printMode, setPrintMode] = useState("full") // 'full' or 'summary'
   
   // View mode state - auditors can only view saved reports
   const [viewMode, setViewMode] = useState('new') // 'new' or 'saved'
@@ -444,8 +445,37 @@ export default function MonthlyReport() {
     return date.toLocaleDateString('si-LK')
   }
 
+  const summarizeByCategory = (items = []) => {
+    const map = new Map()
+    items.forEach((item) => {
+      const category = item.category || "වෙනත්"
+      if (!map.has(category)) {
+        map.set(category, { category, count: 0, amount: 0 })
+      }
+      const entry = map.get(category)
+      entry.count += 1
+      entry.amount += Number(item.amount || 0)
+    })
+    return Array.from(map.values()).sort((a, b) => b.amount - a.amount)
+  }
+
+  const triggerPrint = (mode) => {
+    setPrintMode(mode)
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          window.print()
+        })
+      })
+    }
+  }
+
   const handlePrint = () => {
-    window.print()
+    triggerPrint("full")
+  }
+
+  const handleSummaryPrint = () => {
+    triggerPrint("summary")
   }
 
   const handleSaveBalance = async () => {
@@ -535,199 +565,228 @@ export default function MonthlyReport() {
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
-      <section style={{ padding: "20px" }} className="no-print">
-        <Box sx={{ maxWidth: "1400px", margin: "0 auto" }}>
-          <Paper sx={{ padding: "30px", borderRadius: "10px" }}>
-            <Typography
-              variant="h4"
-              gutterBottom
-              sx={{ textAlign: "center", marginBottom: "30px", color: "#2c3e50" }}
-            >
-              මාසික ආදායම්/වියදම් වාර්තාව
-            </Typography>
+      <section className="report-page-section">
+        <Box sx={{ maxWidth: "1400px", margin: "0 auto" }} className="report-outer-box">
+          <Paper sx={{ padding: "30px", borderRadius: "10px" }} className="report-paper">
+            <Box className="no-print">
+              <Typography
+                variant="h4"
+                gutterBottom
+                sx={{ textAlign: "center", marginBottom: "30px", color: "#2c3e50" }}
+              >
+                මාසික ආදායම්/වියදම් වාර්තාව
+              </Typography>
 
-            {/* View Mode Toggle - Hide for auditors since they can only view saved reports */}
-            {!roles.includes("auditor") && (
-              <Box sx={{ display: "flex", justifyContent: "center", marginBottom: "20px" }}>
-                <FormControlLabel
-                  control={
-                    <Switch
-                      checked={viewMode === 'saved'}
-                      onChange={handleViewModeChange}
-                      color="primary"
-                    />
-                  }
-                  label={
-                    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                      <HistoryIcon />
-                      <Typography>සුරකින ලද වාර්තා බලන්න</Typography>
-                    </Box>
-                  }
-                />
-              </Box>
-            )}
-
-            <LocalizationProvider dateAdapter={AdapterDateFns}>
-              {/* Date Range Filter or Saved Report Selector */}
-              {viewMode === 'new' ? (
-                <Grid2 container spacing={2} sx={{ marginBottom: "30px" }}>
-                  <Grid2 size={{ xs: 12, sm: 6, md: 2.4 }}>
-                    <DatePicker
-                      label="ආරම්භක දිනය"
-                      value={startDate}
-                      onChange={setStartDate}
-                      slotProps={{
-                        textField: {
-                          fullWidth: true,
-                        },
-                      }}
-                    />
-                  </Grid2>
-                  <Grid2 size={{ xs: 12, sm: 6, md: 2.4 }}>
-                    <DatePicker
-                      label="අවසාන දිනය"
-                      value={endDate}
-                      onChange={setEndDate}
-                      slotProps={{
-                        textField: {
-                          fullWidth: true,
-                        },
-                      }}
-                    />
-                  </Grid2>
-                  <Grid2 size={{ xs: 12, sm: 4, md: 2.4 }}>
-                    <Button
-                      variant="contained"
-                      onClick={fetchReportData}
-                      disabled={loading}
-                      sx={{ 
-                        height: "56px", 
-                        width: "100%",
-                        textTransform: "none" 
-                      }}
-                    >
-                      {loading ? "සකසමින්..." : "වාර්තාව සකසන්න"}
-                    </Button>
-                  </Grid2>
-                  <Grid2 size={{ xs: 12, sm: 4, md: 2.4 }}>
-                    <Button
-                      variant="outlined"
-                      startIcon={<PrintIcon />}
-                      onClick={handlePrint}
-                      disabled={!reportData}
-                      sx={{ 
-                        height: "56px", 
-                        width: "100%",
-                        textTransform: "none" 
-                      }}
-                    >
-                      මුද්‍රණය කරන්න
-                    </Button>
-                  </Grid2>
-                  <Grid2 size={{ xs: 12, sm: 4, md: 2.4 }}>
-                    <Button
-                      variant="contained"
-                      color="success"
-                      startIcon={<SaveIcon />}
-                      onClick={handleSaveBalance}
-                      disabled={!reportData}
-                      sx={{ 
-                        height: "56px", 
-                        width: "100%",
-                        textTransform: "none" 
-                      }}
-                    >
-                      ශේෂය සුරකින්න
-                    </Button>
-                  </Grid2>
-                </Grid2>
-              ) : (
-                <Grid2 container spacing={2} sx={{ marginBottom: "30px" }}>
-                  <Grid2 size={{ xs: 12, md: 6 }}>
-                    <FormControl fullWidth>
-                      <InputLabel>සුරකින ලද වාර්තාවක් තෝරන්න</InputLabel>
-                      <Select
-                        value={selectedSavedReport}
-                        label="සුරකින ලද වාර්තාවක් තෝරන්න"
-                        onChange={(e) => {
-                          setSelectedSavedReport(e.target.value)
-                          loadSavedReport(e.target.value)
-                        }}
-                        disabled={loadingSavedReports}
-                      >
-                        {savedReports.map((report) => (
-                          <MenuItem key={report._id} value={report._id}>
-                            {report.periodStartDate ? (
-                              <>
-                                {formatDate(new Date(report.periodStartDate))} - {formatDate(new Date(report.periodEndDate))} 
-                                (ශුද්ධ: {formatCurrency(report.netCashFlow || 0)})
-                              </>
-                            ) : (
-                              <>
-                                {formatDate(new Date(report.periodEndDate))} 
-                                (ශුද්ධ: {formatCurrency(report.netCashFlow || 0)}) [සීමිත දත්ත]
-                              </>
-                            )}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-                  </Grid2>
-                  <Grid2 size={{ xs: 12, md: 3 }}>
-                    <Button
-                      variant="outlined"
-                      startIcon={<PrintIcon />}
-                      onClick={handlePrint}
-                      disabled={!reportData}
-                      sx={{ 
-                        height: "56px", 
-                        width: "100%",
-                        textTransform: "none" 
-                      }}
-                    >
-                      මුද්‍රණය කරන්න
-                    </Button>
-                  </Grid2>
-                  <Grid2 size={{ xs: 12, md: 3 }}>
-                    <Button
-                      variant="contained"
-                      startIcon={<HistoryIcon />}
-                      onClick={fetchSavedReports}
-                      disabled={loadingSavedReports}
-                      sx={{ 
-                        height: "56px", 
-                        width: "100%",
-                        textTransform: "none" 
-                      }}
-                    >
-                      {loadingSavedReports ? "පූරණය වේ..." : "යළි පූරණය"}
-                    </Button>
-                  </Grid2>
-                </Grid2>
+              {/* View Mode Toggle - Hide for auditors since they can only view saved reports */}
+              {!roles.includes("auditor") && (
+                <Box sx={{ display: "flex", justifyContent: "center", marginBottom: "20px" }}>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={viewMode === 'saved'}
+                        onChange={handleViewModeChange}
+                        color="primary"
+                      />
+                    }
+                    label={
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                        <HistoryIcon />
+                        <Typography>සුරකින ලද වාර්තා බලන්න</Typography>
+                      </Box>
+                    }
+                  />
+                </Box>
               )}
-            </LocalizationProvider>
+
+              <LocalizationProvider dateAdapter={AdapterDateFns}>
+                {/* Date Range Filter or Saved Report Selector */}
+                {viewMode === 'new' ? (
+                  <Grid2 container spacing={2} sx={{ marginBottom: "30px" }}>
+                    <Grid2 size={{ xs: 12, sm: 6, md: 2 }}>
+                      <DatePicker
+                        label="ආරම්භක දිනය"
+                        value={startDate}
+                        onChange={setStartDate}
+                        slotProps={{
+                          textField: {
+                            fullWidth: true,
+                          },
+                        }}
+                      />
+                    </Grid2>
+                    <Grid2 size={{ xs: 12, sm: 6, md: 2 }}>
+                      <DatePicker
+                        label="අවසාන දිනය"
+                        value={endDate}
+                        onChange={setEndDate}
+                        slotProps={{
+                          textField: {
+                            fullWidth: true,
+                          },
+                        }}
+                      />
+                    </Grid2>
+                    <Grid2 size={{ xs: 12, sm: 6, md: 2 }}>
+                      <Button
+                        variant="contained"
+                        onClick={fetchReportData}
+                        disabled={loading}
+                        sx={{ 
+                          height: "56px", 
+                          width: "100%",
+                          textTransform: "none" 
+                        }}
+                      >
+                        {loading ? "සකසමින්..." : "වාර්තාව සකසන්න"}
+                      </Button>
+                    </Grid2>
+                    <Grid2 size={{ xs: 12, sm: 6, md: 2 }}>
+                      <Button
+                        variant="outlined"
+                        startIcon={<PrintIcon />}
+                        onClick={handlePrint}
+                        disabled={!reportData}
+                        sx={{ 
+                          height: "56px", 
+                          width: "100%",
+                          textTransform: "none" 
+                        }}
+                      >
+                        මුද්‍රණය කරන්න
+                      </Button>
+                    </Grid2>
+                    <Grid2 size={{ xs: 12, sm: 6, md: 2 }}>
+                      <Button
+                        variant="outlined"
+                        color="secondary"
+                        startIcon={<PrintIcon />}
+                        onClick={handleSummaryPrint}
+                        disabled={!reportData}
+                        sx={{ 
+                          height: "56px", 
+                          width: "100%",
+                          textTransform: "none" 
+                        }}
+                      >
+                        සාරාංශය මුද්‍රණය
+                      </Button>
+                    </Grid2>
+                    <Grid2 size={{ xs: 12, sm: 6, md: 2 }}>
+                      <Button
+                        variant="contained"
+                        color="success"
+                        startIcon={<SaveIcon />}
+                        onClick={handleSaveBalance}
+                        disabled={!reportData}
+                        sx={{ 
+                          height: "56px", 
+                          width: "100%",
+                          textTransform: "none" 
+                        }}
+                      >
+                        ශේෂය සුරකින්න
+                      </Button>
+                    </Grid2>
+                  </Grid2>
+                ) : (
+                  <Grid2 container spacing={2} sx={{ marginBottom: "30px" }}>
+                    <Grid2 size={{ xs: 12, md: 5 }}>
+                      <FormControl fullWidth>
+                        <InputLabel>සුරකින ලද වාර්තාවක් තෝරන්න</InputLabel>
+                        <Select
+                          value={selectedSavedReport}
+                          label="සුරකින ලද වාර්තාවක් තෝරන්න"
+                          onChange={(e) => {
+                            setSelectedSavedReport(e.target.value)
+                            loadSavedReport(e.target.value)
+                          }}
+                          disabled={loadingSavedReports}
+                        >
+                          {savedReports.map((report) => (
+                            <MenuItem key={report._id} value={report._id}>
+                              {report.periodStartDate ? (
+                                <>
+                                  {formatDate(new Date(report.periodStartDate))} - {formatDate(new Date(report.periodEndDate))} 
+                                  (ශුද්ධ: {formatCurrency(report.netCashFlow || 0)})
+                                </>
+                              ) : (
+                                <>
+                                  {formatDate(new Date(report.periodEndDate))} 
+                                  (ශුද්ධ: {formatCurrency(report.netCashFlow || 0)}) [සීමිත දත්ත]
+                                </>
+                              )}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                    </Grid2>
+                    <Grid2 size={{ xs: 12, sm: 4, md: 2.5 }}>
+                      <Button
+                        variant="outlined"
+                        startIcon={<PrintIcon />}
+                        onClick={handlePrint}
+                        disabled={!reportData}
+                        sx={{ 
+                          height: "56px", 
+                          width: "100%",
+                          textTransform: "none" 
+                        }}
+                      >
+                        මුද්‍රණය කරන්න
+                      </Button>
+                    </Grid2>
+                    <Grid2 size={{ xs: 12, sm: 4, md: 2.5 }}>
+                      <Button
+                        variant="outlined"
+                        color="secondary"
+                        startIcon={<PrintIcon />}
+                        onClick={handleSummaryPrint}
+                        disabled={!reportData}
+                        sx={{ 
+                          height: "56px", 
+                          width: "100%",
+                          textTransform: "none" 
+                        }}
+                      >
+                        සාරාංශය මුද්‍රණය
+                      </Button>
+                    </Grid2>
+                    <Grid2 size={{ xs: 12, sm: 4, md: 2 }}>
+                      <Button
+                        variant="contained"
+                        startIcon={<HistoryIcon />}
+                        onClick={fetchSavedReports}
+                        disabled={loadingSavedReports}
+                        sx={{ 
+                          height: "56px", 
+                          width: "100%",
+                          textTransform: "none" 
+                        }}
+                      >
+                        {loadingSavedReports ? "පූරණය වේ..." : "යළි පූරණය"}
+                      </Button>
+                    </Grid2>
+                  </Grid2>
+                )}
+              </LocalizationProvider>
+            </Box>
 
             {reportData && (
-              <Box id="report-content">
-                {/* Report Header */}
-                <Box sx={{ textAlign: "center", marginBottom: "30px" }} className="print-only">
-                  <Typography variant="h4" sx={{ fontWeight: "bold", marginBottom: "10px" }}>
-                    එක්සත් සමිතිය
-                  </Typography>
-                  <Typography variant="h5" sx={{ marginBottom: "10px" }}>
-                    {reportData.isRegeneratedFromSaved ? "සුරකින ලද කාල සීමාවේ සම්පූර්ණ " : 
-                     reportData.isSavedReport ? "සුරකින ලද " : ""}මාසික ආදායම්/වියදම් වාර්තාව
-                  </Typography>
-                  <Typography variant="h6">
+              <>
+              {/* Screen View */}
+              <Box id="report-content" className="no-print">
+                {/* Screen Report Period Header */}
+                <Box sx={{ textAlign: "center", marginBottom: "24px", pb: 2, borderBottom: "1px solid #e0e0e0" }}>
+                  <Typography variant="h5" sx={{ fontWeight: "bold", color: "#2c3e50" }}>
                     {formatDate(reportData.period.startDate)} සිට {formatDate(reportData.period.endDate)} දක්වා
                   </Typography>
                   {reportData.isRegeneratedFromSaved && (
-                    <Typography variant="body2" color="primary" sx={{ marginTop: 1, fontWeight: "bold" }}>
+                    <Typography variant="body2" color="primary" sx={{ marginTop: 0.5, fontWeight: "bold" }}>
                       (සුරකින ලද වාර්තාවෙන් සම්පූර්ණ විස්තර සහිතව නැවත ජනනය කරන ලදී)
                     </Typography>
                   )}
                   {reportData.isSavedReport && !reportData.isRegeneratedFromSaved && (
-                    <Typography variant="body2" color="textSecondary" sx={{ marginTop: 1 }}>
+                    <Typography variant="body2" color="textSecondary" sx={{ marginTop: 0.5 }}>
                       (සුරකින ලද වාර්තාව - විස්තරාත්මක ගනුදෙනු දත්ත නැත)
                     </Typography>
                   )}
@@ -994,21 +1053,300 @@ export default function MonthlyReport() {
                   </Alert>
                 )}
 
-                {/* Report Footer */}
-                <Box sx={{ marginTop: "40px", textAlign: "center" }} className="print-only">
-                  <Divider sx={{ marginBottom: "20px" }} />
-                  <Typography variant="body2" color="textSecondary">
-                    වාර්තාව සකස් කළ දිනය: {formatDate(new Date())}
-                  </Typography>
-                  <Typography variant="body2" color="textSecondary">
-                    එක්සත් සමිතිය - භාණ්ඩාගාරික වාර්තාව
-                  </Typography>
-                </Box>
               </Box>
+
+              {/* B&W Laser Printer Optimized Print View */}
+              <Box className="print-only laser-report">
+                <div className="laser-header">
+                  <h1>එක්සත් අවමංගල්‍යාධාර සමිතිය</h1>
+                  <h2>
+                    {reportData.isRegeneratedFromSaved
+                      ? "සුරකින ලද කාල සීමාවේ සම්පූර්ණ "
+                      : reportData.isSavedReport
+                      ? "සුරකින ලද "
+                      : ""}
+                    {printMode === "summary"
+                      ? "ආදායම් / වියදම් සාරාංශ වාර්තාව"
+                      : "මාසික ආදායම් / වියදම් වාර්තාව"}
+                  </h2>
+                  <div className="laser-period">
+                    වාර්තා කාල සීමාව: <strong>{formatDate(reportData.period.startDate)}</strong> සිට{" "}
+                    <strong>{formatDate(reportData.period.endDate)}</strong> දක්වා
+                  </div>
+                </div>
+
+                {/* Financial Summary Grid */}
+                <table className="laser-table laser-summary-table">
+                  <thead>
+                    <tr>
+                      <th>මුළු ආදායම</th>
+                      <th>මුළු වියදම</th>
+                      <th>ශුද්ධ මුදල් ප්‍රවාහය</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="laser-amount">{formatCurrency(reportData.totals.totalIncome)}</td>
+                      <td className="laser-amount">{formatCurrency(reportData.totals.totalExpense)}</td>
+                      <td className="laser-amount">
+                        {formatCurrency(reportData.totals.netCashFlow)}{" "}
+                        <span>({reportData.totals.netCashFlow >= 0 ? "ධනාත්මක" : "ඍණාත්මක"})</span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                {/* Balances Breakdown */}
+                <table className="laser-table laser-balance-table">
+                  <thead>
+                    <tr>
+                      <th>බැංකු තැන්පතු විස්තර</th>
+                      <th>අත ඉතිරි මුදල් විස්තර</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>
+                        {!reportData.isSavedReport ? (
+                          <div className="laser-kv-list">
+                            <div>
+                              <span>කාල සීමාව ආරම්භයේ ශේෂය:</span>
+                              <span>{formatCurrency(reportData.totals.periodStartBankDeposit)}</span>
+                            </div>
+                            <div>
+                              <span>කාල සීමාවේ තැන්පතු (+):</span>
+                              <span>{formatCurrency(reportData.totals.periodBankDeposits)}</span>
+                            </div>
+                            <div>
+                              <span>කාල සීමාවේ ආපසු ගැනීම් (-):</span>
+                              <span>{formatCurrency(reportData.totals.periodBankWithdrawals)}</span>
+                            </div>
+                          </div>
+                        ) : (
+                          <div>කාල සීමාව අවසානයේ ශේෂය:</div>
+                        )}
+                        <div className="laser-kv-total">
+                          <span>වර්තමාන බැංකු තැන්පතු:</span>
+                          <strong>{formatCurrency(reportData.totals.currentBankDeposit)}</strong>
+                        </div>
+                      </td>
+                      <td>
+                        {!reportData.isSavedReport ? (
+                          <div className="laser-kv-list">
+                            <div>
+                              <span>කාල සීමාව ආරම්භයේ ශේෂය:</span>
+                              <span>{formatCurrency(reportData.totals.periodStartCashOnHand)}</span>
+                            </div>
+                            <div>
+                              <span>කාල සීමාවේ ශුද්ධ ප්‍රවාහය:</span>
+                              <span>
+                                {reportData.totals.netCashFlow >= 0 ? "+" : ""}
+                                {formatCurrency(reportData.totals.netCashFlow)}
+                              </span>
+                            </div>
+                          </div>
+                        ) : (
+                          <div>කාල සීමාව අවසානයේ ශේෂය:</div>
+                        )}
+                        <div className="laser-kv-total">
+                          <span>වර්තමාන අත ඉතිරි මුදල:</span>
+                          <strong>{formatCurrency(reportData.totals.currentCashOnHand)}</strong>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr className="laser-total-row">
+                      <td colSpan={2} style={{ textAlign: "center" }}>
+                        මුළු වත්කම් (බැංකු තැන්පතු + අත ඉතිරි):{" "}
+                        {formatCurrency(reportData.totals.currentBankDeposit + reportData.totals.currentCashOnHand)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                {/* Income & Expense Tables */}
+                {!reportData.isSavedReport || reportData.isRegeneratedFromSaved ? (
+                  printMode === "summary" ? (
+                    <>
+                      {[
+                        {
+                          title: "ප්‍රවර්ගය අනුව ආදායම් සාරාංශය",
+                          rows: summarizeByCategory(reportData.incomes),
+                          emptyText: "මෙම කාල සීමාව තුළ ආදායම් වාර්තා නොමැත",
+                          totalLabel: "මුළු ආදායම",
+                          totalAmount: reportData.totals.totalIncome,
+                        },
+                        {
+                          title: "ප්‍රවර්ගය අනුව වියදම් සාරාංශය",
+                          rows: summarizeByCategory(reportData.expenses),
+                          emptyText: "මෙම කාල සීමාව තුළ වියදම් වාර්තා නොමැත",
+                          totalLabel: "මුළු වියදම",
+                          totalAmount: reportData.totals.totalExpense,
+                        },
+                      ].map((section) => (
+                        <div className="laser-section" key={section.title}>
+                          <h3>{section.title}</h3>
+                          <table className="laser-table">
+                            <thead>
+                              <tr>
+                                <th style={{ width: "40px", textAlign: "center" }}>#</th>
+                                <th>ප්‍රවර්ගය</th>
+                                <th style={{ width: "160px", textAlign: "right" }}>මුදල</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {section.rows.length > 0 ? (
+                                section.rows.map((row, idx) => (
+                                  <tr key={row.category || idx}>
+                                    <td style={{ textAlign: "center" }}>{idx + 1}</td>
+                                    <td>{row.category}</td>
+                                    <td className="laser-amount">{formatCurrency(row.amount)}</td>
+                                  </tr>
+                                ))
+                              ) : (
+                                <tr>
+                                  <td colSpan={3} style={{ textAlign: "center" }}>
+                                    {section.emptyText}
+                                  </td>
+                                </tr>
+                              )}
+                              <tr className="laser-total-row">
+                                <td colSpan={2} style={{ textAlign: "right" }}>
+                                  {section.totalLabel}
+                                </td>
+                                <td className="laser-amount">{formatCurrency(section.totalAmount)}</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      ))}
+                    </>
+                  ) : (
+                    <>
+                      <div className="laser-section">
+                        <h3>ආදායම් සාරාංශය</h3>
+                        <table className="laser-table">
+                          <thead>
+                            <tr>
+                              <th style={{ width: "36px", textAlign: "center" }}>#</th>
+                              <th style={{ width: "90px" }}>දිනය</th>
+                              <th style={{ width: "160px" }}>ප්‍රවර්ගය</th>
+                              <th>විස්තර / මූලාශ්‍රය</th>
+                              <th style={{ width: "120px", textAlign: "right" }}>මුදල</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {reportData.incomes.length > 0 ? (
+                              reportData.incomes.map((income, index) => (
+                                <tr key={income._id || index}>
+                                  <td style={{ textAlign: "center" }}>{index + 1}</td>
+                                  <td>{income.date ? formatDate(new Date(income.date)) : "-"}</td>
+                                  <td>{income.category}</td>
+                                  <td>
+                                    {[
+                                      income.source ? `මූලාශ්‍රය: ${income.source}` : "",
+                                      income.description || "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" — ") || "-"}
+                                  </td>
+                                  <td className="laser-amount">{formatCurrency(income.amount)}</td>
+                                </tr>
+                              ))
+                            ) : (
+                              <tr>
+                                <td colSpan={5} style={{ textAlign: "center" }}>
+                                  මෙම කාල සීමාව තුළ ආදායම් වාර්තා නොමැත
+                                </td>
+                              </tr>
+                            )}
+                            <tr className="laser-total-row">
+                              <td colSpan={4} style={{ textAlign: "right" }}>
+                                මුළු ආදායම
+                              </td>
+                              <td className="laser-amount">{formatCurrency(reportData.totals.totalIncome)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="laser-section">
+                        <h3>වියදම් සාරාංශය</h3>
+                        <table className="laser-table">
+                          <thead>
+                            <tr>
+                              <th style={{ width: "36px", textAlign: "center" }}>#</th>
+                              <th style={{ width: "90px" }}>දිනය</th>
+                              <th style={{ width: "160px" }}>ප්‍රවර්ගය</th>
+                              <th>විස්තර / ප්‍රතිලාභලාභී / ගෙවන ලද තැන</th>
+                              <th style={{ width: "120px", textAlign: "right" }}>මුදල</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {reportData.expenses.length > 0 ? (
+                              reportData.expenses.map((expense, index) => (
+                                <tr key={expense._id || index}>
+                                  <td style={{ textAlign: "center" }}>{index + 1}</td>
+                                  <td>{expense.date ? formatDate(new Date(expense.date)) : "-"}</td>
+                                  <td>{expense.category}</td>
+                                  <td>
+                                    {[
+                                      expense.beneficiaryMemberId
+                                        ? `සාමාජික ID: ${expense.beneficiaryMemberId}`
+                                        : "",
+                                      expense.description || "",
+                                      expense.paidTo ? `ගෙවන ලද තැන: ${expense.paidTo}` : "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" — ") || "-"}
+                                  </td>
+                                  <td className="laser-amount">{formatCurrency(expense.amount)}</td>
+                                </tr>
+                              ))
+                            ) : (
+                              <tr>
+                                <td colSpan={5} style={{ textAlign: "center" }}>
+                                  මෙම කාල සීමාව තුළ වියදම් වාර්තා නොමැත
+                                </td>
+                              </tr>
+                            )}
+                            <tr className="laser-total-row">
+                              <td colSpan={4} style={{ textAlign: "right" }}>
+                                මුළු වියදම
+                              </td>
+                              <td className="laser-amount">{formatCurrency(reportData.totals.totalExpense)}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )
+                ) : (
+                  <div className="laser-notice">
+                    මෙය සීමිත දත්ත සහිත සුරකින ලද වාර්තාවකි. විස්තරාත්මක ගනුදෙනු දත්ත නොමැත.
+                  </div>
+                )}
+
+                <div className="laser-footer">
+                  <div className="laser-signatures">
+                    <div>
+                      <div className="laser-sig-line" />
+                      <div>භාණ්ඩාගාරික</div>
+                    </div>
+                    <div>
+                      <div className="laser-sig-line" />
+                      <div>ගණකාධිකාරී / සභාපති</div>
+                    </div>
+                  </div>
+                  <div className="laser-meta">
+                    වාර්තාව මුද්‍රණය කළ දිනය: {formatDate(new Date())} | එක්සත් අවමංගල්‍යාධාර සමිතිය
+                  </div>
+                </div>
+              </Box>
+              </>
             )}
 
             {!reportData && (
-              <Box sx={{ textAlign: "center", marginTop: "40px" }}>
+              <Box sx={{ textAlign: "center", marginTop: "40px" }} className="no-print">
                 <Typography variant="h6" color="textSecondary">
                   {viewMode === 'new' 
                     ? "වාර්තාව නිර්මාණය කිරීමට මුල කරන්න" 
@@ -1022,16 +1360,189 @@ export default function MonthlyReport() {
       </section>
 
       <style>{`
+        .report-page-section {
+          padding: 20px;
+        }
+
         @media print {
+          @page {
+            size: A4 portrait;
+            margin: 12mm;
+          }
+
+          header,
+          footer,
           .no-print {
             display: none !important;
           }
+
           .print-only {
             display: block !important;
           }
+
           body {
-            print-color-adjust: exact;
+            background: #ffffff !important;
+            color: #000000 !important;
+            margin: 0 !important;
+            padding: 0 !important;
             -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+
+          .report-page-section,
+          .report-outer-box,
+          .report-paper {
+            padding: 0 !important;
+            margin: 0 !important;
+            max-width: 100% !important;
+            box-shadow: none !important;
+            border: none !important;
+            background: #ffffff !important;
+          }
+
+          .laser-report {
+            color: #000000;
+            font-size: 11px;
+            line-height: 1.4;
+          }
+
+          .laser-header {
+            text-align: center;
+            border-bottom: 2px solid #000000;
+            padding-bottom: 8px;
+            margin-bottom: 12px;
+          }
+
+          .laser-header h1 {
+            margin: 0 0 2px 0;
+            font-size: 18px;
+            font-weight: 700;
+          }
+
+          .laser-header h2 {
+            margin: 0 0 6px 0;
+            font-size: 14px;
+            font-weight: 600;
+          }
+
+          .laser-period {
+            display: inline-block;
+            border: 1px solid #000000;
+            padding: 3px 12px;
+            font-size: 12px;
+          }
+
+          .laser-section {
+            margin-top: 12px;
+          }
+
+          .laser-section h3 {
+            margin: 0 0 5px 0;
+            font-size: 13px;
+            font-weight: 700;
+            border-bottom: 1px solid #000000;
+            padding-bottom: 2px;
+          }
+
+          .laser-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 10px;
+          }
+
+          .laser-table thead {
+            display: table-header-group;
+          }
+
+          .laser-table tr {
+            break-inside: avoid;
+            page-break-inside: avoid;
+          }
+
+          .laser-table th,
+          .laser-table td {
+            border: 1px solid #000000;
+            padding: 4px 6px;
+            vertical-align: top;
+            text-align: left;
+            color: #000000;
+          }
+
+          .laser-table th {
+            background-color: #f0f0f0 !important;
+            font-weight: 700;
+          }
+
+          .laser-summary-table th,
+          .laser-summary-table td {
+            width: 33.33%;
+            text-align: center;
+          }
+
+          .laser-summary-table td.laser-amount {
+            text-align: center;
+            font-size: 13px;
+            font-weight: 700;
+          }
+
+          .laser-amount {
+            text-align: right !important;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+          }
+
+          .laser-kv-list div,
+          .laser-kv-total {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 2px;
+          }
+
+          .laser-kv-total {
+            margin-top: 4px;
+            padding-top: 4px;
+            border-top: 1px dashed #000000;
+            font-size: 12px;
+          }
+
+          .laser-total-row td {
+            background-color: #f0f0f0 !important;
+            font-weight: 700;
+          }
+
+          .laser-notice {
+            border: 1px solid #000000;
+            padding: 8px;
+            margin: 10px 0;
+            text-align: center;
+          }
+
+          .laser-footer {
+            margin-top: 22px;
+            break-inside: avoid;
+            page-break-inside: avoid;
+          }
+
+          .laser-signatures {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 14px;
+            padding: 0 20px;
+            text-align: center;
+          }
+
+          .laser-sig-line {
+            width: 170px;
+            border-bottom: 1px solid #000000;
+            margin: 24px auto 4px auto;
+          }
+
+          .laser-meta {
+            text-align: center;
+            font-size: 10px;
+            border-top: 1px solid #000000;
+            padding-top: 6px;
           }
         }
         
