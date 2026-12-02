@@ -22,12 +22,23 @@ export default function CommonWorkAttChart({
   const [membersData, setMembersData] = useState([]) // Store complete member data with status
   const [attendance, setAttendance] = useState([])
   const [memberIdMap, setMemberIdMap] = useState({}) // Map for quick lookup
+  const [commonWorkExemptStatuses, setCommonWorkExemptStatuses] = useState([])
+
+  const isExemptInfo = (memberInfo) => {
+    if (!memberInfo) return false
+    if (memberInfo.isCommonWorkExempt !== undefined) {
+      return Boolean(memberInfo.isCommonWorkExempt)
+    }
+    return commonWorkExemptStatuses.includes(memberInfo.status) || Boolean(memberInfo.isOfficer)
+  }
 
   useEffect(() => {
     // Get members for common work with status information
     api.get(`${baseUrl}/member/getMembersForCommonWorkDocument`).then(
       response => {
         const allMembers = response.data.members || []
+        const exemptStatuses = response.data.exemptions?.commonWorkExemptStatuses || []
+        setCommonWorkExemptStatuses(exemptStatuses)
         setMembersData(allMembers)
         
         // Get all member IDs (including special status ones)
@@ -36,10 +47,16 @@ export default function CommonWorkAttChart({
         
         const idMap = {}
         allMembers.forEach(member => {
+          const isOfficerFlag = Boolean(member.isCommonWorkOfficer ?? member.isOfficer)
+          const isExemptFlag = member.isCommonWorkExempt !== undefined
+            ? Boolean(member.isCommonWorkExempt)
+            : (exemptStatuses.includes(member.status) || isOfficerFlag)
           idMap[member.member_id] = {
             exists: true,
             status: member.status || 'active',
-            isOfficer: member.isOfficer || false,
+            isOfficer: isOfficerFlag,
+            isCommonWorkOfficer: isOfficerFlag,
+            isCommonWorkExempt: isExemptFlag,
             isDeactivated: member.isDeactivated || false,
             isDeceased: member.isDeceased || false
           }
@@ -53,8 +70,8 @@ export default function CommonWorkAttChart({
           if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased) {
             return false // Inactive members are absent
           }
-          // Free members, attendance-free members, paid-free members, and officers are automatically present
-          if (memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || memberInfo.status === 'paid-free' || memberInfo.isOfficer) {
+          // Exempt members and officers per System Settings are automatically present
+          if (memberInfo.isCommonWorkExempt) {
             return true
           }
           // Regular members based on initialAbsents
@@ -75,8 +92,8 @@ export default function CommonWorkAttChart({
         if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased) {
           return false // Inactive members are absent
         }
-        // Free members, attendance-free members, paid-free members, and officers are automatically present
-        if (memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || memberInfo.status === 'paid-free' || memberInfo.isOfficer) {
+        // Exempt members and officers per System Settings are automatically present
+        if (isExemptInfo(memberInfo)) {
           return true
         }
         // Regular members based on initialAbsents
@@ -103,9 +120,7 @@ export default function CommonWorkAttChart({
     const memberInfo = memberIdMap[memberId]
     
     // Don't allow toggle for special status members or inactive members
-    if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased || 
-        memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || memberInfo.status === 'paid-free' || 
-        memberInfo.isOfficer) {
+    if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased || isExemptInfo(memberInfo)) {
       return
     }
     
@@ -121,9 +136,7 @@ export default function CommonWorkAttChart({
       const memberInfo = memberIdMap[memberId]
       
       // Keep current state for special status members, set to true for regular members
-      if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased || 
-          memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || memberInfo.status === 'paid-free' || 
-          memberInfo.isOfficer) {
+      if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased || isExemptInfo(memberInfo)) {
         return current
       }
       return true
@@ -138,9 +151,7 @@ export default function CommonWorkAttChart({
       const memberInfo = memberIdMap[memberId]
       
       // Keep current state for special status members, set to false for regular members
-      if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased || 
-          memberInfo.status === 'free' || memberInfo.status === 'attendance-free' || memberInfo.status === 'paid-free' || 
-          memberInfo.isOfficer) {
+      if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased || isExemptInfo(memberInfo)) {
         return current
       }
       return false
@@ -156,9 +167,7 @@ export default function CommonWorkAttChart({
         const memberInfo = memberIdMap[memberId]
         
         // Only include regular members who are absent
-        if (!checked && memberInfo && !memberInfo.isDeactivated && !memberInfo.isDeceased &&
-            memberInfo.status !== 'free' && memberInfo.status !== 'attendance-free' && memberInfo.status !== 'paid-free' && 
-            !memberInfo.isOfficer) {
+        if (!checked && memberInfo && !memberInfo.isDeactivated && !memberInfo.isDeceased && !isExemptInfo(memberInfo)) {
           return memberId
         }
         return null
@@ -170,7 +179,7 @@ export default function CommonWorkAttChart({
   }
 
   // Generate cells per group with proper status handling
-  const totalCells = Math.ceil(Math.max(...memberIds) / chunkSize) * chunkSize
+  const totalCells = memberIds.length > 0 ? Math.ceil(Math.max(...memberIds) / chunkSize) * chunkSize : 0
   
   const cells = Array.from({ length: totalCells }, (_, i) => {
     const cellId = i + 1
@@ -186,20 +195,10 @@ export default function CommonWorkAttChart({
         cellStatus = 'deactivated'
       } else if (memberInfo.isDeceased) {
         cellStatus = 'deceased'
-      } else if (memberInfo.status === 'free') {
-        cellStatus = 'free'
-        isEnabled = false // Disabled but checked
-        isChecked = true
-      } else if (memberInfo.status === 'attendance-free') {
-        cellStatus = 'attendance-free'
-        isEnabled = false // Disabled but checked
-        isChecked = true
-      } else if (memberInfo.status === 'paid-free') {
-        cellStatus = 'paid-free'
-        isEnabled = false // Disabled but checked
-        isChecked = true
-      } else if (memberInfo.isOfficer) {
-        cellStatus = 'officer'
+      } else if (isExemptInfo(memberInfo)) {
+        cellStatus = commonWorkExemptStatuses.includes(memberInfo.status)
+          ? memberInfo.status
+          : 'officer'
         isEnabled = false // Disabled but checked
         isChecked = true
       } else {
@@ -331,6 +330,10 @@ export default function CommonWorkAttChart({
                   break
                 case 'paid-free':
                   backgroundColor = "#0288d1" // Blue for paid-free
+                  textColor = '#fff'
+                  break
+                case 'funeral-free':
+                  backgroundColor = "#7b1fa2" // Purple for funeral-free
                   textColor = '#fff'
                   break
                 case 'deactivated':

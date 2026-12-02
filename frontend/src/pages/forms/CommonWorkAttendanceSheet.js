@@ -338,9 +338,10 @@ const CommonWorkAttendanceSheet = () => {
                         minHeight: 0
                       }}>
                         {columnMembers.map((member, memberIndex) => {
-                          // Determine if member should be grayed out (only officers and status-based exemptions)
-                          const isGrayedOut = commonWorkExemptStatuses.includes(member.status) ||
-                                            member.isOfficer;
+                          // Determine if member should be grayed out (status or officer/area exemption from system settings)
+                          const isGrayedOut = member.isCommonWorkExempt !== undefined
+                            ? member.isCommonWorkExempt
+                            : (commonWorkExemptStatuses.includes(member.status) || member.isOfficer);
                           
                           // Determine if row should be blank (deactivated/deceased members)
                           const isBlankRow = member.isDeactivated || member.isDeceased;
@@ -416,10 +417,11 @@ const CommonWorkAttendanceSheet = () => {
                               }}>
                                 {!isBlankRow && isGrayedOut ? (
                                   <Typography variant="caption" sx={{ color: '#888', fontSize: '8px', fontWeight: 'bold' }}>
-                                    {member.status === 'free' ? 'නිදහස්' : 
-                                     member.status === 'attendance-free' ? 'පැ.නිදහස්' :
-                                     member.status === 'paid-free' ? 'මු.නිදහස්' :
-                                     member.isOfficer ? 'නිලධාරී' : ''}
+                                    {commonWorkExemptStatuses.includes(member.status) && member.status === 'free' ? 'නිදහස්' : 
+                                     commonWorkExemptStatuses.includes(member.status) && member.status === 'attendance-free' ? 'පැ.නිදහස්' :
+                                     commonWorkExemptStatuses.includes(member.status) && member.status === 'paid-free' ? 'මු.නිදහස්' :
+                                     commonWorkExemptStatuses.includes(member.status) && member.status === 'funeral-free' ? 'අව.නිදහස්' :
+                                     (member.isCommonWorkOfficer || member.isOfficer) ? 'නිලධාරී' : ''}
                                   </Typography>
                                 ) : null}
                               </Box>

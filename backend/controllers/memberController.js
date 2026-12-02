@@ -1730,13 +1730,15 @@ exports.getNextId = async (req, res) => {
 //get all member ids for funeral attendance chart
 exports.getMemberIdsForFuneralAttendance = async (req, res) => {
   try {
+    const targetArea = req.query.area ? String(req.query.area).trim() : null;
     const [{ funeralAttendanceExemptStatuses }, adminDoc] = await Promise.all([
       getExemptionSettings(),
       Admin.findOne({}),
     ]);
     const { exemptOfficerRoles, exemptOfficerMemberIds } = getExemptOfficerData(
       adminDoc,
-      funeralAttendanceExemptStatuses
+      funeralAttendanceExemptStatuses,
+      targetArea
     );
 
     const query = {
@@ -2981,30 +2983,29 @@ exports.getMembersForCollectionMarking = async (req, res) => {
 // Get member details for common work attendance document printing
 exports.getMembersForCommonWorkDocument = async (req, res) => {
   try {
-    // Get all members (including deactivated and deceased ones to keep blank rows)
+    const targetArea = req.query.area ? String(req.query.area).trim() : null;
     const continuingMemberIds = await getDeceasedMembersWithLivingDependents();
-    const allMembers = await Member.find({})
-      .select("member_id name area status deactivated_at dateOfDeath")
-      .sort("member_id");
+    const [
+      { commonWorkExemptStatuses, funeralAttendanceExemptStatuses },
+      adminDoc,
+      allMembers,
+    ] = await Promise.all([
+      getExemptionSettings(),
+      Admin.findOne({}),
+      Member.find({})
+        .select("member_id name area status roles deactivated_at dateOfDeath")
+        .sort("member_id"),
+    ]);
 
-    // Get officers from the main Admin collection
-    const adminDoc = await Admin.findOne({});
-
-    // Extract officer member IDs from the admin document
-    const officerMemberIds = new Set();
-    if (adminDoc) {
-      // Add all main officers (chairman, secretary, etc.)
-      const officers = [
-        'chairman', 'secretary', 'viceChairman', 'viceSecretary',
-        'treasurer', 'loanTreasurer'
-      ];
-
-      officers.forEach(role => {
-        if (adminDoc[role] && adminDoc[role].memberId) {
-          officerMemberIds.add(adminDoc[role].memberId);
-        }
-      });
-    }
+    const commonWorkOfficerData = getExemptOfficerData(
+      adminDoc,
+      commonWorkExemptStatuses
+    );
+    const funeralAttendanceOfficerData = getExemptOfficerData(
+      adminDoc,
+      funeralAttendanceExemptStatuses,
+      targetArea
+    );
 
     const membersForDocument = allMembers.map((member) => {
       // Check if member is deactivated or deceased.
@@ -3013,9 +3014,6 @@ exports.getMembersForCommonWorkDocument = async (req, res) => {
       // blank row. continuingMemberIds (computed above) holds those member IDs.
       const isDeactivated = member.deactivated_at != null;
       const isDeceased = member.dateOfDeath != null && !continuingMemberIds.includes(member.member_id);
-
-      // Check if member is an officer
-      const isOfficer = officerMemberIds.has(member.member_id);
 
       // For deactivated/deceased members, return blank row structure
       if (isDeactivated || isDeceased) {
@@ -3026,9 +3024,34 @@ exports.getMembersForCommonWorkDocument = async (req, res) => {
           status: isDeactivated ? 'deactivated' : 'deceased',
           isDeactivated: isDeactivated,
           isDeceased: isDeceased,
-          isOfficer: false
+          isOfficer: false,
+          isCommonWorkExempt: false,
+          isCommonWorkOfficer: false,
+          isFuneralAttendanceExempt: false,
+          isFuneralAttendanceOfficer: false,
         };
       }
+
+      const isCommonWorkStatusExempt = Boolean(
+        member.status && commonWorkExemptStatuses.includes(member.status)
+      );
+      const isCommonWorkExempt = isMemberExempt(
+        member,
+        commonWorkExemptStatuses,
+        commonWorkOfficerData
+      );
+      const isCommonWorkOfficer = isCommonWorkExempt && !isCommonWorkStatusExempt;
+
+      const isFuneralAttendanceStatusExempt = Boolean(
+        member.status && funeralAttendanceExemptStatuses.includes(member.status)
+      );
+      const isFuneralAttendanceExempt = isMemberExempt(
+        member,
+        funeralAttendanceExemptStatuses,
+        funeralAttendanceOfficerData
+      );
+      const isFuneralAttendanceOfficer =
+        isFuneralAttendanceExempt && !isFuneralAttendanceStatusExempt;
 
       return {
         member_id: member.member_id,
@@ -3037,13 +3060,21 @@ exports.getMembersForCommonWorkDocument = async (req, res) => {
         status: member.status || 'active',
         isDeactivated: false,
         isDeceased: false,
-        isOfficer: isOfficer
+        isOfficer: isCommonWorkOfficer,
+        isCommonWorkExempt,
+        isCommonWorkOfficer,
+        isFuneralAttendanceExempt,
+        isFuneralAttendanceOfficer,
       };
     });
 
     res.status(200).json({
       success: true,
-      members: membersForDocument
+      members: membersForDocument,
+      exemptions: {
+        commonWorkExemptStatuses,
+        funeralAttendanceExemptStatuses,
+      },
     });
   } catch (error) {
     res.status(500).json({

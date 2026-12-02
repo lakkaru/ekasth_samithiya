@@ -214,8 +214,10 @@ exports.updateFuneralAbsents = async (req, res) => {
     const previouslySkipped = Boolean(currentFuneral.skipAttendanceFines);
     const previouslyExempt = (currentFuneral.fineExemptAbsents || []).map(Number);
 
-    const previousAbsents = currentFuneral.eventAbsents || [];
-    const newAbsents = absentArray || [];
+    const previousAbsents = (currentFuneral.eventAbsents || []).map(Number);
+    const newAbsents = Array.from(
+      new Set((absentArray || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))
+    );
     
     // Find members who were previously absent but now present (remove fines)
     const nowPresent = previousAbsents.filter(memberId => !newAbsents.includes(memberId));
@@ -308,31 +310,28 @@ exports.updateFuneralAbsents = async (req, res) => {
           ...(currentFuneral.removedMembers || []).map(member => member.member_id)
         ];
 
-        // Get members with exempt status (they shouldn't get fines)
-        const {
-          funeralAttendanceExemptStatuses,
-          funeralAssignmentExemptStatuses,
-        } = await getExemptionSettings();
-        const membersWithFreeStatus = await Member.find({
-          member_id: { $in: candidatesForFines },
-          status: { $in: funeralAttendanceExemptStatuses }
-        }).select('member_id');
-        const freeStatusMemberIds = membersWithFreeStatus.map(member => member.member_id);
-
-        // Get officer member IDs from Admin collection to exclude from fines
+        // Get members with exempt status, role, or Admin office from System Settings
+        const { funeralAttendanceExemptStatuses } = await getExemptionSettings();
         const adminStructure = await Admin.findOne({});
-        const { exemptOfficerMemberIds: officerMemberIds } = getExemptOfficerData(
+        const officerData = getExemptOfficerData(
           adminStructure,
-          funeralAssignmentExemptStatuses,
+          funeralAttendanceExemptStatuses,
           deceasedMemberArea || null
         );
+        const candidateMembers = await Member.find({
+          member_id: { $in: candidatesForFines },
+        }).select("member_id status roles");
+        const settingsExemptMemberIds = candidateMembers
+          .filter((member) =>
+            isMemberExempt(member, funeralAttendanceExemptStatuses, officerData)
+          )
+          .map((member) => member.member_id);
 
         const excludedFromFines = [
           ...cemeteryAssignedIds,
           ...funeralAssignedIds,
           ...removedMemberIds,
-          ...freeStatusMemberIds,
-          ...officerMemberIds,
+          ...settingsExemptMemberIds,
           ...normalizedExemptIds
         ];
 

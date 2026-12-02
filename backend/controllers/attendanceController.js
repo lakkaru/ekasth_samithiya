@@ -111,10 +111,10 @@ async function applyFines(updatedMembers, meetingId) {
 }
 
 // Efficient function to recalculate attendance and fines for specific members only
-async function recalculateAttendanceForMembers(memberIds, currentMeetingId) {
+async function recalculateAttendanceForMembers(memberIds, currentMeetingId, activeMemberIds = null) {
   if (!memberIds || memberIds.length === 0) return;
 
-  const numericMemberIds = memberIds.map(Number);
+  const numericMemberIds = Array.from(new Set(memberIds.map(Number)));
 
   // Ensure affected members have proper fines arrays
   await Member.updateMany(
@@ -150,17 +150,23 @@ async function recalculateAttendanceForMembers(memberIds, currentMeetingId) {
     { meetingAbsents: 0 }
   );
 
+  const activeSet = new Set(activeMemberIds || (await getActiveMemberIds()));
+  const eligibleMemberIds = numericMemberIds.filter((id) => activeSet.has(id));
+  if (eligibleMemberIds.length === 0) return;
+
+  const { meetingAbsentFine } = await getFineSettings();
+
   // Get all meetings in chronological order
   const allMeetings = await Meeting.find().sort({ date: 1 });
 
-  // Recalculate attendance for affected members only
+  // Recalculate attendance for eligible affected members only
   for (const meeting of allMeetings) {
     const meetingAbsentsNumeric = (meeting.absents || []).map(Number);
 
     if (meetingAbsentsNumeric.length > 0) {
-      // Only process affected members who were absent in this meeting
-      const affectedAbsentMembers = meetingAbsentsNumeric.filter(memberId => 
-        numericMemberIds.includes(memberId)
+      // Only process eligible affected members who were absent in this meeting
+      const affectedAbsentMembers = eligibleMemberIds.filter(memberId => 
+        meetingAbsentsNumeric.includes(memberId)
       );
 
       for (const member_id of affectedAbsentMembers) {
@@ -174,7 +180,6 @@ async function recalculateAttendanceForMembers(memberIds, currentMeetingId) {
 
           // Apply fine if this member hits 3rd, 6th, 9th consecutive absence
           if (updatedMember && updatedMember.meetingAbsents > 0 && updatedMember.meetingAbsents % 3 === 0) {
-            const { meetingAbsentFine } = await getFineSettings();
             await Member.findOneAndUpdate(
               { _id: updatedMember._id },
               {
@@ -194,8 +199,8 @@ async function recalculateAttendanceForMembers(memberIds, currentMeetingId) {
       }
     }
 
-    // Reset meetingAbsents for affected members who were present in this meeting
-    const affectedPresentMembers = numericMemberIds.filter(memberId => 
+    // Reset meetingAbsents for eligible affected members who were present in this meeting
+    const affectedPresentMembers = eligibleMemberIds.filter(memberId => 
       !meetingAbsentsNumeric.includes(memberId)
     );
 
@@ -363,7 +368,11 @@ exports.getMeetingByDate = async (req, res) => {
 exports.saveAttendance = async (req, res) => {
   try {
     const { date, absentArray: rawAbsentArray } = req.body.absentData;
-    const absentArray = (rawAbsentArray || []).map(Number);
+    const allActiveMembers = await getActiveMemberIds();
+    const activeSet = new Set(allActiveMembers);
+    const absentArray = Array.from(
+      new Set((rawAbsentArray || []).map(Number).filter((id) => activeSet.has(id)))
+    );
 
     // Ensure all members have proper fines array initialized before any operations
     await Member.updateMany(
@@ -419,7 +428,7 @@ exports.saveAttendance = async (req, res) => {
       }
       
       // Only process affected members - much more efficient
-      await recalculateAttendanceForMembers(affectedMembers, meetingId);
+      await recalculateAttendanceForMembers(affectedMembers, meetingId, allActiveMembers);
       
     } else {
       // Create new meeting
@@ -430,9 +439,6 @@ exports.saveAttendance = async (req, res) => {
       
       await newMeeting.save();
       meetingId = newMeeting._id;
-      
-      // Get all active member IDs
-      const allActiveMembers = await getActiveMemberIds();
 
       // Create presentArray by removing absentArray from allActiveMembers
       const presentArray = allActiveMembers.filter(

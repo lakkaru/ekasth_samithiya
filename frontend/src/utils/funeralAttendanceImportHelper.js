@@ -74,10 +74,7 @@ export function validateFuneralAttendanceImport({
   const exemptSet = new Set()
 
   membersWithStatus.forEach((member) => {
-    if (
-      member.showStatus &&
-      ["attendance-free", "free", "paid-free"].includes(member.status)
-    ) {
+    if (member.showStatus) {
       exemptSet.add(member.member_id)
     }
   })

@@ -556,6 +556,7 @@ export default function FuneralAttendance() {
               saveAttendance={saveAttendance}
               initialAbsents={originalAbsents}
               funeralId={selectedFuneralId}
+              deceasedArea={currentFuneral?.member_id?.area || ""}
               loading={loading}
               finedMembers={finedMembers}
               onMembersLoaded={setChartMeta}

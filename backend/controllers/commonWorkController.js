@@ -175,11 +175,15 @@ exports.saveCommonWorkAttendance = async (req, res) => {
 
     // Get all eligible members for common work
     const allEligibleMembers = await getActiveMemberIdsForCommonWork();
-    
+    const eligibleSet = new Set(allEligibleMembers);
+    const filteredAbsents = Array.from(
+      new Set((absentArray || []).map(Number).filter((id) => eligibleSet.has(id)))
+    );
+
     // Calculate attendance statistics
     const totalExpectedMembers = allEligibleMembers.length;
-    const totalAbsentMembers = absentArray ? absentArray.length : 0;
-    const totalPresentMembers = totalExpectedMembers - totalAbsentMembers;
+    const totalAbsentMembers = filteredAbsents.length;
+    const totalPresentMembers = Math.max(0, totalExpectedMembers - totalAbsentMembers);
 
     // Get fine settings for common work
     const fineSettings = await getFineSettings();
@@ -201,8 +205,8 @@ exports.saveCommonWorkAttendance = async (req, res) => {
     
     if (existingWork) {
       // Update existing common work
-      const previousAbsents = existingWork.absents || [];
-      const newAbsents = absentArray || [];
+      const previousAbsents = (existingWork.absents || []).map(Number);
+      const newAbsents = filteredAbsents;
       
       // Calculate fines to add and remove
       const absentsMembersToAdd = newAbsents.filter(id => !previousAbsents.includes(id));
@@ -258,7 +262,7 @@ exports.saveCommonWorkAttendance = async (req, res) => {
         date: selectedDate,
         title,
         remarks: remarks || "",
-        absents: absentArray || [],
+        absents: filteredAbsents,
         totalExpectedMembers,
         totalPresentMembers,
         totalFineAmount,
@@ -268,7 +272,7 @@ exports.saveCommonWorkAttendance = async (req, res) => {
       workId = savedWork._id;
       
       // Add fines for all absent members
-      for (const memberId of (absentArray || [])) {
+      for (const memberId of filteredAbsents) {
         await Member.findOneAndUpdate(
           { member_id: memberId },
           {
@@ -295,7 +299,7 @@ exports.saveCommonWorkAttendance = async (req, res) => {
         totalExpectedMembers,
         totalPresentMembers,
         totalAbsentMembers,
-        attendanceRate: ((totalPresentMembers / totalExpectedMembers) * 100).toFixed(1),
+        attendanceRate: totalExpectedMembers > 0 ? ((totalPresentMembers / totalExpectedMembers) * 100).toFixed(1) : "0.0",
         fineAmount: commonWorkFineAmount,
         totalFineAmount
       }

@@ -58,10 +58,11 @@ const FuneralAttendanceSheet = () => {
   };
 
   // Fetch members for funeral attendance
-  const fetchMembers = async (funeralId) => {
+  const fetchMembers = async (funeralId, deceasedArea = '') => {
     setLoading(true);
     try {
-      const response = await fetch(`${process.env.GATSBY_API_BASE_URL}/member/getMembersForCommonWorkDocument`, {
+      const areaQuery = deceasedArea ? `?area=${encodeURIComponent(deceasedArea)}` : '';
+      const response = await fetch(`${process.env.GATSBY_API_BASE_URL}/member/getMembersForCommonWorkDocument${areaQuery}`, {
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('authToken')}`
         }
@@ -88,7 +89,7 @@ const FuneralAttendanceSheet = () => {
   const handleFuneralSelect = async (funeral) => {
     setSelectedFuneral(funeral);
     setDialogOpen(false);
-    await fetchMembers(funeral._id);
+    await fetchMembers(funeral._id, funeral.member_id?.area || '');
   };
 
   const handlePrint = () => {
@@ -408,9 +409,10 @@ const FuneralAttendanceSheet = () => {
                             gap: 0
                           }}>
                             {columnMembers.map((member, memberIndex) => {
-                              // Determine if member should be grayed out (only officers and status-based exemptions)
-                              const isGrayedOut = funeralAttendanceExemptStatuses.includes(member.status) ||
-                                                member.isOfficer;
+                              // Determine if member should be grayed out (status or officer/area exemption from system settings)
+                              const isGrayedOut = member.isFuneralAttendanceExempt !== undefined
+                                ? member.isFuneralAttendanceExempt
+                                : (funeralAttendanceExemptStatuses.includes(member.status) || member.isOfficer);
                               
                               // Determine if row should be blank (deactivated/deceased members)
                               const isBlankRow = member.isDeactivated || member.isDeceased;
@@ -490,10 +492,11 @@ const FuneralAttendanceSheet = () => {
                                   }}>
                                     {!isBlankRow && isGrayedOut ? (
                                       <Typography variant="caption" sx={{ color: '#888', fontSize: '8px', fontWeight: 'bold' }}>
-                                        {member.status === 'free' ? 'නිදහස්' : 
-                                         member.status === 'attendance-free' ? 'පැ.නිදහස්' :
-                                         member.status === 'paid-free' ? 'මු.නිදහස්' :
-                                         member.isOfficer ? 'නිලධාරී' : ''}
+                                        {funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'free' ? 'නිදහස්' : 
+                                         funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'attendance-free' ? 'පැ.නිදහස්' :
+                                         funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'paid-free' ? 'මු.නිදහස්' :
+                                         funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'funeral-free' ? 'අව.නිදහස්' :
+                                         (member.isFuneralAttendanceOfficer || member.isOfficer) ? 'නිලධාරී' : ''}
                                       </Typography>
                                     ) : null}
                                   </Box>
