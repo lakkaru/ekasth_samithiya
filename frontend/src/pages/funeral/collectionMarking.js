@@ -82,7 +82,7 @@ export default function CollectionMarking() {
     if (!selectedArea) { setError("කරුණාකර ප්‍රදේශය තෝරන්න"); return }
     setLoading(true); setError("")
     try {
-      const res = await api.get(`${baseUrl}/member/forCollectionMarking?area=${selectedArea}`)
+      const res = await api.get(`${baseUrl}/member/forCollectionMarking?area=${encodeURIComponent(selectedArea)}`)
       if (res.data.success) {
         setMembers(res.data.members)
         const initial = {}

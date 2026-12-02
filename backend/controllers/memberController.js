@@ -2810,14 +2810,21 @@ exports.getMembersForCollection = async (req, res) => {
       Admin.findOne({}),
       getExemptionSettings(),
     ]);
+    const collectionOfficerData = getExemptOfficerData(
+      adminDoc,
+      collectionExemptStatuses,
+      area
+    );
     const {
       exemptOfficerRoles,
       exemptOfficerMemberIds,
-      exemptAreaAdmin,
-      exemptAreaHelper,
-    } = getExemptOfficerData(adminDoc, collectionExemptStatuses, area);
-
-    const officerIds = new Set(exemptOfficerMemberIds);
+    } = collectionOfficerData;
+    const { exemptOfficerMemberIds: mainOfficerOnlyIds } = getExemptOfficerData(
+      adminDoc,
+      exemptOfficerRoles,
+      null
+    );
+    const mainOfficerIdSet = new Set(mainOfficerOnlyIds);
 
     // Build base query
     const baseQuery = { area: area }
@@ -2869,7 +2876,7 @@ exports.getMembersForCollection = async (req, res) => {
     let areaAdminMainId = null
     const areaHelperIds = []
     if (adminDoc && adminDoc.areaAdmins) {
-      const areaAdmin = adminDoc.areaAdmins.find(a => a.area === area)
+      const areaAdmin = adminDoc.areaAdmins.find(a => a.area && area.startsWith(a.area))
       if (areaAdmin) {
         if (areaAdmin.memberId) areaAdminMainId = areaAdmin.memberId
         if (areaAdmin.helper1 && areaAdmin.helper1.memberId) areaHelperIds.push(areaAdmin.helper1.memberId)
@@ -2882,10 +2889,10 @@ exports.getMembersForCollection = async (req, res) => {
       const isAreaAdmin = Boolean(areaAdminMainId && areaAdminMainId === obj.member_id)
       const isAreaHelper = areaHelperIds.includes(obj.member_id)
       const hasPrivilegedRole = Array.isArray(obj.roles) && obj.roles.some(r => exemptOfficerRoles.includes(r))
-      const isOfficer = (officerIds.has(obj.member_id) && !isAreaAdmin && !isAreaHelper) || hasPrivilegedRole
+      const isOfficer = mainOfficerIdSet.has(obj.member_id) || hasPrivilegedRole
       const isFree = collectionExemptStatuses.includes(obj.status)
-      const isExemptAreaRole = (isAreaAdmin && exemptAreaAdmin) || (isAreaHelper && exemptAreaHelper)
-      return { ...obj, isAreaAdmin, isAreaHelper, isOfficer, isFree, isPrivileged: isExemptAreaRole || isOfficer || isFree }
+      const isPrivileged = isMemberExempt(obj, collectionExemptStatuses, collectionOfficerData)
+      return { ...obj, isAreaAdmin, isAreaHelper, isOfficer, isFree, isPrivileged }
     })
 
     res.status(200).json({
@@ -2894,6 +2901,9 @@ exports.getMembersForCollection = async (req, res) => {
       count: membersWithFlags.length,
       members: membersWithFlags,
       includedAdmins: includeAdmins,
+      exemptions: {
+        collectionExemptStatuses,
+      },
     });
 
   } catch (error) {
@@ -3023,19 +3033,19 @@ exports.getMembersForCollectionMarking = async (req, res) => {
       ]
     }
 
-    const [{ collectionExemptStatuses }, adminDoc] = await Promise.all([
+    const [{ extraDonationExemptStatuses }, adminDoc] = await Promise.all([
       getExemptionSettings(),
       Admin.findOne({}),
     ]);
     const { exemptOfficerRoles, exemptOfficerMemberIds } = getExemptOfficerData(
       adminDoc,
-      collectionExemptStatuses,
+      extraDonationExemptStatuses,
       area
     );
 
     const markingQuery = {
       area: area,
-      status: { $nin: collectionExemptStatuses },
+      status: { $nin: extraDonationExemptStatuses },
       $and: [activeDeactivatedCondition, noDeathCondition],
     };
     if (exemptOfficerRoles.length > 0) {
@@ -3054,6 +3064,9 @@ exports.getMembersForCollectionMarking = async (req, res) => {
       area: area,
       count: members.length,
       members: members,
+      exemptions: {
+        extraDonationExemptStatuses,
+      },
     });
 
   } catch (error) {

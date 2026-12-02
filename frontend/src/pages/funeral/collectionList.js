@@ -97,10 +97,15 @@ export default function CollectionList() {
     setError("")
 
     try {
-  // Get members for collection using the specialized endpoint (include admins/area officers)
-  const response = await api.get(`${baseUrl}/member/forCollection?area=${selectedArea}&includeAdmins=true&includeFree=true`)
+      // Get members for collection using the specialized endpoint (include admins/area officers)
+      const response = await api.get(
+        `${baseUrl}/member/forCollection?area=${encodeURIComponent(selectedArea)}&includeAdmins=true&includeFree=true`
+      )
       
       if (response.data.success) {
+        if (response.data.exemptions?.collectionExemptStatuses) {
+          setCollectionExemptStatuses(response.data.exemptions.collectionExemptStatuses)
+        }
         setMembers(response.data.members)
       } else {
         setError("සාමාජිකයින් ලබා ගැනීමේදී දෝෂයක් සිදුවිය")
@@ -141,6 +146,13 @@ export default function CollectionList() {
     window.print()
   }
 
+  const STATUS_LABELS = {
+    free: "නිදහස්",
+    "paid-free": "මුදල් ගෙවීම මගින් නිදහස් වූ",
+    "attendance-free": "පැමිණීමෙන් නිදහස්",
+    "funeral-free": "අවමංගල්‍ය වැඩවලින් නිදහස්",
+  }
+
   const getMemberStatusInfo = (member) => {
     const isFreeStatus = collectionExemptStatuses.includes(member.status)
     const exemptAreaAdmin =
@@ -149,12 +161,14 @@ export default function CollectionList() {
     const exemptAreaHelper =
       collectionExemptStatuses.includes('area-helper') ||
       collectionExemptStatuses.includes('area-admin-helpers')
-    const isMuted = Boolean(
-      (member.isAreaAdmin && exemptAreaAdmin) ||
-      (member.isAreaHelper && exemptAreaHelper) ||
-      member.isOfficer ||
-      isFreeStatus
-    )
+    const isMuted = member.isPrivileged !== undefined
+      ? Boolean(member.isPrivileged)
+      : Boolean(
+          (member.isAreaAdmin && exemptAreaAdmin) ||
+          (member.isAreaHelper && exemptAreaHelper) ||
+          member.isOfficer ||
+          isFreeStatus
+        )
 
     const labels = []
     if (member.isAreaAdmin && exemptAreaAdmin) {
@@ -165,12 +179,8 @@ export default function CollectionList() {
       labels.push('නිලධාරී')
     }
 
-    if (member.status === 'free') {
-      labels.push('නිදහස්')
-    } else if (member.status === 'paid-free') {
-      labels.push('මුදල් ගෙවීම මගින් නිදහස් වූ')
-    } else if (member.status === 'attendance-free') {
-      labels.push('පැමිණීමෙන් නිදහස්')
+    if (isFreeStatus && STATUS_LABELS[member.status]) {
+      labels.push(STATUS_LABELS[member.status])
     }
 
     return { isMuted, labels }
@@ -312,20 +322,27 @@ export default function CollectionList() {
                 </Typography>
               </Box>
             </Box>
-            {members.length > 0 && (
-              <Box sx={{ mt: 2, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                <Chip
-                  icon={<PeopleAltIcon />}
-                  label={`සාමාජිකයින් ${members.length} දෙනෙක්`}
-                  sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: 'white', fontWeight: 'bold', '& .MuiChip-icon': { color: 'white' } }}
-                />
-                <Chip
-                  icon={<LocationOnIcon />}
-                  label={selectedArea}
-                  sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: 'white', '& .MuiChip-icon': { color: 'white' } }}
-                />
-              </Box>
-            )}
+            {members.length > 0 && (() => {
+              const eligibleCount = members.filter(m => !getMemberStatusInfo(m).isMuted).length
+              return (
+                <Box sx={{ mt: 2, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                  <Chip
+                    icon={<PeopleAltIcon />}
+                    label={
+                      eligibleCount === members.length
+                        ? `සාමාජිකයින් ${eligibleCount} දෙනෙක්`
+                        : `සාමාජිකයින් ${eligibleCount} / ${members.length} දෙනෙක්`
+                    }
+                    sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: 'white', fontWeight: 'bold', '& .MuiChip-icon': { color: 'white' } }}
+                  />
+                  <Chip
+                    icon={<LocationOnIcon />}
+                    label={selectedArea}
+                    sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: 'white', '& .MuiChip-icon': { color: 'white' } }}
+                  />
+                </Box>
+              )
+            })()}
           </Paper>
 
           {/* Area Selector */}
