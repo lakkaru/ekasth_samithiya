@@ -3129,14 +3129,17 @@ exports.getAllMembersDue = async (req, res) => {
                     }
                 }
 
-                // Add previous due
+                // Add previous due (combined with fine due, matching getDueById calculation)
                 const due2023Val = member.due2023 || 0;
-                const dueWithoutLoan = membershipDue + fineDue + due2023Val;
+                const fineDueWithPrevious = fineDue + due2023Val;
+                const dueWithoutLoan = membershipDue + fineDueWithPrevious;
                 const totalOutstanding = dueWithoutLoan + loanInstallment;
 
                 return {
                     member_id: member.member_id,
                     name: member.name,
+                    membershipDue: membershipDue,
+                    fineDue: fineDueWithPrevious,
                     dueWithoutLoan: dueWithoutLoan,
                     loanInstallment: loanInstallment,
                     totalDue: totalOutstanding

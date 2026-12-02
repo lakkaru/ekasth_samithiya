@@ -78,11 +78,13 @@ export default function DueList() {
 
     // Table columns definition
     const columnsArray = [
-        { id: "member_id", label: "සා.අංකය", minWidth: 80 },
-        { id: "name", label: "නම", minWidth: 200 },
-        { id: "status", label: "තත්ත්වය", minWidth: 100 },
+        { id: "member_id", label: "සා.අංකය", minWidth: 70 },
+        { id: "name", label: "නම", minWidth: 190 },
+        { id: "status", label: "තත්ත්වය", minWidth: 95 },
+        { id: "membershipDue", label: "සාමාජික හිඟ", minWidth: 120, align: "right" },
+        { id: "fineDue", label: "දඩ/පැරණි හිඟ", minWidth: 120, align: "right" },
+        { id: "amount", label: "මුළු හිඟ මුදල", minWidth: 130, align: "right" },
         { id: "loanInstallment", label: "ණය වාරිකය", minWidth: 120, align: "right" },
-        { id: "amount", label: "හිඟ මුදල", minWidth: 120, align: "right" },
     ]
 
     // Format currency
@@ -94,11 +96,22 @@ export default function DueList() {
         }).format(Math.abs(amount) || 0)
     }
 
+    const renderDueCell = (value) => {
+        const num = Number(value || 0)
+        if (num === 0) {
+            return <Box sx={{ color: '#999' }}>-</Box>
+        }
+        return (
+            <Box sx={{ color: num > 0 ? '#d32f2f' : '#2e7d32', fontWeight: 'bold' }}>
+                {formatCurrency(num)}
+            </Box>
+        )
+    }
+
     // Map member data for table display with color coding
     const tableData = members.map(member => {
         const isDue = member.dueWithoutLoan > 0
         const isExtra = member.dueWithoutLoan < 0
-        const isZero = member.dueWithoutLoan === 0
 
         let statusColor = '#666'
         let statusEmoji = '⚪'
@@ -123,6 +136,8 @@ export default function DueList() {
                     <span>{statusText}</span>
                 </Box>
             ),
+            membershipDue: renderDueCell(member.membershipDue),
+            fineDue: renderDueCell(member.fineDue),
             loanInstallment: member.loanInstallment > 0 ? (
                 <Box sx={{ color: '#1976d2', fontWeight: 'bold' }}>
                     {formatCurrency(member.loanInstallment)}
@@ -140,6 +155,8 @@ export default function DueList() {
     })
 
     // Calculate summary statistics
+    const totalMembershipDue = members.reduce((sum, m) => sum + (m.membershipDue || 0), 0)
+    const totalFineDue = members.reduce((sum, m) => sum + (m.fineDue || 0), 0)
     const totalDue = members.filter(m => m.dueWithoutLoan > 0).reduce((sum, m) => sum + m.dueWithoutLoan, 0)
     const totalExtra = members.filter(m => m.dueWithoutLoan < 0).reduce((sum, m) => sum + Math.abs(m.dueWithoutLoan), 0)
     const totalLoanInstallment = members.reduce((sum, m) => sum + (m.loanInstallment || 0), 0)
@@ -203,6 +220,18 @@ export default function DueList() {
                             </Box>
                         </Box>
                         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, mt: 2, pt: 2, borderTop: '1px solid #ddd' }}>
+                            <Box>
+                                <Typography variant="body2" color="text.secondary">ශුද්ධ සාමාජික හිඟ</Typography>
+                                <Typography variant="h6" sx={{ color: totalMembershipDue >= 0 ? '#d32f2f' : '#2e7d32' }}>
+                                    {formatCurrency(totalMembershipDue)}
+                                </Typography>
+                            </Box>
+                            <Box>
+                                <Typography variant="body2" color="text.secondary">ශුද්ධ දඩ/පැරණි හිඟ</Typography>
+                                <Typography variant="h6" sx={{ color: totalFineDue >= 0 ? '#d32f2f' : '#2e7d32' }}>
+                                    {formatCurrency(totalFineDue)}
+                                </Typography>
+                            </Box>
                             <Box>
                                 <Typography variant="body2" color="text.secondary">මුළු හිඟ මුදල</Typography>
                                 <Typography variant="h6" sx={{ color: '#d32f2f' }}>{formatCurrency(totalDue)}</Typography>
