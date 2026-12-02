@@ -47,7 +47,7 @@ const AdminDashboard = () => {
   const [selectedOfficer, setSelectedOfficer] = useState(null)
   const [showPassword, setShowPassword] = useState(false)
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' })
-  
+
   const [formData, setFormData] = useState({
     member_id: '',
     name: '',
@@ -64,7 +64,7 @@ const AdminDashboard = () => {
     { value: 'treasurer', label: 'Treasurer (භාණ්ඩාගාරික)', icon: '💰' },
     { value: 'loan-treasurer', label: 'Loan Treasurer (ණය භාණ්ඩාගාරික)', icon: '🏦' },
     { value: 'auditor', label: 'Auditor (විගණකරු)', icon: '🔍' },
-    { value: 'speaker-handler', label: 'Speaker Handler (ශ්‍රවණාගාර භාරකරු)', icon: '📢' }
+    { value: 'speaker-handler', label: 'Speaker Handler (ශබ්ද විකාශන භාරකරු)', icon: '📢' }
   ]
 
   useEffect(() => {
@@ -151,7 +151,7 @@ const AdminDashboard = () => {
           severity: 'success'
         })
       }
-      
+
       handleCloseDialog()
       fetchOfficers()
     } catch (error) {
@@ -275,7 +275,7 @@ const AdminDashboard = () => {
               <SecurityIcon sx={{ mr: 1 }} />
               Officers Management
             </Typography>
-            
+
             {loading ? (
               <Box display="flex" justifyContent="center" py={4}>
                 <CircularProgress />
@@ -286,9 +286,9 @@ const AdminDashboard = () => {
                   const roleInfo = getRoleInfo(officer.role)
                   return (
                     <Grid2 xs={12} sm={6} md={4} key={officer._id}>
-                      <Card 
-                        elevation={2} 
-                        sx={{ 
+                      <Card
+                        elevation={2}
+                        sx={{
                           height: '100%',
                           border: officer.isActive ? '2px solid #4caf50' : '2px solid #f44336',
                           opacity: officer.isActive ? 1 : 0.7
@@ -307,24 +307,24 @@ const AdminDashboard = () => {
                                 ID: {officer.member_id}
                               </Typography>
                             </Box>
-                            <Chip 
-                              label={officer.isActive ? 'Active' : 'Inactive'} 
+                            <Chip
+                              label={officer.isActive ? 'Active' : 'Inactive'}
                               color={officer.isActive ? 'success' : 'error'}
                               size="small"
                             />
                           </Box>
-                          
+
                           <Divider sx={{ my: 2 }} />
-                          
+
                           <Box mb={2}>
-                            <Chip 
-                              label={roleInfo.label} 
-                              color="primary" 
+                            <Chip
+                              label={roleInfo.label}
+                              color="primary"
                               variant="outlined"
                               sx={{ fontSize: '0.75rem' }}
                             />
                           </Box>
-                          
+
                           <Box display="flex" gap={1} flexWrap="wrap">
                             <Button
                               size="small"
@@ -337,15 +337,15 @@ const AdminDashboard = () => {
                             </Button>
                             {officer.isActive &&
                               !(officer.role === 'super-admin' && activeSuperAdminCount <= 1) && (
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                color="warning"
-                                onClick={() => handleDeactivate(officer._id)}
-                              >
-                                Deactivate
-                              </Button>
-                            )}
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  color="warning"
+                                  onClick={() => handleDeactivate(officer._id)}
+                                >
+                                  Deactivate
+                                </Button>
+                              )}
                             {officer.role !== 'super-admin' && (
                               <Button
                                 size="small"
@@ -447,8 +447,8 @@ const AdminDashboard = () => {
             </DialogContent>
             <DialogActions>
               <Button onClick={handleCloseDialog}>Cancel</Button>
-              <Button 
-                onClick={handleSubmit} 
+              <Button
+                onClick={handleSubmit}
                 variant="contained"
                 color={dialogType === 'delete' ? 'error' : 'primary'}
               >
@@ -465,8 +465,8 @@ const AdminDashboard = () => {
             autoHideDuration={6000}
             onClose={() => setSnackbar({ ...snackbar, open: false })}
           >
-            <Alert 
-              onClose={() => setSnackbar({ ...snackbar, open: false })} 
+            <Alert
+              onClose={() => setSnackbar({ ...snackbar, open: false })}
               severity={snackbar.severity}
               sx={{ width: '100%' }}
             >

@@ -2,7 +2,7 @@ const jwt = require("jsonwebtoken"); // For decoding and verifying JWT tokens
 const bcrypt = require("bcrypt");
 const Funeral = require("../models/Funeral");
 const Member = require("../models/Member");
-const { getFineSettings, getExemptionSettings, getExemptOfficerData } = require('../utils/settingsHelper');
+const { getFineSettings, getExemptionSettings, getExemptOfficerData, isMemberExempt } = require('../utils/settingsHelper');
 const { Admin } = require("../models/Admin");
 
 //getLast cemetery Assignment member and removed members for next duty assignments
@@ -475,10 +475,28 @@ exports.updateMemberExtraDueFines = async (req, res) => {
     if (!dueData) {
       return res.status(400).json({ message: "Invalid request data." });
     }
-    //get member object id
+    //get member document
     const member_Id = await Member.findOne({
       member_id: dueData.dueMemberId,
-    }).select("_id");
+    }).select("_id member_id area status roles");
+    if (!member_Id) {
+      return res.status(404).json({ message: "Member not found." });
+    }
+
+    const [{ extraDonationExemptStatuses }, adminStructure] = await Promise.all([
+      getExemptionSettings(),
+      Admin.findOne({}),
+    ]);
+    const extraDonationOfficerData = getExemptOfficerData(
+      adminStructure,
+      extraDonationExemptStatuses,
+      member_Id.area || null
+    );
+    if (isMemberExempt(member_Id, extraDonationExemptStatuses, extraDonationOfficerData)) {
+      return res.status(400).json({
+        message: "මෙම සාමාජිකයා අතිරේක ආධාර ගෙවීමෙන් නිදහස් කර ඇත.",
+      });
+    }
     //het funeral object id
     const eventId = await Funeral.findOne({
       deceased_id: dueData.deceased_id,

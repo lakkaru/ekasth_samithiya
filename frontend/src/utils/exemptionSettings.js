@@ -26,8 +26,8 @@ export const OFFICER_EXEMPTION_OPTIONS = [
   { value: "vice-secretary", label: "උප ලේකම් (vice-secretary)", shortLabel: "උප ලේකම්" },
   { value: "treasurer", label: "භාණ්ඩාගාරික (treasurer)", shortLabel: "භාණ්ඩාගාරික" },
   { value: "loan-treasurer", label: "ණය භාණ්ඩාගාරික (loan-treasurer)", shortLabel: "ණය භාණ්ඩාගාරික" },
-  { value: "auditor", label: "විගණකරු (auditor)", shortLabel: "විගණකරු" },
-  { value: "speaker-handler", label: "ශ්‍රවණාගාර භාරකරු (speaker-handler)", shortLabel: "ශ්‍රවණාගාර භාරකරු" },
+  { value: "auditor", label: "විගණක(auditor)", shortLabel: "විගණකරු" },
+  { value: "speaker-handler", label: "ශබ්ද විකාශන භාරකරු (speaker-handler)", shortLabel: "ශබ්ද විකාශන භාරකරු" },
   { value: "cemetery-inspector", label: "සුසාන භූමි පරීක්ෂක (cemetery-inspector)", shortLabel: "සුසාන භූමි පරීක්ෂක" },
   { value: "area-admin", label: "කාරක සභික / ප්‍රදේශ නියෝජිත (area-admin)", shortLabel: "කාරක සභික" },
   { value: "area-helper", label: "ප්‍රදේශ නියෝජිත සහායක (area-helper)", shortLabel: "සහායක" },
@@ -97,6 +97,11 @@ export const DEFAULT_EXEMPTION_SETTINGS = {
     "treasurer",
     "loan-treasurer",
     "area-admin",
+  ],
+  extraDonationExemptStatuses: [
+    "free",
+    "paid-free",
+    "attendance-free",
   ],
 }
 

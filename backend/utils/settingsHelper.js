@@ -75,6 +75,11 @@ const DEFAULT_EXEMPTION_SETTINGS = {
     'loan-treasurer',
     'area-admin',
   ],
+  EXTRA_DONATION_EXEMPT_STATUSES: [
+    'free',
+    'paid-free',
+    'attendance-free',
+  ],
 };
 
 // Get setting value with caching
@@ -232,6 +237,7 @@ const getExemptionSettings = async () => {
       funeralAssignmentExempt,
       funeralAttendanceExempt,
       collectionExempt,
+      extraDonationExempt,
     ] = await Promise.all([
       getSettingValue('MEMBERSHIP_EXEMPT_STATUSES', null, DEFAULT_EXEMPTION_SETTINGS.MEMBERSHIP_EXEMPT_STATUSES),
       getSettingValue('MEETING_EXEMPT_STATUSES', null, DEFAULT_EXEMPTION_SETTINGS.MEETING_EXEMPT_STATUSES),
@@ -239,6 +245,7 @@ const getExemptionSettings = async () => {
       getSettingValue('FUNERAL_ASSIGNMENT_EXEMPT_STATUSES', null, DEFAULT_EXEMPTION_SETTINGS.FUNERAL_ASSIGNMENT_EXEMPT_STATUSES),
       getSettingValue('FUNERAL_ATTENDANCE_EXEMPT_STATUSES', null, DEFAULT_EXEMPTION_SETTINGS.FUNERAL_ATTENDANCE_EXEMPT_STATUSES),
       getSettingValue('COLLECTION_EXEMPT_STATUSES', null, DEFAULT_EXEMPTION_SETTINGS.COLLECTION_EXEMPT_STATUSES),
+      getSettingValue('EXTRA_DONATION_EXEMPT_STATUSES', null, DEFAULT_EXEMPTION_SETTINGS.EXTRA_DONATION_EXEMPT_STATUSES),
     ]);
 
     return {
@@ -248,6 +255,7 @@ const getExemptionSettings = async () => {
       funeralAssignmentExemptStatuses: normalizeStatusArray(funeralAssignmentExempt, DEFAULT_EXEMPTION_SETTINGS.FUNERAL_ASSIGNMENT_EXEMPT_STATUSES),
       funeralAttendanceExemptStatuses: normalizeStatusArray(funeralAttendanceExempt, DEFAULT_EXEMPTION_SETTINGS.FUNERAL_ATTENDANCE_EXEMPT_STATUSES),
       collectionExemptStatuses: normalizeStatusArray(collectionExempt, DEFAULT_EXEMPTION_SETTINGS.COLLECTION_EXEMPT_STATUSES),
+      extraDonationExemptStatuses: normalizeStatusArray(extraDonationExempt, DEFAULT_EXEMPTION_SETTINGS.EXTRA_DONATION_EXEMPT_STATUSES),
     };
   } catch (error) {
     return {
@@ -257,6 +265,7 @@ const getExemptionSettings = async () => {
       funeralAssignmentExemptStatuses: [...DEFAULT_EXEMPTION_SETTINGS.FUNERAL_ASSIGNMENT_EXEMPT_STATUSES],
       funeralAttendanceExemptStatuses: [...DEFAULT_EXEMPTION_SETTINGS.FUNERAL_ATTENDANCE_EXEMPT_STATUSES],
       collectionExemptStatuses: [...DEFAULT_EXEMPTION_SETTINGS.COLLECTION_EXEMPT_STATUSES],
+      extraDonationExemptStatuses: [...DEFAULT_EXEMPTION_SETTINGS.EXTRA_DONATION_EXEMPT_STATUSES],
     };
   }
 };

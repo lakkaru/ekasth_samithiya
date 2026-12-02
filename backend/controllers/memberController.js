@@ -2935,13 +2935,29 @@ exports.getMembersForCollectionMarking = async (req, res) => {
       ]
     }
 
-    const { collectionExemptStatuses } = await getExemptionSettings();
+    const [{ collectionExemptStatuses }, adminDoc] = await Promise.all([
+      getExemptionSettings(),
+      Admin.findOne({}),
+    ]);
+    const { exemptOfficerRoles, exemptOfficerMemberIds } = getExemptOfficerData(
+      adminDoc,
+      collectionExemptStatuses,
+      area
+    );
 
-    const members = await Member.find({
+    const markingQuery = {
       area: area,
       status: { $nin: collectionExemptStatuses },
-      $and: [activeDeactivatedCondition, noDeathCondition]
-    })
+      $and: [activeDeactivatedCondition, noDeathCondition],
+    };
+    if (exemptOfficerRoles.length > 0) {
+      markingQuery.roles = { $not: { $elemMatch: { $in: exemptOfficerRoles } } };
+    }
+    if (exemptOfficerMemberIds.length > 0) {
+      markingQuery.member_id = { $nin: exemptOfficerMemberIds };
+    }
+
+    const members = await Member.find(markingQuery)
       .select('member_id name area status roles')
       .sort({ member_id: 1 });
 

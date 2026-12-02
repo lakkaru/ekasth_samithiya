@@ -236,6 +236,13 @@ exports.initializeDefaultSettings = async (req, res) => {
         settingType: 'exemption',
         description: 'අතිරේක ආධාර / එකතු කිරීම්වලින් නිදහස් සාමාජික තත්ත්ව',
         updatedBy: userId
+      },
+      {
+        settingName: 'EXTRA_DONATION_EXEMPT_STATUSES',
+        settingValue: DEFAULT_EXEMPTION_SETTINGS.EXTRA_DONATION_EXEMPT_STATUSES,
+        settingType: 'exemption',
+        description: 'අතිරේක ආධාර ගෙවීමෙන් නිදහස් සාමාජික තත්ත්ව',
+        updatedBy: userId
       }
     ];
     

@@ -57,7 +57,7 @@ const OfficersPage = () => {
   const [selectedOfficer, setSelectedOfficer] = useState(null)
   const [showPassword, setShowPassword] = useState(false)
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' })
-  
+
   const [formData, setFormData] = useState({
     member_id: '',
     name: '',
@@ -74,7 +74,7 @@ const OfficersPage = () => {
     { value: 'treasurer', label: 'Treasurer (භාණ්ඩාගාරික)', icon: '💰' },
     { value: 'loan-treasurer', label: 'Loan Treasurer (ණය භාණ්ඩාගාරික)', icon: '🏦' },
     { value: 'auditor', label: 'Auditor (විගණකරු)', icon: '🔍' },
-    { value: 'speaker-handler', label: 'Speaker Handler (ශ්‍රවණාගාර භාරකරු)', icon: '📢' },
+    { value: 'speaker-handler', label: 'Speaker Handler (ශබ්ද විකාශන භාරකරු)', icon: '📢' },
     { value: 'cemetery-inspector', label: 'Cemetery Inspector (සොහොන්පිටි වැඩ පරීක්ෂක)', icon: '⛏️' }
   ]
 
@@ -162,7 +162,7 @@ const OfficersPage = () => {
           severity: 'success'
         })
       }
-      
+
       handleCloseDialog()
       fetchOfficers()
     } catch (error) {
@@ -220,7 +220,7 @@ const OfficersPage = () => {
           <Paper elevation={2} sx={{ p: 3, mb: 4, background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' }}>
             <Box display="flex" alignItems="center" justifyContent="space-between">
               <Box display="flex" alignItems="center">
-                <IconButton 
+                <IconButton
                   onClick={() => navigate('/admin/dashboard')}
                   sx={{ color: 'white', mr: 2 }}
                 >
@@ -241,8 +241,8 @@ const OfficersPage = () => {
                 color="success"
                 startIcon={<PersonAddIcon />}
                 onClick={() => handleOpenDialog('add')}
-                sx={{ 
-                  bgcolor: 'rgba(255,255,255,0.2)', 
+                sx={{
+                  bgcolor: 'rgba(255,255,255,0.2)',
                   backdropFilter: 'blur(10px)',
                   '&:hover': { bgcolor: 'rgba(255,255,255,0.3)' }
                 }}
@@ -260,7 +260,7 @@ const OfficersPage = () => {
                 Officers List ({officers.length} total)
               </Typography>
             </Box>
-            
+
             {loading ? (
               <Box display="flex" justifyContent="center" py={4}>
                 <CircularProgress />
@@ -301,16 +301,16 @@ const OfficersPage = () => {
                                 </Typography>
                               </TableCell>
                               <TableCell>
-                                <Chip 
-                                  label={roleInfo.label} 
-                                  color="primary" 
+                                <Chip
+                                  label={roleInfo.label}
+                                  color="primary"
                                   variant="outlined"
                                   size="small"
                                 />
                               </TableCell>
                               <TableCell>
-                                <Chip 
-                                  label={officer.isActive ? 'Active' : 'Inactive'} 
+                                <Chip
+                                  label={officer.isActive ? 'Active' : 'Inactive'}
                                   color={officer.isActive ? 'success' : 'error'}
                                   size="small"
                                 />
@@ -328,15 +328,15 @@ const OfficersPage = () => {
                                   </Button>
                                   {officer.isActive &&
                                     !(officer.role === 'super-admin' && activeSuperAdminCount <= 1) && (
-                                    <Button
-                                      size="small"
-                                      variant="outlined"
-                                      color="warning"
-                                      onClick={() => handleDeactivate(officer._id)}
-                                    >
-                                      Deactivate
-                                    </Button>
-                                  )}
+                                      <Button
+                                        size="small"
+                                        variant="outlined"
+                                        color="warning"
+                                        onClick={() => handleDeactivate(officer._id)}
+                                      >
+                                        Deactivate
+                                      </Button>
+                                    )}
                                   {officer.role !== 'super-admin' && (
                                     <Button
                                       size="small"
@@ -356,7 +356,7 @@ const OfficersPage = () => {
                     </TableBody>
                   </Table>
                 </TableContainer>
-                
+
                 <TablePagination
                   rowsPerPageOptions={[5, 10, 25]}
                   component="div"
@@ -442,8 +442,8 @@ const OfficersPage = () => {
             </DialogContent>
             <DialogActions>
               <Button onClick={handleCloseDialog}>Cancel</Button>
-              <Button 
-                onClick={handleSubmit} 
+              <Button
+                onClick={handleSubmit}
                 variant="contained"
                 color={dialogType === 'delete' ? 'error' : 'primary'}
               >
@@ -460,8 +460,8 @@ const OfficersPage = () => {
             autoHideDuration={6000}
             onClose={() => setSnackbar({ ...snackbar, open: false })}
           >
-            <Alert 
-              onClose={() => setSnackbar({ ...snackbar, open: false })} 
+            <Alert
+              onClose={() => setSnackbar({ ...snackbar, open: false })}
               severity={snackbar.severity}
               sx={{ width: '100%' }}
             >

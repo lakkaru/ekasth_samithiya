@@ -280,10 +280,21 @@ export default function SystemSettings() {
     'FUNERAL_ASSIGNMENT_EXEMPT_STATUSES',
     'FUNERAL_ATTENDANCE_EXEMPT_STATUSES',
     'COLLECTION_EXEMPT_STATUSES',
+    'EXTRA_DONATION_EXEMPT_STATUSES',
   ]
   const hasMissingDefaultSettings = expectedSettingNames.some(
     (name) => !settings.some((s) => s.settingName === name)
   )
+
+  const EXEMPTION_DISPLAY_ORDER = [
+    'MEMBERSHIP_EXEMPT_STATUSES',
+    'EXTRA_DONATION_EXEMPT_STATUSES',
+    'COLLECTION_EXEMPT_STATUSES',
+    'MEETING_EXEMPT_STATUSES',
+    'COMMON_WORK_EXEMPT_STATUSES',
+    'FUNERAL_ASSIGNMENT_EXEMPT_STATUSES',
+    'FUNERAL_ATTENDANCE_EXEMPT_STATUSES',
+  ]
 
   const groupedSettings = settings.reduce((acc, setting) => {
     if (!acc[setting.settingType]) {
@@ -292,6 +303,14 @@ export default function SystemSettings() {
     acc[setting.settingType].push(setting)
     return acc
   }, {})
+
+  if (groupedSettings.exemption) {
+    groupedSettings.exemption.sort((a, b) => {
+      const idxA = EXEMPTION_DISPLAY_ORDER.indexOf(a.settingName)
+      const idxB = EXEMPTION_DISPLAY_ORDER.indexOf(b.settingName)
+      return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB)
+    })
+  }
 
   return (
     <Layout>
@@ -355,7 +374,14 @@ export default function SystemSettings() {
         )}
 
         {/* Settings by Type (Collapsible Sections) */}
-        {Object.entries(groupedSettings).map(([type, typeSettings]) => (
+        {Object.entries(groupedSettings)
+          .sort(([a], [b]) => {
+            const order = ['financial', 'exemption', 'fine', 'general']
+            const ia = order.indexOf(a)
+            const ib = order.indexOf(b)
+            return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib)
+          })
+          .map(([type, typeSettings]) => (
           <Accordion key={type} defaultExpanded={false} sx={{ mb: 2, borderRadius: 1, '&:before': { display: 'none' } }}>
             <AccordionSummary expandIcon={<ExpandMoreIcon />}>
               <Box sx={{ display: 'flex', alignItems: 'center', width: '100%', pr: 1 }}>

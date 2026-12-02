@@ -267,7 +267,7 @@ export default function ExtraDue() {
       setUpdateTrigger(prev => !prev)
     } catch (error) {
       console.error("Error in handleNext:", error)
-      setError("මුදල් ගෙවීමේදී දෝෂයක් ඇති විය")
+      setError(error?.response?.data?.message || "මුදල් ගෙවීමේදී දෝෂයක් ඇති විය")
     } finally {
       setLoading(false)
     }
