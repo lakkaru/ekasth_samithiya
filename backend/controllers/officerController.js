@@ -2,10 +2,22 @@ const { AdminUser } = require("../models/Admin");
 const Member = require("../models/Member");
 const bcrypt = require("bcrypt");
 
-// Get all officers
+// Check if an officer is the sole remaining active super-admin
+async function isLastActiveSuperAdmin(officer) {
+  if (!officer || officer.role !== "super-admin" || !officer.isActive) {
+    return false;
+  }
+  const activeSuperAdminCount = await AdminUser.countDocuments({
+    role: "super-admin",
+    isActive: true,
+  });
+  return activeSuperAdminCount <= 1;
+}
+
+// Get all officers (both active and inactive so dashboard stats and list reflect all)
 exports.getAllOfficers = async (req, res) => {
   try {
-    const officers = await AdminUser.find({ isActive: true }).select('-password');
+    const officers = await AdminUser.find({}).select('-password').sort({ createdAt: -1 });
     res.status(200).json({
       success: true,
       officers: officers,
@@ -110,18 +122,9 @@ exports.createOfficer = async (req, res) => {
 exports.updateOfficer = async (req, res) => {
   try {
     const { id } = req.params;
-    const updateData = req.body;
+    const { name, role, isActive, password } = req.body;
 
-    // Don't allow updating member_id
-    delete updateData.member_id;
-
-    // If password is being updated, it will be hashed by the pre-save hook
-    const officer = await AdminUser.findByIdAndUpdate(
-      id,
-      updateData,
-      { new: true, runValidators: true }
-    ).select('-password');
-
+    const officer = await AdminUser.findById(id);
     if (!officer) {
       return res.status(404).json({
         success: false,
@@ -129,10 +132,28 @@ exports.updateOfficer = async (req, res) => {
       });
     }
 
+    if (
+      (isActive === false || (role !== undefined && role !== 'super-admin')) &&
+      (await isLastActiveSuperAdmin(officer))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot deactivate or demote the only active Super Administrator',
+      });
+    }
+
+    if (name !== undefined) officer.name = name;
+    if (role !== undefined) officer.role = role;
+    if (isActive !== undefined) officer.isActive = isActive;
+    if (password) officer.password = password;
+
+    await officer.save();
+    const { password: _, ...officerData } = officer.toObject();
+
     res.status(200).json({
       success: true,
       message: 'Officer updated successfully',
-      officer: officer,
+      officer: officerData,
     });
   } catch (error) {
     console.error('Error updating officer:', error);
@@ -149,18 +170,23 @@ exports.deactivateOfficer = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const officer = await AdminUser.findByIdAndUpdate(
-      id,
-      { isActive: false },
-      { new: true }
-    ).select('-password');
-
+    const officer = await AdminUser.findById(id).select('-password');
     if (!officer) {
       return res.status(404).json({
         success: false,
         message: 'Officer not found',
       });
     }
+
+    if (await isLastActiveSuperAdmin(officer)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot deactivate the only active Super Administrator',
+      });
+    }
+
+    officer.isActive = false;
+    await officer.save();
 
     res.status(200).json({
       success: true,
@@ -215,14 +241,22 @@ exports.deleteOfficer = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const officer = await AdminUser.findByIdAndDelete(id);
-
+    const officer = await AdminUser.findById(id);
     if (!officer) {
       return res.status(404).json({
         success: false,
         message: 'Officer not found',
       });
     }
+
+    if (await isLastActiveSuperAdmin(officer)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot delete the only active Super Administrator',
+      });
+    }
+
+    await AdminUser.findByIdAndDelete(id);
 
     res.status(200).json({
       success: true,

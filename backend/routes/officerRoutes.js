@@ -13,28 +13,28 @@ const {
   getOfficersByRole,
 } = require("../controllers/officerController");
 
-// Middleware to check super-admin role
-const superAdminMiddleware = (req, res, next) => {
-  if (!req.user.roles.includes('super-admin')) {
-    return res.status(403).json({
-      success: false,
-      message: 'Access denied. Super admin role required.',
-    });
-  }
-  next();
-};
+const requireSuperAdmin = authMiddleware(["super-admin"]);
+const requireAuth = authMiddleware();
 
-// Routes that require super-admin access
-router.get("/", authMiddleware, superAdminMiddleware, getAllOfficers);
-router.get("/role/:role", authMiddleware, superAdminMiddleware, getOfficersByRole);
-router.get("/:id", authMiddleware, superAdminMiddleware, getOfficerById);
-router.post("/", authMiddleware, superAdminMiddleware, createOfficer);
-router.put("/:id", authMiddleware, superAdminMiddleware, updateOfficer);
-router.put("/:id/deactivate", authMiddleware, superAdminMiddleware, deactivateOfficer);
-router.put("/:id/reactivate", authMiddleware, superAdminMiddleware, reactivateOfficer);
-router.delete("/:id", authMiddleware, superAdminMiddleware, deleteOfficer);
+// Specific routes must come before /:id
+router.get("/all", requireSuperAdmin, getAllOfficers);
+router.post("/create", requireSuperAdmin, createOfficer);
+router.put("/update/:id", requireSuperAdmin, updateOfficer);
+router.put("/deactivate/:id", requireSuperAdmin, deactivateOfficer);
+router.put("/reactivate/:id", requireSuperAdmin, reactivateOfficer);
+router.delete("/delete/:id", requireSuperAdmin, deleteOfficer);
+
+// RESTful route aliases
+router.get("/", requireSuperAdmin, getAllOfficers);
+router.get("/role/:role", requireSuperAdmin, getOfficersByRole);
+router.get("/:id", requireSuperAdmin, getOfficerById);
+router.post("/", requireSuperAdmin, createOfficer);
+router.put("/:id", requireSuperAdmin, updateOfficer);
+router.put("/:id/deactivate", requireSuperAdmin, deactivateOfficer);
+router.put("/:id/reactivate", requireSuperAdmin, reactivateOfficer);
+router.delete("/:id", requireSuperAdmin, deleteOfficer);
 
 // Password change route (officers can change their own password)
-router.put("/:id/change-password", authMiddleware, changePassword);
+router.put("/:id/change-password", requireAuth, changePassword);
 
 module.exports = router;

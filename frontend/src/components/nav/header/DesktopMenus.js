@@ -33,7 +33,12 @@ export default function DesktopButtons({
     <Box sx={{ display: { xs: "none", sm: "flex" }, gap: 1 }}>
       {isAuthenticated && (
         <>
-          {/* Super Admin Menu - Show first if user is super admin */}
+          {/* For Super Admin, show Information Menu before Admin Panel */}
+          {isSuperAdmin && (
+            <InformationMenu isAuthenticated={isAuthenticated} />
+          )}
+
+          {/* Super Admin Menu */}
           <SuperAdminMenu isSuperAdmin={isSuperAdmin} handleLogout={handleLogout} />
 
           {/* Vice Secretary Menu */}
@@ -55,8 +60,10 @@ export default function DesktopButtons({
           {/* Auditor Menu */}
           <AuditorMenu isAuditor={isAuditor} />
 
-          {/* Information Menu - visible to all authenticated members */}
-          <InformationMenu isAuthenticated={isAuthenticated} />
+          {/* Information Menu - visible to all non-super-admin authenticated members */}
+          {!isSuperAdmin && (
+            <InformationMenu isAuthenticated={isAuthenticated} />
+          )}
 
           {/* User Account Menu - Hide for super admin */}
           {!isSuperAdmin && (

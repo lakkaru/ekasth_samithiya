@@ -194,6 +194,10 @@ const OfficersPage = () => {
     }
   }
 
+  const activeSuperAdminCount = officers.filter(
+    o => o.role === 'super-admin' && o.isActive
+  ).length
+
   const getRoleInfo = (role) => {
     const roleInfo = roles.find(r => r.value === role)
     return roleInfo || { label: role, icon: '👤' }
@@ -322,7 +326,8 @@ const OfficersPage = () => {
                                   >
                                     Edit
                                   </Button>
-                                  {officer.isActive && (
+                                  {officer.isActive &&
+                                    !(officer.role === 'super-admin' && activeSuperAdminCount <= 1) && (
                                     <Button
                                       size="small"
                                       variant="outlined"

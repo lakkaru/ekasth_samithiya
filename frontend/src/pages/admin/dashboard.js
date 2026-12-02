@@ -183,6 +183,10 @@ const AdminDashboard = () => {
     }
   }
 
+  const activeSuperAdminCount = officers.filter(
+    o => o.role === 'super-admin' && o.isActive
+  ).length
+
   const getRoleInfo = (role) => {
     const roleInfo = roles.find(r => r.value === role)
     return roleInfo || { label: role, icon: '👤' }
@@ -206,33 +210,6 @@ const AdminDashboard = () => {
                   </Typography>
                 </Box>
               </Box>
-              <Button
-                variant="contained"
-                color="success"
-                startIcon={<PersonAddIcon />}
-                onClick={() => handleOpenDialog('add')}
-                sx={{ 
-                  bgcolor: 'rgba(255,255,255,0.2)', 
-                  backdropFilter: 'blur(10px)',
-                  '&:hover': { bgcolor: 'rgba(255,255,255,0.3)' }
-                }}
-              >
-                Add New Officer
-              </Button>
-              <Button
-                variant="contained"
-                color="primary"
-                startIcon={<SupervisorIcon />}
-                onClick={() => navigate('/admin/role-management')}
-                sx={{ 
-                  bgcolor: 'rgba(255,255,255,0.2)', 
-                  backdropFilter: 'blur(10px)',
-                  '&:hover': { bgcolor: 'rgba(255,255,255,0.3)' },
-                  ml: 2
-                }}
-              >
-                Manage Member Roles
-              </Button>
             </Box>
           </Paper>
 
@@ -358,7 +335,8 @@ const AdminDashboard = () => {
                             >
                               Edit
                             </Button>
-                            {officer.isActive && (
+                            {officer.isActive &&
+                              !(officer.role === 'super-admin' && activeSuperAdminCount <= 1) && (
                               <Button
                                 size="small"
                                 variant="outlined"
@@ -430,7 +408,15 @@ const AdminDashboard = () => {
                     onChange={(e) => setFormData({ ...formData, role: e.target.value })}
                     margin="normal"
                     required
+                    disabled={
+                      dialogType === 'edit' &&
+                      selectedOfficer?.role === 'super-admin' &&
+                      activeSuperAdminCount <= 1
+                    }
                   >
+                    {formData.role === 'super-admin' && (
+                      <MenuItem value="super-admin">🛡️ Super Administrator</MenuItem>
+                    )}
                     {roles.map((role) => (
                       <MenuItem key={role.value} value={role.value}>
                         {role.icon} {role.label}
