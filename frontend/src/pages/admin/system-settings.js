@@ -37,6 +37,7 @@ import {
   PersonOff as ExemptionIcon,
   PersonAdd as JoiningFeeIcon,
   Block as RuleIcon,
+  AccountBalance as LoanIcon,
   ExpandMore as ExpandMoreIcon
 } from "@mui/icons-material"
 import Layout from "../../components/layout"
@@ -200,6 +201,18 @@ export default function SystemSettings() {
           setError("වලංගු සංඛ්‍යාවක් ඇතුළත් කරන්න")
           return
         }
+      } else if (currentSetting.settingType === 'loan') {
+        const parsedNum = Number(editValue)
+        if (['LOAN_MONTHLY_INTEREST_RATE', 'LOAN_PENALTY_INTEREST_RATE'].includes(currentSetting.settingName)) {
+          if (!Number.isFinite(parsedNum) || parsedNum < 0 || parsedNum > 100) {
+            setError("0 සිට 100 අතර වලංගු ප්‍රතිශත අගයක් ඇතුළත් කරන්න")
+            return
+          }
+        } else if (!Number.isInteger(parsedNum) || parsedNum < 1) {
+          setError("1 හෝ ඊට වැඩි පූර්ණ සංඛ්‍යාවක් ඇතුළත් කරන්න")
+          return
+        }
+        value = parsedNum
       } else if (currentSetting.settingType === 'membership_rules') {
         const parsedInt = Number(editValue)
         if (!Number.isInteger(parsedInt) || parsedInt < 1) {
@@ -310,8 +323,14 @@ export default function SystemSettings() {
       if (summaryLines.length > 0) return summaryLines.join(' | ')
       return JSON.stringify(value)
     }
-    if (type === 'membership_rules') {
+    if (type === 'loan' || type === 'membership_rules') {
       const n = Number(value)
+      if (
+        settingName === 'LOAN_MONTHLY_INTEREST_RATE' ||
+        settingName === 'LOAN_PENALTY_INTEREST_RATE'
+      ) {
+        return `${n}%`
+      }
       if (settingName === 'SUSPEND_ARREARS_MONTHLY_MULTIPLIER') {
         const limitRs = n * activeMonthlyMembershipRate
         return `${n} ගුණයක් (රු. ${limitRs.toLocaleString()})`
@@ -334,10 +353,14 @@ export default function SystemSettings() {
     return value?.toString?.() ?? ''
   }
 
+  const LOAN_RATE_SETTING_NAMES = ['LOAN_MONTHLY_INTEREST_RATE', 'LOAN_PENALTY_INTEREST_RATE']
+
   const getTypeIcon = (type) => {
     switch (type) {
       case 'financial':
         return <MoneyIcon color="primary" />
+      case 'loan':
+        return <LoanIcon color="success" />
       case 'fine':
         return <FineIcon color="warning" />
       case 'exemption':
@@ -355,6 +378,8 @@ export default function SystemSettings() {
     switch (type) {
       case 'financial':
         return 'primary'
+      case 'loan':
+        return 'success'
       case 'fine':
         return 'warning'
       case 'exemption':
@@ -385,6 +410,8 @@ export default function SystemSettings() {
     'TERMINATE_ADDITIONAL_MEETING_ABSENTS',
     'SUSPEND_ARREARS_MONTHLY_MULTIPLIER',
     'JOINING_FEE_GRACE_MEETINGS',
+    'LOAN_MONTHLY_INTEREST_RATE',
+    'LOAN_PENALTY_INTEREST_RATE',
     'LOAN_SUSPEND_BORROWER_MONTHS',
     'LOAN_SUSPEND_GUARANTOR_MONTHS',
     'LOAN_MAX_DURATION_MONTHS',
@@ -404,16 +431,20 @@ export default function SystemSettings() {
     'FUNERAL_ASSIGNMENT_EXEMPT_STATUSES',
     'FUNERAL_ATTENDANCE_EXEMPT_STATUSES',
   ]
+  const LOAN_SETTING_DISPLAY_ORDER = [
+    'LOAN_MONTHLY_INTEREST_RATE',
+    'LOAN_PENALTY_INTEREST_RATE',
+    'LOAN_MAX_DURATION_MONTHS',
+    'LOAN_OVERDUE_BAN_MONTHS',
+    'LOAN_SUSPEND_BORROWER_MONTHS',
+    'LOAN_SUSPEND_GUARANTOR_MONTHS',
+    'LOAN_MAX_GUARANTEES_PER_MEMBER',
+  ]
   const MEMBERSHIP_RULE_DISPLAY_ORDER = [
     'SUSPEND_CONSECUTIVE_MEETING_ABSENTS',
     'TERMINATE_ADDITIONAL_MEETING_ABSENTS',
     'SUSPEND_ARREARS_MONTHLY_MULTIPLIER',
     'JOINING_FEE_GRACE_MEETINGS',
-    'LOAN_SUSPEND_BORROWER_MONTHS',
-    'LOAN_SUSPEND_GUARANTOR_MONTHS',
-    'LOAN_MAX_DURATION_MONTHS',
-    'LOAN_OVERDUE_BAN_MONTHS',
-    'LOAN_MAX_GUARANTEES_PER_MEMBER',
   ]
 
   const groupedSettings = settings.reduce((acc, setting) => {
@@ -424,6 +455,13 @@ export default function SystemSettings() {
     return acc
   }, {})
 
+  if (groupedSettings.loan) {
+    groupedSettings.loan.sort((a, b) => {
+      const idxA = LOAN_SETTING_DISPLAY_ORDER.indexOf(a.settingName)
+      const idxB = LOAN_SETTING_DISPLAY_ORDER.indexOf(b.settingName)
+      return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB)
+    })
+  }
   if (groupedSettings.exemption) {
     groupedSettings.exemption.sort((a, b) => {
       const idxA = EXEMPTION_DISPLAY_ORDER.indexOf(a.settingName)
@@ -510,7 +548,7 @@ export default function SystemSettings() {
         {/* Settings by Type (Collapsible Sections) */}
         {Object.entries(groupedSettings)
           .sort(([a], [b]) => {
-            const order = ['financial', 'exemption', 'fine', 'joining_fee', 'membership_rules', 'general']
+            const order = ['financial', 'loan', 'exemption', 'fine', 'joining_fee', 'membership_rules', 'general']
             const ia = order.indexOf(a)
             const ib = order.indexOf(b)
             return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib)
@@ -522,6 +560,7 @@ export default function SystemSettings() {
                 {getTypeIcon(type)}
                 <Typography variant="h6" sx={{ ml: 1, flexGrow: 1 }}>
                   {type === 'financial' ? 'මූල්‍ය සැකසුම්' : 
+                   type === 'loan' ? 'ණය සැකසුම්' :
                    type === 'fine' ? 'දඩ සැකසුම්' :
                    type === 'exemption' ? 'සාමාජික තත්ත්ව නිදහස් කිරීම්' :
                    type === 'joining_fee' ? 'නව සාමාජිකත්ව ඇතුලත් වීමේ ගාස්තු' :
@@ -710,12 +749,19 @@ export default function SystemSettings() {
                     fullWidth
                     label="නව අගය"
                     type="number"
-                    inputProps={currentSetting.settingType === 'membership_rules' ? { min: 1, step: 1 } : undefined}
+                    inputProps={
+                      LOAN_RATE_SETTING_NAMES.includes(currentSetting.settingName)
+                        ? { min: 0, max: 100, step: 'any' }
+                        : (currentSetting.settingType === 'membership_rules' || currentSetting.settingType === 'loan')
+                          ? { min: 1, step: 1 }
+                          : undefined
+                    }
                     value={editValue}
                     onChange={(e) => setEditValue(e.target.value)}
                     sx={{ mb: 2 }}
                     InputProps={{
-                      startAdornment: (currentSetting.settingType === 'financial' || currentSetting.settingType === 'fine') ? 'රු. ' : undefined
+                      startAdornment: (currentSetting.settingType === 'financial' || currentSetting.settingType === 'fine') ? 'රු. ' : undefined,
+                      endAdornment: LOAN_RATE_SETTING_NAMES.includes(currentSetting.settingName) ? '%' : undefined,
                     }}
                   />
                 )}

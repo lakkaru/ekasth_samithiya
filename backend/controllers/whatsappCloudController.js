@@ -5,60 +5,19 @@ const FinePayment = require('../models/FinePayment');
 const Meeting = require('../models/Meeting');
 const Loan = require('../models/Loan');
 const LoanInterestPayment = require('../models/LoanInterestPayment');
+const { getLoanSettings, calculateLoanInterest } = require('../utils/settingsHelper');
 
-// Interest calculation function (copied from memberController)
-async function interestCalculation(loanDate, loanAmount, remainingAmount, lastIntPaymentDate, paymentDate) {
-  if (!loanDate || !loanAmount || !remainingAmount || !paymentDate)
-    return { int: 0, penInt: 0 };
-  const loanDateObj = new Date(loanDate);
-  const lastIntPayDateObj = new Date(lastIntPaymentDate || loanDate);
-  const currentDate = new Date(paymentDate);
-  const monthlyInterestRate = 0.03;
-  const loanPeriodMonths = 10;
-
-  let totalMonths =
-    (currentDate.getFullYear() - loanDateObj.getFullYear()) * 12 +
-    (currentDate.getMonth() - loanDateObj.getMonth());
-  if (currentDate.getDate() - loanDateObj.getDate() > 0) {
-    totalMonths = totalMonths + 1;
-  }
-  let loanInstallment = 0;
-  const monthlyPrincipal = loanAmount / 10;
-  let principleShouldPay = monthlyPrincipal * totalMonths;
-  let totalPrinciplePaid = loanAmount - remainingAmount;
-  if (totalPrinciplePaid >= principleShouldPay) {
-    loanInstallment = 0;
-  }
-  else if (totalMonths <= 10) {
-    loanInstallment = totalMonths * monthlyPrincipal - totalPrinciplePaid;
-  } else {
-    loanInstallment = remainingAmount;
-  }
-
-  let lastPaymentMonths =
-    (lastIntPayDateObj.getFullYear() - loanDateObj.getFullYear()) * 12 +
-    (lastIntPayDateObj.getMonth() - loanDateObj.getMonth());
-  if (lastIntPayDateObj.getDate() - loanDateObj.getDate() > 0) {
-    lastPaymentMonths = lastPaymentMonths + 1;
-  }
-
-  const interestUnpaidMonths = Math.max(totalMonths - lastPaymentMonths, 0);
-  let penaltyMonths = 0;
-  if (totalMonths > 10) {
-    const dueMonths = totalMonths - loanPeriodMonths;
-    if (interestUnpaidMonths > dueMonths) {
-      penaltyMonths = dueMonths;
-    } else {
-      penaltyMonths = interestUnpaidMonths;
-    }
-  }
-  const interest = remainingAmount * interestUnpaidMonths * monthlyInterestRate;
-  const penaltyInterest = remainingAmount * penaltyMonths * monthlyInterestRate;
-  return {
-    int: Math.round(interest),
-    penInt: Math.round(penaltyInterest),
-    installment: Math.round(loanInstallment + interest + penaltyInterest),
-  };
+// Loan interest calculation delegating to shared configurable helper
+async function interestCalculation(loanDate, loanAmount, remainingAmount, lastIntPaymentDate, paymentDate, loanSettings = null) {
+  const settings = loanSettings || (await getLoanSettings());
+  return calculateLoanInterest({
+    loanDate,
+    loanAmount,
+    remainingAmount,
+    lastIntPaymentDate,
+    paymentDate,
+    loanSettings: settings,
+  });
 }
 
 // Helper to normalize and try to find member by incoming number

@@ -5,6 +5,7 @@ const {
   DEFAULT_EXEMPTION_SETTINGS,
   DEFAULT_JOINING_FEE_SETTINGS,
   DEFAULT_PAID_FREE_ANNUAL_FEE,
+  DEFAULT_LOAN_SETTINGS,
   DEFAULT_MEMBERSHIP_RULE_SETTINGS,
   normalizeJoiningFeeConfig,
   clearSettingCache,
@@ -12,6 +13,53 @@ const {
   getJoiningFeeSettings: fetchCachedJoiningFeeSettings,
   getPaidFreeAnnualFee: fetchCachedPaidFreeAnnualFee,
 } = require("../utils/settingsHelper");
+
+const LOAN_RATE_SETTING_NAMES = ['LOAN_MONTHLY_INTEREST_RATE', 'LOAN_PENALTY_INTEREST_RATE'];
+
+const LOAN_SETTING_DEFS = [
+  {
+    settingName: 'LOAN_MONTHLY_INTEREST_RATE',
+    settingValue: DEFAULT_LOAN_SETTINGS.LOAN_MONTHLY_INTEREST_RATE,
+    settingType: 'loan',
+    description: 'මාසික ණය පොලී අනුපාතය (%)',
+  },
+  {
+    settingName: 'LOAN_PENALTY_INTEREST_RATE',
+    settingValue: DEFAULT_LOAN_SETTINGS.LOAN_PENALTY_INTEREST_RATE,
+    settingType: 'loan',
+    description: 'කාල සීමාව ඉක්මවූ ණය සඳහා මාසික දඩ පොලී අනුපාතය (%)',
+  },
+  {
+    settingName: 'LOAN_MAX_DURATION_MONTHS',
+    settingValue: DEFAULT_LOAN_SETTINGS.LOAN_MAX_DURATION_MONTHS,
+    settingType: 'loan',
+    description: 'සාමාන්‍ය ණය කාල සීමාව (මාස — ඉක්මවූ විට දඩ පොලිය හා අසාදු ලේඛනගත කිරීම ක්‍රියාත්මක වේ)',
+  },
+  {
+    settingName: 'LOAN_OVERDUE_BAN_MONTHS',
+    settingValue: DEFAULT_LOAN_SETTINGS.LOAN_OVERDUE_BAN_MONTHS,
+    settingType: 'loan',
+    description: 'කාල සීමාව ඉක්මවා ණය සම්පූර්ණ කළ පසු අසාදු ලේඛනගත (Blacklist) වන කාලය (මාස)',
+  },
+  {
+    settingName: 'LOAN_SUSPEND_BORROWER_MONTHS',
+    settingValue: DEFAULT_LOAN_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS,
+    settingType: 'loan',
+    description: 'ණය ගැතියාගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවන නොගෙවූ පොලී මාස ගණන',
+  },
+  {
+    settingName: 'LOAN_SUSPEND_GUARANTOR_MONTHS',
+    settingValue: DEFAULT_LOAN_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS,
+    settingType: 'loan',
+    description: 'ණය ගැතියා හා ඇපකරුවන්ගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවන නොගෙවූ පොලී මාස ගණන',
+  },
+  {
+    settingName: 'LOAN_MAX_GUARANTEES_PER_MEMBER',
+    settingValue: DEFAULT_LOAN_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER,
+    settingType: 'loan',
+    description: 'සාමාජිකයෙකුට එකවර ඇපකරුවෙකු විය හැකි උපරිම ක්‍රියාකාරී ණය ගණන',
+  },
+];
 
 // Helper function to get AdminUser ObjectId from JWT member_id
 const getAdminUserObjectId = async (memberIdFromToken) => {
@@ -22,49 +70,40 @@ const getAdminUserObjectId = async (memberIdFromToken) => {
   return adminUser._id;
 };
 
-// Auto-seed new default membership_rules loan settings if other membership_rules already exist
+// Migrate legacy membership_rules loan docs to settingType 'loan' and auto-seed missing loan settings
 const ensureDefaultLoanRuleSettings = async () => {
   try {
-    const existingRuleCount = await SystemSettings.countDocuments({ settingType: 'membership_rules' });
-    if (existingRuleCount === 0) return;
+    const anySettingCount = await SystemSettings.countDocuments();
+    if (anySettingCount === 0) return;
 
-    const loanRuleDefs = [
-      {
-        settingName: 'LOAN_MAX_DURATION_MONTHS',
-        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS,
-        settingType: 'membership_rules',
-        description: 'සාමාන්‍ය ණය කාල සීමාව (මාස — ඉක්මවූ විට ණය අවසන් කළ පසු අසාදු ලේඛනගත කෙරේ)',
-      },
-      {
-        settingName: 'LOAN_OVERDUE_BAN_MONTHS',
-        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS,
-        settingType: 'membership_rules',
-        description: 'කාල සීමාව ඉක්මවා ණය සම්පූර්ණ කළ පසු අසාදු ලේඛනගත (Blacklist) වන කාලය (මාස)',
-      },
-      {
-        settingName: 'LOAN_MAX_GUARANTEES_PER_MEMBER',
-        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER,
-        settingType: 'membership_rules',
-        description: 'සාමාජිකයෙකුට එකවර ඇපකරුවෙකු විය හැකි උපරිම ක්‍රියාකාරී ණය ගණන',
-      },
-    ];
+    const loanSettingNames = LOAN_SETTING_DEFS.map((d) => d.settingName);
+
+    // Move any existing loan settings out of legacy settingType into 'loan'
+    const migrateResult = await SystemSettings.updateMany(
+      { settingName: { $in: loanSettingNames }, settingType: { $ne: 'loan' } },
+      { $set: { settingType: 'loan' } }
+    );
 
     const existingNames = new Set(
-      (await SystemSettings.find({ settingName: { $in: loanRuleDefs.map((d) => d.settingName) } }).select('settingName').lean())
+      (await SystemSettings.find({ settingName: { $in: loanSettingNames } }).select('settingName').lean())
         .map((d) => d.settingName)
     );
-    const missing = loanRuleDefs.filter((d) => !existingNames.has(d.settingName));
-    if (!missing.length) return;
+    const missing = LOAN_SETTING_DEFS.filter((d) => !existingNames.has(d.settingName));
 
-    const adminUser = await AdminUser.findOne({}).select('_id').lean();
-    if (!adminUser) return;
-
-    for (const def of missing) {
-      await SystemSettings.create({ ...def, updatedBy: adminUser._id });
+    if (missing.length > 0) {
+      const adminUser = await AdminUser.findOne({}).select('_id').lean();
+      if (adminUser) {
+        for (const def of missing) {
+          await SystemSettings.create({ ...def, updatedBy: adminUser._id });
+        }
+      }
     }
-    clearSettingCache();
+
+    if ((migrateResult?.modifiedCount || 0) > 0 || missing.length > 0) {
+      clearSettingCache();
+    }
   } catch (err) {
-    console.error("Error auto-seeding loan rule settings:", err);
+    console.error("Error auto-seeding/migrating loan settings:", err);
   }
 };
 
@@ -170,6 +209,22 @@ exports.updateSetting = async (req, res) => {
         });
       }
       normalizedValue = normalizeJoiningFeeConfig(settingName, settingValue);
+    } else if (existingSetting.settingType === 'loan') {
+      const parsed = Number(settingValue);
+      if (LOAN_RATE_SETTING_NAMES.includes(settingName)) {
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+          return res.status(400).json({
+            success: false,
+            message: "0 සිට 100 අතර වලංගු ප්‍රතිශත අගයක් ඇතුළත් කරන්න",
+          });
+        }
+      } else if (!Number.isInteger(parsed) || parsed < 1) {
+        return res.status(400).json({
+          success: false,
+          message: "මෙම සැකසුම සඳහා 1 හෝ ඊට වැඩි පූර්ණ සංඛ්‍යාවක් ඇතුළත් කළ යුතුය",
+        });
+      }
+      normalizedValue = parsed;
     } else if (existingSetting.settingType === 'membership_rules') {
       const parsed = Number(settingValue);
       if (!Number.isInteger(parsed) || parsed < 1) {
@@ -382,41 +437,7 @@ exports.initializeDefaultSettings = async (req, res) => {
         description: 'ඇතුළත් වීමේ ගාස්තුව ගෙවා අවසන් කිරීමට ලැබෙන මහා සභා වාර ගණන (අහෝසි සීමාව)',
         updatedBy: userId
       },
-      {
-        settingName: 'LOAN_SUSPEND_BORROWER_MONTHS',
-        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS,
-        settingType: 'membership_rules',
-        description: 'ණය ගැතියාගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවන නොගෙවූ පොලී මාස ගණන',
-        updatedBy: userId
-      },
-      {
-        settingName: 'LOAN_SUSPEND_GUARANTOR_MONTHS',
-        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS,
-        settingType: 'membership_rules',
-        description: 'ණය ගැතියා හා ඇපකරුවන්ගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවන නොගෙවූ පොලී මාස ගණන',
-        updatedBy: userId
-      },
-      {
-        settingName: 'LOAN_MAX_DURATION_MONTHS',
-        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS,
-        settingType: 'membership_rules',
-        description: 'සාමාන්‍ය ණය කාල සීමාව (මාස — ඉක්මවූ විට ණය අවසන් කළ පසු අසාදු ලේඛනගත කෙරේ)',
-        updatedBy: userId
-      },
-      {
-        settingName: 'LOAN_OVERDUE_BAN_MONTHS',
-        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS,
-        settingType: 'membership_rules',
-        description: 'කාල සීමාව ඉක්මවා ණය සම්පූර්ණ කළ පසු අසාදු ලේඛනගත (Blacklist) වන කාලය (මාස)',
-        updatedBy: userId
-      },
-      {
-        settingName: 'LOAN_MAX_GUARANTEES_PER_MEMBER',
-        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER,
-        settingType: 'membership_rules',
-        description: 'සාමාජිකයෙකුට එකවර ඇපකරුවෙකු විය හැකි උපරිම ක්‍රියාකාරී ණය ගණන',
-        updatedBy: userId
-      }
+      ...LOAN_SETTING_DEFS.map((def) => ({ ...def, updatedBy: userId }))
     ];
     
     const createdSettings = [];
@@ -452,7 +473,7 @@ exports.initializeDefaultSettings = async (req, res) => {
 exports.getSettingsByType = async (req, res) => {
   try {
     const { type } = req.params;
-    const validTypes = ['financial', 'fine', 'exemption', 'joining_fee', 'membership_rules', 'general'];
+    const validTypes = ['financial', 'fine', 'exemption', 'joining_fee', 'membership_rules', 'loan', 'general'];
     
     if (!validTypes.includes(type)) {
       return res.status(400).json({ 

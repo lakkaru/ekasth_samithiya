@@ -110,16 +110,22 @@ const JOINING_FEE_SETTING_MAP = {
 
 const DEFAULT_PAID_FREE_ANNUAL_FEE = 15000;
 
+const DEFAULT_LOAN_SETTINGS = {
+  LOAN_MONTHLY_INTEREST_RATE: 3, // percent per month (3% -> 0.03)
+  LOAN_PENALTY_INTEREST_RATE: 3, // percent per month (3% -> 0.03)
+  LOAN_MAX_DURATION_MONTHS: 10,
+  LOAN_OVERDUE_BAN_MONTHS: 12,
+  LOAN_SUSPEND_BORROWER_MONTHS: 3,
+  LOAN_SUSPEND_GUARANTOR_MONTHS: 6,
+  LOAN_MAX_GUARANTEES_PER_MEMBER: 2,
+};
+
 const DEFAULT_MEMBERSHIP_RULE_SETTINGS = {
   SUSPEND_CONSECUTIVE_MEETING_ABSENTS: 4,
   TERMINATE_ADDITIONAL_MEETING_ABSENTS: 3,
   SUSPEND_ARREARS_MONTHLY_MULTIPLIER: 20,
   JOINING_FEE_GRACE_MEETINGS: 3,
-  LOAN_SUSPEND_BORROWER_MONTHS: 3,
-  LOAN_SUSPEND_GUARANTOR_MONTHS: 6,
-  LOAN_MAX_DURATION_MONTHS: 10,
-  LOAN_OVERDUE_BAN_MONTHS: 12,
-  LOAN_MAX_GUARANTEES_PER_MEMBER: 2,
+  ...DEFAULT_LOAN_SETTINGS,
 };
 
 // Get setting value with caching
@@ -546,7 +552,78 @@ const toPositiveInt = (val, fallback) => {
   return Number.isInteger(num) && num >= 1 ? num : fallback;
 };
 
-// Fetch constitution-based suspension & termination thresholds from System Settings
+// Parse non-negative number setting safely with fallback (supports percentages like 2.5 or 0)
+const toNonNegativeNumber = (val, fallback) => {
+  if (val === undefined || val === null || val === '') return fallback;
+  const num = Number(val);
+  return Number.isFinite(num) && num >= 0 ? num : fallback;
+};
+
+// Fetch all loan-specific settings (interest/penalty rates, duration, blacklisting, suspension, guarantor limit)
+const getLoanSettings = async () => {
+  try {
+    const [
+      monthlyInterestRate,
+      penaltyInterestRate,
+      loanMaxDurationMonths,
+      loanOverdueBanMonths,
+      loanBorrowerMonths,
+      loanGuarantorMonths,
+      loanMaxGuaranteesPerMember,
+    ] = await Promise.all([
+      getSettingValue('LOAN_MONTHLY_INTEREST_RATE', null, DEFAULT_LOAN_SETTINGS.LOAN_MONTHLY_INTEREST_RATE),
+      getSettingValue('LOAN_PENALTY_INTEREST_RATE', null, DEFAULT_LOAN_SETTINGS.LOAN_PENALTY_INTEREST_RATE),
+      getSettingValue('LOAN_MAX_DURATION_MONTHS', null, DEFAULT_LOAN_SETTINGS.LOAN_MAX_DURATION_MONTHS),
+      getSettingValue('LOAN_OVERDUE_BAN_MONTHS', null, DEFAULT_LOAN_SETTINGS.LOAN_OVERDUE_BAN_MONTHS),
+      getSettingValue('LOAN_SUSPEND_BORROWER_MONTHS', null, DEFAULT_LOAN_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS),
+      getSettingValue('LOAN_SUSPEND_GUARANTOR_MONTHS', null, DEFAULT_LOAN_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS),
+      getSettingValue('LOAN_MAX_GUARANTEES_PER_MEMBER', null, DEFAULT_LOAN_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER),
+    ]);
+
+    return {
+      loanMonthlyInterestRate: toNonNegativeNumber(
+        monthlyInterestRate,
+        DEFAULT_LOAN_SETTINGS.LOAN_MONTHLY_INTEREST_RATE
+      ),
+      loanPenaltyInterestRate: toNonNegativeNumber(
+        penaltyInterestRate,
+        DEFAULT_LOAN_SETTINGS.LOAN_PENALTY_INTEREST_RATE
+      ),
+      loanMaxDurationMonths: toPositiveInt(
+        loanMaxDurationMonths,
+        DEFAULT_LOAN_SETTINGS.LOAN_MAX_DURATION_MONTHS
+      ),
+      loanOverdueBanMonths: toPositiveInt(
+        loanOverdueBanMonths,
+        DEFAULT_LOAN_SETTINGS.LOAN_OVERDUE_BAN_MONTHS
+      ),
+      loanSuspendBorrowerMonths: toPositiveInt(
+        loanBorrowerMonths,
+        DEFAULT_LOAN_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS
+      ),
+      loanSuspendGuarantorMonths: toPositiveInt(
+        loanGuarantorMonths,
+        DEFAULT_LOAN_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS
+      ),
+      loanMaxGuaranteesPerMember: toPositiveInt(
+        loanMaxGuaranteesPerMember,
+        DEFAULT_LOAN_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER
+      ),
+    };
+  } catch (error) {
+    return {
+      loanMonthlyInterestRate: DEFAULT_LOAN_SETTINGS.LOAN_MONTHLY_INTEREST_RATE,
+      loanPenaltyInterestRate: DEFAULT_LOAN_SETTINGS.LOAN_PENALTY_INTEREST_RATE,
+      loanMaxDurationMonths: DEFAULT_LOAN_SETTINGS.LOAN_MAX_DURATION_MONTHS,
+      loanOverdueBanMonths: DEFAULT_LOAN_SETTINGS.LOAN_OVERDUE_BAN_MONTHS,
+      loanSuspendBorrowerMonths: DEFAULT_LOAN_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS,
+      loanSuspendGuarantorMonths: DEFAULT_LOAN_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS,
+      loanMaxGuaranteesPerMember: DEFAULT_LOAN_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER,
+    };
+  }
+};
+
+// Fetch constitution-based suspension & termination thresholds along with loan settings
 const getMembershipRuleSettings = async () => {
   try {
     const [
@@ -554,21 +631,13 @@ const getMembershipRuleSettings = async () => {
       terminateExtraAbsents,
       arrearsMultiplier,
       joiningGraceMeetings,
-      loanBorrowerMonths,
-      loanGuarantorMonths,
-      loanMaxDurationMonths,
-      loanOverdueBanMonths,
-      loanMaxGuaranteesPerMember,
+      loanSettings,
     ] = await Promise.all([
       getSettingValue('SUSPEND_CONSECUTIVE_MEETING_ABSENTS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_CONSECUTIVE_MEETING_ABSENTS),
       getSettingValue('TERMINATE_ADDITIONAL_MEETING_ABSENTS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.TERMINATE_ADDITIONAL_MEETING_ABSENTS),
       getSettingValue('SUSPEND_ARREARS_MONTHLY_MULTIPLIER', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_ARREARS_MONTHLY_MULTIPLIER),
       getSettingValue('JOINING_FEE_GRACE_MEETINGS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.JOINING_FEE_GRACE_MEETINGS),
-      getSettingValue('LOAN_SUSPEND_BORROWER_MONTHS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS),
-      getSettingValue('LOAN_SUSPEND_GUARANTOR_MONTHS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS),
-      getSettingValue('LOAN_MAX_DURATION_MONTHS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS),
-      getSettingValue('LOAN_OVERDUE_BAN_MONTHS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS),
-      getSettingValue('LOAN_MAX_GUARANTEES_PER_MEMBER', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER),
+      getLoanSettings(),
     ]);
 
     return {
@@ -588,26 +657,7 @@ const getMembershipRuleSettings = async () => {
         joiningGraceMeetings,
         DEFAULT_MEMBERSHIP_RULE_SETTINGS.JOINING_FEE_GRACE_MEETINGS
       ),
-      loanSuspendBorrowerMonths: toPositiveInt(
-        loanBorrowerMonths,
-        DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS
-      ),
-      loanSuspendGuarantorMonths: toPositiveInt(
-        loanGuarantorMonths,
-        DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS
-      ),
-      loanMaxDurationMonths: toPositiveInt(
-        loanMaxDurationMonths,
-        DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS
-      ),
-      loanOverdueBanMonths: toPositiveInt(
-        loanOverdueBanMonths,
-        DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS
-      ),
-      loanMaxGuaranteesPerMember: toPositiveInt(
-        loanMaxGuaranteesPerMember,
-        DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER
-      ),
+      ...loanSettings,
     };
   } catch (error) {
     return {
@@ -615,11 +665,13 @@ const getMembershipRuleSettings = async () => {
       terminateAdditionalMeetingAbsents: DEFAULT_MEMBERSHIP_RULE_SETTINGS.TERMINATE_ADDITIONAL_MEETING_ABSENTS,
       suspendArrearsMonthlyMultiplier: DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_ARREARS_MONTHLY_MULTIPLIER,
       joiningFeeGraceMeetings: DEFAULT_MEMBERSHIP_RULE_SETTINGS.JOINING_FEE_GRACE_MEETINGS,
-      loanSuspendBorrowerMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS,
-      loanSuspendGuarantorMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS,
-      loanMaxDurationMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS,
-      loanOverdueBanMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS,
-      loanMaxGuaranteesPerMember: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER,
+      loanMonthlyInterestRate: DEFAULT_LOAN_SETTINGS.LOAN_MONTHLY_INTEREST_RATE,
+      loanPenaltyInterestRate: DEFAULT_LOAN_SETTINGS.LOAN_PENALTY_INTEREST_RATE,
+      loanMaxDurationMonths: DEFAULT_LOAN_SETTINGS.LOAN_MAX_DURATION_MONTHS,
+      loanOverdueBanMonths: DEFAULT_LOAN_SETTINGS.LOAN_OVERDUE_BAN_MONTHS,
+      loanSuspendBorrowerMonths: DEFAULT_LOAN_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS,
+      loanSuspendGuarantorMonths: DEFAULT_LOAN_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS,
+      loanMaxGuaranteesPerMember: DEFAULT_LOAN_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER,
     };
   }
 };
@@ -1038,12 +1090,89 @@ const findLoanOverdueBan = async ({
   return activeBan;
 };
 
+// Shared loan interest, penalty interest, and monthly installment calculator using System Settings
+const calculateLoanInterest = ({
+  loanDate,
+  loanAmount,
+  remainingAmount,
+  lastIntPaymentDate,
+  paymentDate,
+  loanSettings = null,
+}) => {
+  if (!loanDate || !loanAmount || !remainingAmount || !paymentDate) {
+    return { int: 0, penInt: 0, installment: 0, interestUnpaidMonths: 0 };
+  }
+
+  const loanDateObj = new Date(loanDate);
+  const lastIntPayDateObj = new Date(lastIntPaymentDate || loanDate);
+  const currentDate = new Date(paymentDate);
+
+  const monthlyInterestRate =
+    toNonNegativeNumber(
+      loanSettings?.loanMonthlyInterestRate,
+      DEFAULT_LOAN_SETTINGS.LOAN_MONTHLY_INTEREST_RATE
+    ) / 100;
+  const penaltyInterestRate =
+    toNonNegativeNumber(
+      loanSettings?.loanPenaltyInterestRate,
+      DEFAULT_LOAN_SETTINGS.LOAN_PENALTY_INTEREST_RATE
+    ) / 100;
+  const loanPeriodMonths = toPositiveInt(
+    loanSettings?.loanMaxDurationMonths,
+    DEFAULT_LOAN_SETTINGS.LOAN_MAX_DURATION_MONTHS
+  );
+
+  let totalMonths =
+    (currentDate.getFullYear() - loanDateObj.getFullYear()) * 12 +
+    (currentDate.getMonth() - loanDateObj.getMonth());
+  if (currentDate.getDate() - loanDateObj.getDate() > 0) {
+    totalMonths += 1;
+  }
+
+  let loanInstallment = 0;
+  const monthlyPrincipal = loanAmount / loanPeriodMonths;
+  const principleShouldPay = monthlyPrincipal * totalMonths;
+  const totalPrinciplePaid = loanAmount - remainingAmount;
+  if (totalPrinciplePaid >= principleShouldPay) {
+    loanInstallment = 0;
+  } else if (totalMonths <= loanPeriodMonths) {
+    loanInstallment = totalMonths * monthlyPrincipal - totalPrinciplePaid;
+  } else {
+    loanInstallment = remainingAmount;
+  }
+
+  let lastPaymentMonths =
+    (lastIntPayDateObj.getFullYear() - loanDateObj.getFullYear()) * 12 +
+    (lastIntPayDateObj.getMonth() - loanDateObj.getMonth());
+  if (lastIntPayDateObj.getDate() - loanDateObj.getDate() > 0) {
+    lastPaymentMonths += 1;
+  }
+
+  const interestUnpaidMonths = Math.max(totalMonths - lastPaymentMonths, 0);
+  let penaltyMonths = 0;
+  if (totalMonths > loanPeriodMonths) {
+    const dueMonths = totalMonths - loanPeriodMonths;
+    penaltyMonths = interestUnpaidMonths > dueMonths ? dueMonths : interestUnpaidMonths;
+  }
+
+  const interest = remainingAmount * interestUnpaidMonths * monthlyInterestRate;
+  const penaltyInterest = remainingAmount * penaltyMonths * penaltyInterestRate;
+
+  return {
+    int: Math.round(interest),
+    penInt: Math.round(penaltyInterest),
+    installment: Math.round(loanInstallment + interest + penaltyInterest),
+    interestUnpaidMonths,
+  };
+};
+
 module.exports = {
   OFFICER_ADMIN_FIELD_MAP,
   ALLOWED_EXEMPTION_STATUSES,
   DEFAULT_EXEMPTION_SETTINGS,
   DEFAULT_JOINING_FEE_SETTINGS,
   DEFAULT_PAID_FREE_ANNUAL_FEE,
+  DEFAULT_LOAN_SETTINGS,
   DEFAULT_MEMBERSHIP_RULE_SETTINGS,
   JOINING_FEE_SETTING_MAP,
   normalizeJoiningFeeConfig,
@@ -1057,6 +1186,7 @@ module.exports = {
   isMemberExempt,
   getJoiningFeeSettings,
   getPaidFreeAnnualFee,
+  getLoanSettings,
   getMembershipRuleSettings,
   evaluateMembershipStanding,
   computeLoanUnpaidInterestMonths,
@@ -1065,5 +1195,6 @@ module.exports = {
   findLoanOverdueBan,
   evaluateLoanSuspension,
   findGuarantorOverdueSuspensions,
+  calculateLoanInterest,
   calculateJoiningFee,
 };

@@ -64,6 +64,13 @@ export default function Search() {
   const [loan, setLoan] = useState(null)
   const [loanSuspension, setLoanSuspension] = useState(null)
   const [guarantorSuspensions, setGuarantorSuspensions] = useState([])
+  const [loanRules, setLoanRules] = useState({
+    monthlyInterestRate: 3,
+    penaltyInterestRate: 3,
+    maxDurationMonths: 10,
+    borrowerThresholdMonths: 3,
+    guarantorThresholdMonths: 6,
+  })
   const [earlyPayments, setEarlyPayments] = useState([])
   const [paymentDate, setPaymentDate] = useState(dayjs())
   const [paymentAmount, setPaymentAmount] = useState("")
@@ -111,17 +118,17 @@ export default function Search() {
     loanAmount,
     remainingAmount,
     lastInterestPaymentDate,
-    paymentDate
+    paymentDate,
+    rules = loanRules
   ) => {
     if (!loanDate || !loanAmount || !remainingAmount || !paymentDate)
       return { int: 0, penInt: 0 }
-    // console.log("paymentDate: ", paymentDate)
     const loanDateObj = new Date(loanDate)
     const lastIntPayDateObj = new Date(lastInterestPaymentDate || loanDate)
     const currentDate = new Date(paymentDate)
-    // console.log("currentDate :", currentDate)
-    const monthlyInterestRate = 0.03
-    const loanPeriodMonths = 10
+    const monthlyInterestRate = (rules?.monthlyInterestRate ?? 3) / 100
+    const penaltyInterestRate = (rules?.penaltyInterestRate ?? 3) / 100
+    const loanPeriodMonths = rules?.maxDurationMonths ?? 10
 
     let totalMonths =
       (currentDate.getFullYear() - loanDateObj.getFullYear()) * 12 +
@@ -132,27 +139,17 @@ export default function Search() {
     }
     //getting installment
     let loanInstallment = 0
-    const monthlyPrincipal = loanAmount / 10
-    // console.log("totalMonths:", totalMonths)
-    // console.log("remainingAmount:", remainingAmount)
+    const monthlyPrincipal = loanAmount / loanPeriodMonths
     let principleShouldPay = monthlyPrincipal * totalMonths
     let totalPrinciplePaid = loanAmount - remainingAmount
-    //  console.log("principleShouldPay: ", principleShouldPay);
-  // console.log("totalPrinciplePaid: ", totalPrinciplePaid);
     if (totalPrinciplePaid >= principleShouldPay) {
       loanInstallment = 0
-    } else if (totalMonths <= 10) {
+    } else if (totalMonths <= loanPeriodMonths) {
       loanInstallment = totalMonths * monthlyPrincipal - totalPrinciplePaid
-      // console.log(loanInstallment)
     } else {
       loanInstallment = remainingAmount
-      // console.log(loanInstallment)
     }
 
-    // console.log("totalMonths :", totalMonths)
-    // console.log('lastIntPayDateObj.getFullYear():',lastIntPayDateObj.getFullYear())
-    // console.log('lastIntPayDateObj.getMonth():',lastIntPayDateObj.getMonth())
-    // console.log('loanDateObj.getMonth():',loanDateObj.getMonth())
     let lastPaymentMonths =
       (lastIntPayDateObj.getFullYear() - loanDateObj.getFullYear()) * 12 +
       (lastIntPayDateObj.getMonth() - loanDateObj.getMonth())
@@ -160,13 +157,11 @@ export default function Search() {
     if (lastIntPayDateObj.getDate() - loanDateObj.getDate() > 0) {
       lastPaymentMonths = lastPaymentMonths + 1
     }
-    // console.log("lastPaymentMonths :", lastPaymentMonths)
 
     const interestUnpaidMonths = Math.max(totalMonths - lastPaymentMonths, 0)
-    // console.log("interestUnpaidMonths: ", interestUnpaidMonths)
     let penaltyMonths = 0
     //checking loan is over due
-    if (totalMonths > 10) {
+    if (totalMonths > loanPeriodMonths) {
       //penalty months
       const dueMonths = totalMonths - loanPeriodMonths
       //checking if int payment has done before due
@@ -176,11 +171,10 @@ export default function Search() {
         penaltyMonths = interestUnpaidMonths
       }
     }
-    // console.log('penaltyMonths: ', penaltyMonths)
     const interest =
       remainingAmount * interestUnpaidMonths * monthlyInterestRate
     const penaltyInterest =
-      remainingAmount * penaltyMonths * monthlyInterestRate
+      remainingAmount * penaltyMonths * penaltyInterestRate
     return {
       int: Math.round(interest),
       penInt: Math.round(penaltyInterest),
@@ -211,6 +205,16 @@ export default function Search() {
           const loanData = loanResponse?.loan
           setLoanSuspension(loanResponse?.loanSuspension || null)
           setGuarantorSuspensions(loanResponse?.guarantorSuspensions || [])
+          const fetchedRules = loanResponse?.loanRules
+            ? {
+                monthlyInterestRate: loanResponse.loanRules.monthlyInterestRate ?? 3,
+                penaltyInterestRate: loanResponse.loanRules.penaltyInterestRate ?? 3,
+                maxDurationMonths: loanResponse.loanRules.maxDurationMonths ?? 10,
+                borrowerThresholdMonths: loanResponse.loanRules.borrowerThresholdMonths ?? 3,
+                guarantorThresholdMonths: loanResponse.loanRules.guarantorThresholdMonths ?? 6,
+              }
+            : loanRules
+          setLoanRules(fetchedRules)
 
           if (loanData) {
             const allPayments = loanResponse?.groupedPayments || []
@@ -224,7 +228,8 @@ export default function Search() {
               loanData.loanAmount,
               loanData.loanRemainingAmount,
               lastInterestPaymentDate,
-              date
+              date,
+              fetchedRules
             )
 
             setLoan({

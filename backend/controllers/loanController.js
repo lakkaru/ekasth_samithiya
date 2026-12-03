@@ -178,6 +178,8 @@ exports.getActiveLoans = async (req, res) => {
         guarantorThresholdMonths: rules.loanSuspendGuarantorMonths,
         maxDurationMonths: rules.loanMaxDurationMonths,
         overdueBanMonths: rules.loanOverdueBanMonths,
+        monthlyInterestRate: rules.loanMonthlyInterestRate,
+        penaltyInterestRate: rules.loanPenaltyInterestRate,
       },
     });
   } catch (error) {
@@ -405,6 +407,9 @@ exports.getLoanOfMember = async (req, res) => {
       loanRules: {
         borrowerThresholdMonths: rules.loanSuspendBorrowerMonths,
         guarantorThresholdMonths: rules.loanSuspendGuarantorMonths,
+        maxDurationMonths: rules.loanMaxDurationMonths,
+        monthlyInterestRate: rules.loanMonthlyInterestRate,
+        penaltyInterestRate: rules.loanPenaltyInterestRate,
       },
     });
   } catch (error) {
