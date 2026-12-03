@@ -78,13 +78,13 @@ export default function DueList() {
 
     // Table columns definition
     const columnsArray = [
-        { id: "member_id", label: "සා.අංකය", minWidth: 70 },
-        { id: "name", label: "නම", minWidth: 190 },
-        { id: "status", label: "තත්ත්වය", minWidth: 95 },
-        { id: "membershipDue", label: "සාමාජික හිඟ", minWidth: 120, align: "right" },
-        { id: "fineDue", label: "දඩ/පැරණි හිඟ", minWidth: 120, align: "right" },
-        { id: "amount", label: "මුළු හිඟ මුදල", minWidth: 130, align: "right" },
-        { id: "loanInstallment", label: "ණය වාරිකය", minWidth: 120, align: "right" },
+        { id: "member_id", label: "සා.අංකය", minWidth: 55 },
+        { id: "name", label: "නම", minWidth: 160 },
+        { id: "status", label: "තත්ත්වය", minWidth: 68 },
+        { id: "membershipDue", label: "සාමාජික හිඟ", minWidth: 105, align: "right" },
+        { id: "fineDue", label: "දඩ/පැරණි හිඟ", minWidth: 105, align: "right" },
+        { id: "amount", label: "මුළු හිඟ මුදල", minWidth: 110, align: "right" },
+        { id: "loanInstallment", label: "ණය වාරිකය", minWidth: 105, align: "right" },
     ]
 
     // Format currency
@@ -181,87 +181,74 @@ export default function DueList() {
 
     const renderNetFooterCell = (netValue) => {
         if (netValue === 0) return formatCurrency(0)
-        return `${formatCurrency(netValue)} ${netValue > 0 ? "(හිඟ)" : "(ඉතිරි)"}`
+        return (
+            <Box sx={{ lineHeight: 1.2 }}>
+                <Box>{formatCurrency(netValue)}</Box>
+                <Box sx={{ fontSize: "0.72rem", opacity: 0.9 }}>
+                    {netValue > 0 ? "(හිඟ)" : "(ඉතිරි)"}
+                </Box>
+            </Box>
+        )
+    }
+
+    const baseFooterCellSx = {
+        padding: "8px 6px",
+        fontWeight: 700,
+        fontSize: "0.875rem",
+        color: "#ffffff",
+        whiteSpace: "nowrap",
     }
 
     const footerRows = [
         {
             member_id: "",
-            name: <Box sx={{ color: "#c62828", fontWeight: "bold" }}>මුළු හිඟ (Due)</Box>,
-            status: (
-                <Box sx={{ color: "#c62828", fontWeight: "bold", display: "flex", alignItems: "center", gap: 0.5 }}>
-                    <span>🔴</span>
-                    <span>{dueCount} කි</span>
-                </Box>
-            ),
-            membershipDue: (
-                <Box sx={{ color: membershipDueTotal > 0 ? "#c62828" : "#999", fontWeight: "bold" }}>
-                    {membershipDueTotal > 0 ? formatCurrency(membershipDueTotal) : "-"}
-                </Box>
-            ),
-            fineDue: (
-                <Box sx={{ color: fineDueTotal > 0 ? "#c62828" : "#999", fontWeight: "bold" }}>
-                    {fineDueTotal > 0 ? formatCurrency(fineDueTotal) : "-"}
-                </Box>
-            ),
-            amount: (
-                <Box sx={{ color: totalDue > 0 ? "#c62828" : "#999", fontWeight: "bold" }}>
-                    {totalDue > 0 ? formatCurrency(totalDue) : "-"}
-                </Box>
-            ),
-            loanInstallment: (
-                <Box sx={{ color: totalLoanInstallment > 0 ? "#1565c0" : "#999", fontWeight: "bold" }}>
-                    {totalLoanInstallment > 0 ? formatCurrency(totalLoanInstallment) : "-"}
-                </Box>
-            ),
+            name: "මුළු හිඟ (Due)",
+            status: "",
+            membershipDue: membershipDueTotal > 0 ? formatCurrency(membershipDueTotal) : "-",
+            fineDue: fineDueTotal > 0 ? formatCurrency(fineDueTotal) : "-",
+            amount: totalDue > 0 ? formatCurrency(totalDue) : "-",
+            loanInstallment: totalLoanInstallment > 0 ? formatCurrency(totalLoanInstallment) : "-",
             rowSx: {
-                backgroundColor: "#ffebee",
-                borderTop: "2px solid #d32f2f",
-                "& .MuiTableCell-root": { fontWeight: "bold", fontSize: "0.9rem" },
-                "&:hover": { backgroundColor: "#ffcdd2 !important" },
+                backgroundColor: "#c62828",
+                borderTop: "3px solid #263238",
+                borderBottom: "1px solid rgba(255, 255, 255, 0.25)",
+                "& .MuiTableCell-root": baseFooterCellSx,
+                "&:hover": { backgroundColor: "#b71c1c !important" },
+                "&:hover .MuiTableCell-root": { color: "#ffffff !important" },
             },
         },
         {
             member_id: "",
-            name: <Box sx={{ color: "#2e7d32", fontWeight: "bold" }}>මුළු ඉතිරි (Remaining)</Box>,
-            status: (
-                <Box sx={{ color: "#2e7d32", fontWeight: "bold", display: "flex", alignItems: "center", gap: 0.5 }}>
-                    <span>🟢</span>
-                    <span>{extraCount} කි</span>
-                </Box>
-            ),
-            membershipDue: (
-                <Box sx={{ color: membershipExtraTotal > 0 ? "#2e7d32" : "#999", fontWeight: "bold" }}>
-                    {membershipExtraTotal > 0 ? formatCurrency(membershipExtraTotal) : "-"}
-                </Box>
-            ),
-            fineDue: (
-                <Box sx={{ color: fineExtraTotal > 0 ? "#2e7d32" : "#999", fontWeight: "bold" }}>
-                    {fineExtraTotal > 0 ? formatCurrency(fineExtraTotal) : "-"}
-                </Box>
-            ),
-            amount: (
-                <Box sx={{ color: totalExtra > 0 ? "#2e7d32" : "#999", fontWeight: "bold" }}>
-                    {totalExtra > 0 ? formatCurrency(totalExtra) : "-"}
-                </Box>
-            ),
-            loanInstallment: <Box sx={{ color: "#999", fontWeight: "bold" }}>-</Box>,
+            name: "මුළු ඉතිරි (Remaining)",
+            status: "",
+            membershipDue: membershipExtraTotal > 0 ? formatCurrency(membershipExtraTotal) : "-",
+            fineDue: fineExtraTotal > 0 ? formatCurrency(fineExtraTotal) : "-",
+            amount: totalExtra > 0 ? formatCurrency(totalExtra) : "-",
+            loanInstallment: "-",
             rowSx: {
-                backgroundColor: "#e8f5e9",
-                borderTop: "1px solid #a5d6a7",
-                "& .MuiTableCell-root": { fontWeight: "bold", fontSize: "0.9rem" },
-                "&:hover": { backgroundColor: "#c8e6c9 !important" },
+                backgroundColor: "#2e7d32",
+                borderBottom: "1px solid rgba(255, 255, 255, 0.25)",
+                "& .MuiTableCell-root": baseFooterCellSx,
+                "&:hover": { backgroundColor: "#1b5e20 !important" },
+                "&:hover .MuiTableCell-root": { color: "#ffffff !important" },
             },
         },
         {
             isNetTotal: true,
             member_id: "",
             name: "ශුද්ධ එකතුව",
-            status: `${members.length} කි`,
+            status: "",
             membershipDue: renderNetFooterCell(totalMembershipDue),
             fineDue: renderNetFooterCell(totalFineDue),
             amount: renderNetFooterCell(netDueWithoutLoan),
             loanInstallment: totalLoanInstallment > 0 ? formatCurrency(totalLoanInstallment) : "-",
+            rowSx: {
+                backgroundColor: "#00695c",
+                borderTop: "2px solid rgba(255, 255, 255, 0.4)",
+                "& .MuiTableCell-root": baseFooterCellSx,
+                "&:hover": { backgroundColor: "#004d40 !important" },
+                "&:hover .MuiTableCell-root": { color: "#ffffff !important" },
+            },
         },
     ]
 
@@ -283,7 +270,7 @@ export default function DueList() {
 
                 <Box
                     sx={{
-                        maxWidth: "1200px",
+                        maxWidth: "1280px",
                         margin: "20px auto",
                         padding: "20px",
                     }}
