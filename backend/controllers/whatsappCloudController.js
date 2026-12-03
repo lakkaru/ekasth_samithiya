@@ -117,6 +117,12 @@ async function buildBalanceText(member) {
   if (member.siblingsCount > 0) {
     membershipCharge = (300 * member.siblingsCount * 0.3 + 300) * monthsToCharge;
   }
+  const paidFreeCurrent = (member.paidFreeYears || []).find(
+    (e) => Number(e.year) === currentYear
+  );
+  if (paidFreeCurrent) {
+    membershipCharge = Number(paidFreeCurrent.amount) || 0;
+  }
 
   const membershipPayments = await MembershipPayment.find({ memberId: member._id, date: { $gte: startOfYear } });
   const totalMembershipPaid = membershipPayments.reduce((s, p) => s + (p.amount || 0), 0);

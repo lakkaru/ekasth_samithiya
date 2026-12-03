@@ -4,6 +4,7 @@ import {
   Alert,
   Box,
   Button,
+  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -571,6 +572,12 @@ export default function FullDetails() {
                 return (
                   <>
                     <Typography>{statusLabel}</Typography>
+                    {Array.isArray(member.memberDetails?.paidFreeYears) &&
+                      member.memberDetails.paidFreeYears.length > 0 && (
+                        <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600 }}>
+                          නිදහස් වසර: {member.memberDetails.paidFreeYears.map((e) => e.year).join(", ")}
+                        </Typography>
+                      )}
                     <Typography variant="body2" color="text.secondary">
                       {deact.isDeactivated
                         ? `Deactivated: ${deact.dateText ?? "(invalid date)"}`
@@ -672,6 +679,14 @@ export default function FullDetails() {
               <Typography variant="h6" align="center" sx={{ fontWeight: "bold" }}>
                 {year} - වසරේ අයවීම් හා ගෙවීම්
               </Typography>
+              {carryForwardMap[year]?.isPaidFreeYear && (
+                <Chip
+                  size="small"
+                  color="info"
+                  label="මුදල් ගෙවීම මගින් නිදහස්"
+                  sx={{ fontWeight: 600 }}
+                />
+              )}
               {isTreasurer && parseInt(year, 10) === 2024 && member.memberDetails && (
                 <Button
                   size="small"

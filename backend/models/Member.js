@@ -88,6 +88,13 @@ const MemberSchema = new Schema(
       type: String,
       default: "regular", // regular or other statuses like 'inactive', etc.
     },
+    paidFreeYears: [
+      {
+        year: { type: Number, required: true },
+        amount: { type: Number, required: true, default: 15000 },
+        recordedDate: { type: Date, default: Date.now },
+      },
+    ],
     membershipCategory: {
       type: String,
       enum: ["category-1", "category-2", "category-3"],

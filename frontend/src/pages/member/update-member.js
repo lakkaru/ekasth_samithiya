@@ -13,6 +13,7 @@ import {
   Divider,
 } from "@mui/material"
 import DependentForm from "../../components/member/DependentForm"
+import PaidFreeYearsSection from "../../components/member/PaidFreeYearsSection"
 import Layout from "../../components/layout"
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers"
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
@@ -99,6 +100,7 @@ export default function UpdateMember() {
     gender: "",
     siblingsCount: 0,
     status: "regular",
+    paidFreeYears: [],
     membershipCategory: "",
     joiningReferenceDate: null,
     joiningExtraMonths: "0",
@@ -106,6 +108,7 @@ export default function UpdateMember() {
     due2023: 0,
     joined_date: null,
   })
+  const [paidFreeAnnualFee, setPaidFreeAnnualFee] = useState(15000)
 
   const [joiningFeeSettings, setJoiningFeeSettings] = useState({
     monthlyMembershipRate: 300,
@@ -144,6 +147,13 @@ export default function UpdateMember() {
       gender: member.gender || "",
       siblingsCount: member.siblingsCount || 0,
       status: member.status || "regular",
+      paidFreeYears: Array.isArray(member.paidFreeYears)
+        ? member.paidFreeYears.map((e) => ({
+            year: Number(e.year),
+            amount: Number(e.amount || 0),
+            recordedDate: e.recordedDate,
+          }))
+        : [],
       membershipCategory: member.membershipCategory || "",
       joiningReferenceDate: safeDateParse(member.joiningReferenceDate),
       joiningExtraMonths:
@@ -187,6 +197,15 @@ export default function UpdateMember() {
       fetchJoiningFeeSettings(true).then((settings) => {
         if (settings) setJoiningFeeSettings(settings)
       })
+      api
+        .get(`${baseUrl}/system-settings/paid-free`)
+        .then((res) => {
+          const fee = Number(res.data?.paidFreeAnnualFee)
+          if (Number.isFinite(fee) && fee >= 0) {
+            setPaidFreeAnnualFee(fee)
+          }
+        })
+        .catch(() => {})
     }
   }, [isAuthenticated, roles])
 
@@ -261,6 +280,21 @@ export default function UpdateMember() {
       }))
       return
     }
+    if (name === "status" && value === "paid-free") {
+      const currentYear = new Date().getFullYear()
+      setMemberData(prev => {
+        const existing = Array.isArray(prev.paidFreeYears) ? prev.paidFreeYears : []
+        const hasCurrent = existing.some(entry => Number(entry.year) === currentYear)
+        return {
+          ...prev,
+          status: value,
+          paidFreeYears: hasCurrent
+            ? existing
+            : [...existing, { year: currentYear, amount: paidFreeAnnualFee }],
+        }
+      })
+      return
+    }
     setMemberData(prev => ({
       ...prev,
       [name]: value
@@ -299,10 +333,12 @@ export default function UpdateMember() {
       birthday: null,
       siblingsCount: 0,
       status: "regular",
+      paidFreeYears: [],
       membershipCategory: "",
       joiningReferenceDate: null,
       joiningExtraMonths: "0",
       savedJoiningFee: 0,
+      due2023: 0,
       joined_date: null,
     })
     setDependents([{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }])
@@ -415,6 +451,9 @@ export default function UpdateMember() {
         setMemberData(prev => ({
           ...prev,
           savedJoiningFee: Number(updatedFee || 0),
+          paidFreeYears: Array.isArray(response.data.member?.paidFreeYears)
+            ? response.data.member.paidFreeYears
+            : prev.paidFreeYears,
         }))
         showAlert(
           memberData.membershipCategory
@@ -657,6 +696,22 @@ export default function UpdateMember() {
                   placeholder="සම්පූර්ණ ලිපිනය ඇතුලත් කරන්න"
                 />
               </Grid2>
+
+              {(memberData.status === "paid-free" ||
+                (memberData.paidFreeYears || []).length > 0) && (
+                <Grid2 size={12}>
+                  <PaidFreeYearsSection
+                    paidFreeYears={memberData.paidFreeYears}
+                    paidFreeAnnualFee={paidFreeAnnualFee}
+                    onChange={(nextYears) =>
+                      setMemberData((prev) => ({
+                        ...prev,
+                        paidFreeYears: nextYears,
+                      }))
+                    }
+                  />
+                </Grid2>
+              )}
 
               {/* Membership Category & Joining Fee Section */}
               <Grid2 size={12}>

@@ -10,6 +10,7 @@ const {
   getFineSettings,
   getExemptionSettings,
   getJoiningFeeSettings,
+  getPaidFreeSettings,
   upsertSetting
 } = require("../controllers/systemSettingsController");
 
@@ -24,6 +25,9 @@ router.get("/exemptions", authMiddleware(), getExemptionSettings);
 
 // Get joining fee settings + current membership rates (accessible to all authenticated users)
 router.get("/joining-fees", authMiddleware(), getJoiningFeeSettings);
+
+// Get annual paid-free fee setting (accessible to all authenticated users)
+router.get("/paid-free", authMiddleware(), getPaidFreeSettings);
 
 // Initialize default settings (super-admin only)
 router.post("/initialize", authMiddleware(['super-admin']), initializeDefaultSettings);

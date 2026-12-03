@@ -108,6 +108,8 @@ const JOINING_FEE_SETTING_MAP = {
   'category-3': 'NEW_MEMBERSHIP_CATEGORY_3',
 };
 
+const DEFAULT_PAID_FREE_ANNUAL_FEE = 15000;
+
 // Get setting value with caching
 const getSettingValue = async (settingName, fallbackEnvVar = null, defaultValue = null) => {
   try {
@@ -296,10 +298,36 @@ const getExemptionSettings = async () => {
   }
 };
 
-// Check whether a member matches any exempt status, role, or Admin assignment
-const isMemberExempt = (member, exemptKeys = [], exemptOfficerData = null) => {
+// Resolve configured annual fee for paid-free exemption
+const getPaidFreeAnnualFee = async () => {
+  const raw = await getSettingValue('PAID_FREE_ANNUAL_FEE', null, DEFAULT_PAID_FREE_ANNUAL_FEE);
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_PAID_FREE_ANNUAL_FEE;
+};
+
+// Check whether a member has paid-free coverage for a given calendar year
+const isMemberPaidFreeForYear = (member, year = new Date().getFullYear()) => {
   if (!member) return false;
-  if (member.status && exemptKeys.includes(member.status)) return true;
+  if (Array.isArray(member.paidFreeYears) && member.paidFreeYears.length > 0) {
+    return member.paidFreeYears.some((e) => Number(e.year) === Number(year));
+  }
+  return member.status === 'paid-free';
+};
+
+// Check whether a member matches any exempt status, role, or Admin assignment
+const isMemberExempt = (
+  member,
+  exemptKeys = [],
+  exemptOfficerData = null,
+  targetYear = new Date().getFullYear()
+) => {
+  if (!member) return false;
+  if (exemptKeys.includes('paid-free') && isMemberPaidFreeForYear(member, targetYear)) {
+    return true;
+  }
+  if (member.status && member.status !== 'paid-free' && exemptKeys.includes(member.status)) {
+    return true;
+  }
   if (exemptOfficerData) {
     if (
       Array.isArray(member.roles) &&
@@ -505,6 +533,7 @@ module.exports = {
   ALLOWED_EXEMPTION_STATUSES,
   DEFAULT_EXEMPTION_SETTINGS,
   DEFAULT_JOINING_FEE_SETTINGS,
+  DEFAULT_PAID_FREE_ANNUAL_FEE,
   JOINING_FEE_SETTING_MAP,
   normalizeJoiningFeeConfig,
   getSettingValue,
@@ -513,7 +542,9 @@ module.exports = {
   getFineSettings,
   getExemptionSettings,
   getExemptOfficerData,
+  isMemberPaidFreeForYear,
   isMemberExempt,
   getJoiningFeeSettings,
+  getPaidFreeAnnualFee,
   calculateJoiningFee,
 };

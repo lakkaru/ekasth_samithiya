@@ -12,6 +12,7 @@ import {
   Divider,
 } from "@mui/material"
 import DependentForm from "../../components/member/DependentForm"
+import PaidFreeYearsSection from "../../components/member/PaidFreeYearsSection"
 import Layout from "../../components/layout"
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers"
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
@@ -65,10 +66,12 @@ export default function AddMember() {
     birthday: null,
     siblingsCount: 0,
     status: "regular",
+    paidFreeYears: [],
     membershipCategory: "category-1",
     joiningReferenceDate: null,
     joiningExtraMonths: "0",
   })
+  const [paidFreeAnnualFee, setPaidFreeAnnualFee] = useState(15000)
 
   const [joiningFeeSettings, setJoiningFeeSettings] = useState({
     monthlyMembershipRate: 300,
@@ -108,13 +111,22 @@ export default function AddMember() {
     setAlert({ open: true, message, severity })
   }
 
-  // Get next member ID & joining fee settings on component mount
+  // Get next member ID, joining fee settings, & paid-free annual fee on component mount
   useEffect(() => {
     if (isAuthenticated && roles.includes("vice-secretary")) {
       fetchNextMemberId()
       fetchJoiningFeeSettings(true).then((settings) => {
         if (settings) setJoiningFeeSettings(settings)
       })
+      api
+        .get(`${baseUrl}/system-settings/paid-free`)
+        .then((res) => {
+          const fee = Number(res.data?.paidFreeAnnualFee)
+          if (Number.isFinite(fee) && fee >= 0) {
+            setPaidFreeAnnualFee(fee)
+          }
+        })
+        .catch(() => {})
     }
   }, [isAuthenticated, roles])
 
@@ -149,6 +161,21 @@ export default function AddMember() {
         membershipCategory: value,
         joiningExtraMonths: value === "category-1" ? "0" : String(Math.max(0, elapsed - grace)),
       }))
+      return
+    }
+    if (name === "status" && value === "paid-free") {
+      const currentYear = new Date().getFullYear()
+      setMemberData(prev => {
+        const existing = Array.isArray(prev.paidFreeYears) ? prev.paidFreeYears : []
+        const hasCurrent = existing.some(entry => Number(entry.year) === currentYear)
+        return {
+          ...prev,
+          status: value,
+          paidFreeYears: hasCurrent
+            ? existing
+            : [...existing, { year: currentYear, amount: paidFreeAnnualFee }],
+        }
+      })
       return
     }
     setMemberData(prev => ({
@@ -189,6 +216,7 @@ export default function AddMember() {
       birthday: null,
       siblingsCount: 0,
       status: "regular",
+      paidFreeYears: [],
       membershipCategory: "category-1",
       joiningReferenceDate: null,
       joiningExtraMonths: "0",
@@ -473,6 +501,22 @@ export default function AddMember() {
                 placeholder="සම්පූර්ණ ලිපිනය ඇතුලත් කරන්න"
               />
             </Grid2>
+
+            {(memberData.status === "paid-free" ||
+              (memberData.paidFreeYears || []).length > 0) && (
+              <Grid2 size={12}>
+                <PaidFreeYearsSection
+                  paidFreeYears={memberData.paidFreeYears}
+                  paidFreeAnnualFee={paidFreeAnnualFee}
+                  onChange={(nextYears) =>
+                    setMemberData((prev) => ({
+                      ...prev,
+                      paidFreeYears: nextYears,
+                    }))
+                  }
+                />
+              </Grid2>
+            )}
 
             {/* Membership Category & Joining Fee Section */}
             <Grid2 size={12}>

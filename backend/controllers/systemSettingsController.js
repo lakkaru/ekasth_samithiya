@@ -4,10 +4,12 @@ const {
   ALLOWED_EXEMPTION_STATUSES,
   DEFAULT_EXEMPTION_SETTINGS,
   DEFAULT_JOINING_FEE_SETTINGS,
+  DEFAULT_PAID_FREE_ANNUAL_FEE,
   normalizeJoiningFeeConfig,
   clearSettingCache,
   getExemptionSettings: fetchCachedExemptionSettings,
   getJoiningFeeSettings: fetchCachedJoiningFeeSettings,
+  getPaidFreeAnnualFee: fetchCachedPaidFreeAnnualFee,
 } = require("../utils/settingsHelper");
 
 // Helper function to get AdminUser ObjectId from JWT member_id
@@ -212,6 +214,13 @@ exports.initializeDefaultSettings = async (req, res) => {
         updatedBy: userId
       },
       {
+        settingName: 'PAID_FREE_ANNUAL_FEE',
+        settingValue: DEFAULT_PAID_FREE_ANNUAL_FEE,
+        settingType: 'financial',
+        description: 'මුදල් ගෙවීම මගින් වාර්ෂික නිදහස් ගාස්තුව (වසරකට)',
+        updatedBy: userId
+      },
+      {
         settingName: 'MEETING_ABSENT_FINE_VALUE',
         settingValue: 500,
         settingType: 'fine',
@@ -412,6 +421,23 @@ exports.getExemptionSettings = async (req, res) => {
     res.status(500).json({
       success: false,
       message: "නිදහස් කිරීම් සැකසුම් ලබා ගැනීමේදී දෝෂයක් ඇති විය"
+    });
+  }
+};
+
+// Get annual paid-free fee setting (accessible to all authenticated users)
+exports.getPaidFreeSettings = async (req, res) => {
+  try {
+    const paidFreeAnnualFee = await fetchCachedPaidFreeAnnualFee();
+    res.status(200).json({
+      success: true,
+      paidFreeAnnualFee,
+    });
+  } catch (error) {
+    console.error("Error getting paid-free fee settings:", error);
+    res.status(500).json({
+      success: false,
+      message: "වාර්ෂික නිදහස් ගාස්තු සැකසුම ලබා ගැනීමේදී දෝෂයක් ඇති විය",
     });
   }
 };
