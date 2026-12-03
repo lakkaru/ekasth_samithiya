@@ -3,6 +3,12 @@ const Loan = require("../models/Loan"); // Adjust the path to the Loan model if 
 const LoanPrinciplePayment = require("../models/LoanPayment"); // Adjust the path to the Loan model if necessary
 const LoanInterestPayment = require("../models/LoanInterestPayment"); // Adjust the path to the Loan model if necessary
 const PenaltyIntPayment = require("../models/LoanPenaltyIntPayment"); // Adjust the path to the Loan model if necessary
+const {
+  getMembershipRuleSettings,
+  computeLoanUnpaidInterestMonths,
+  evaluateLoanSuspension,
+  findGuarantorOverdueSuspensions,
+} = require("../utils/settingsHelper");
 
 //create a loan
 exports.createLoan = async (req, res) => {
@@ -73,45 +79,43 @@ exports.createLoan = async (req, res) => {
 /*** Get all active loans and unpaid months*/
 exports.getActiveLoans = async (req, res) => {
   try {
-    const activeLoans = await Loan.find({
-      loanRemainingAmount: { $gt: 0 },
-    })
-      .populate("memberId", "name member_id")
-      .populate("guarantor1Id", "name member_id")
-      .populate("guarantor2Id", "name member_id")
-      .sort({ loanNumber: 1 });
+    const [activeLoans, rules] = await Promise.all([
+      Loan.find({
+        loanRemainingAmount: { $gt: 0 },
+      })
+        .populate("memberId", "name member_id")
+        .populate("guarantor1Id", "name member_id")
+        .populate("guarantor2Id", "name member_id")
+        .sort({ loanNumber: 1 }),
+      getMembershipRuleSettings(),
+    ]);
 
+    const now = new Date();
     const activeLoansWithInterest = await Promise.all(
       activeLoans.map(async (loan) => {
         const lastInterestPayment = await LoanInterestPayment.findOne({
           loanId: loan._id,
         })
           .sort({ date: -1 })
-          .exec();
+          .select("date")
+          .lean();
 
-        let unpaidDuration = null;
-
-        if (lastInterestPayment) {
-          const lastPaymentDate = new Date(lastInterestPayment.date);
-          const currentDate = new Date();
-          unpaidDuration = Math.ceil(
-            (currentDate.getFullYear() - lastPaymentDate.getFullYear()) * 12 +
-              currentDate.getMonth() -
-              lastPaymentDate.getMonth()
-          );
-        } else {
-          const loanStartDate = new Date(loan.loanDate);
-          const currentDate = new Date();
-          unpaidDuration = Math.ceil(
-            (currentDate.getFullYear() - loanStartDate.getFullYear()) * 12 +
-              currentDate.getMonth() -
-              loanStartDate.getMonth()
-          );
-        }
+        const unpaidDuration = computeLoanUnpaidInterestMonths(
+          loan.loanDate,
+          lastInterestPayment?.date,
+          now
+        );
+        const plainLoan = loan.toObject();
+        const loanSuspension = evaluateLoanSuspension({
+          loan: plainLoan,
+          unpaidInterestMonths: unpaidDuration,
+          rules,
+        });
 
         return {
-          ...loan.toObject(),
+          ...plainLoan,
           unpaidDuration,
+          loanSuspension,
         };
       })
     );
@@ -119,6 +123,10 @@ exports.getActiveLoans = async (req, res) => {
     res.status(200).json({
       success: true,
       activeLoans: activeLoansWithInterest,
+      loanRules: {
+        borrowerThresholdMonths: rules.loanSuspendBorrowerMonths,
+        guarantorThresholdMonths: rules.loanSuspendGuarantorMonths,
+      },
     });
   } catch (error) {
     // console.error("Error fetching active loans:", error);
@@ -235,24 +243,33 @@ exports.getLoanOfMember = async (req, res) => {
     // };
     // -------------------------------------------------------------
 
-    const loan = await Loan.find({ memberId, loanRemainingAmount: { $gt: 0 } })
-      .populate({
-        path: "memberId",
-        select: "member_id name mobile",
-      })
-      .populate({
-        path: "guarantor1Id",
-        select: "member_id name mobile",
-      })
-      .populate({
-        path: "guarantor2Id",
-        select: "member_id name mobile",
-      });
+    const rules = await getMembershipRuleSettings();
+    const [loan, guarantorSuspensions] = await Promise.all([
+      Loan.find({ memberId, loanRemainingAmount: { $gt: 0 } })
+        .populate({
+          path: "memberId",
+          select: "member_id name mobile",
+        })
+        .populate({
+          path: "guarantor1Id",
+          select: "member_id name mobile",
+        })
+        .populate({
+          path: "guarantor2Id",
+          select: "member_id name mobile",
+        }),
+      findGuarantorOverdueSuspensions({
+        memberObjectId: memberId,
+        LoanModel: Loan,
+        LoanInterestPaymentModel: LoanInterestPayment,
+        rules,
+      }),
+    ]);
     let principlePayments = [];
     let interestPayments = [];
     let penaltyIntPayments = [];
     let lastIntPaymentDate = "";
-    if (loan) {
+    if (loan && loan.length > 0) {
       principlePayments = await LoanPrinciplePayment.find({
         loanId: loan[0]?._id,
       }).select("date amount");
@@ -313,12 +330,30 @@ exports.getLoanOfMember = async (req, res) => {
         ) || 0,
     }));
 
+    const activeLoan = loan[0] || null;
+    const unpaidInterestMonths = activeLoan
+      ? computeLoanUnpaidInterestMonths(activeLoan.loanDate, lastIntPaymentDate?.date)
+      : 0;
+    const loanSuspension = activeLoan
+      ? evaluateLoanSuspension({
+          loan: activeLoan.toObject ? activeLoan.toObject() : activeLoan,
+          unpaidInterestMonths,
+          rules,
+        })
+      : null;
+
     // Send the grouped payments in the response
     res.status(200).json({
       success: true,
-      loan: loan[0],
+      loan: activeLoan,
       groupedPayments,
       lastIntPaymentDate,
+      loanSuspension,
+      guarantorSuspensions,
+      loanRules: {
+        borrowerThresholdMonths: rules.loanSuspendBorrowerMonths,
+        guarantorThresholdMonths: rules.loanSuspendGuarantorMonths,
+      },
     });
   } catch (error) {
     console.error("Error fetching loan payments:", error);

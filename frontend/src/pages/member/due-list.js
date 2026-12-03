@@ -2,11 +2,13 @@ import React, { useState, useEffect } from "react"
 import {
     Box,
     Button,
+    Chip,
     Typography,
     Alert,
     Snackbar,
     Paper,
     CircularProgress,
+    Tooltip,
 } from "@mui/material"
 import {
     AttachMoney as MoneyIcon,
@@ -32,6 +34,7 @@ export default function DueList() {
     const [alert, setAlert] = useState({ open: false, message: "", severity: "success" })
     const [loading, setLoading] = useState(false)
     const [members, setMembers] = useState([])
+    const [standingFilter, setStandingFilter] = useState("all")
 
     const handleAuthStateChange = ({ isAuthenticated, roles }) => {
         setIsAuthenticated(isAuthenticated)
@@ -108,8 +111,17 @@ export default function DueList() {
         )
     }
 
+    const suspendedCount = members.filter(m => m.membershipStanding?.standing === "suspended").length
+    const terminatedCount = members.filter(m => m.membershipStanding?.standing === "terminated").length
+
+    const filteredMembers = members.filter((m) => {
+        if (standingFilter === "suspended") return m.membershipStanding?.standing === "suspended"
+        if (standingFilter === "terminated") return m.membershipStanding?.standing === "terminated"
+        return true
+    })
+
     // Map member data for table display with color coding
-    const tableData = members.map(member => {
+    const tableData = filteredMembers.map(member => {
         const isDue = member.dueWithoutLoan > 0
         const isExtra = member.dueWithoutLoan < 0
 
@@ -127,9 +139,52 @@ export default function DueList() {
             statusText = 'ඉතිරි'
         }
 
+        const standingObj = member.membershipStanding
+        const hasAlertStanding = standingObj && standingObj.standing !== "active"
+        const fullReasonsTooltip = hasAlertStanding
+            ? (standingObj.reasons || []).map((r) => `• ${r.text}`).join("\n")
+            : ""
+        const primaryReason = hasAlertStanding ? standingObj.reasons?.[0]?.text : ""
+
         return {
             member_id: member.member_id,
-            name: member.name,
+            name: (
+                <Box>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                        <span>{member.name}</span>
+                        {hasAlertStanding && (
+                            <Tooltip
+                                title={<span style={{ whiteSpace: 'pre-line' }}>{fullReasonsTooltip}</span>}
+                                arrow
+                            >
+                                <Chip
+                                    size="small"
+                                    color={standingObj.isTerminated ? "error" : "warning"}
+                                    label={standingObj.isTerminated ? "අහෝසි" : "අත්හිටුවා ඇත"}
+                                    sx={{ height: 20, fontSize: "0.7rem", fontWeight: 700 }}
+                                />
+                            </Tooltip>
+                        )}
+                    </Box>
+                    {primaryReason && (
+                        <Typography
+                            variant="caption"
+                            display="block"
+                            sx={{
+                                color: standingObj.isTerminated ? "#c62828" : "#e65100",
+                                fontSize: "0.72rem",
+                                lineHeight: 1.25,
+                                mt: 0.25,
+                            }}
+                        >
+                            {primaryReason}
+                            {(standingObj.reasons || []).length > 1
+                                ? ` (+${standingObj.reasons.length - 1})`
+                                : ""}
+                        </Typography>
+                    )}
+                </Box>
+            ),
             status: (
                 <Box sx={{ color: statusColor, fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 0.5 }}>
                     <span>{statusEmoji}</span>
@@ -154,30 +209,35 @@ export default function DueList() {
         }
     })
 
-    // Calculate summary statistics
-    const totalMembershipDue = members.reduce((sum, m) => sum + (m.membershipDue || 0), 0)
+    // Calculate summary statistics across all members
     const membershipDueTotal = members
         .filter(m => (m.membershipDue || 0) > 0)
         .reduce((sum, m) => sum + m.membershipDue, 0)
-    const membershipExtraTotal = members
-        .filter(m => (m.membershipDue || 0) < 0)
-        .reduce((sum, m) => sum + Math.abs(m.membershipDue), 0)
-    const totalFineDue = members.reduce((sum, m) => sum + (m.fineDue || 0), 0)
     const fineDueTotal = members
         .filter(m => (m.fineDue || 0) > 0)
         .reduce((sum, m) => sum + m.fineDue, 0)
-    const fineExtraTotal = members
-        .filter(m => (m.fineDue || 0) < 0)
-        .reduce((sum, m) => sum + Math.abs(m.fineDue), 0)
     const totalDue = members.filter(m => m.dueWithoutLoan > 0).reduce((sum, m) => sum + m.dueWithoutLoan, 0)
     const totalExtra = members.filter(m => m.dueWithoutLoan < 0).reduce((sum, m) => sum + Math.abs(m.dueWithoutLoan), 0)
-    const netDueWithoutLoan = totalDue - totalExtra
     const totalLoanInstallment = members.reduce((sum, m) => sum + (m.loanInstallment || 0), 0)
     const grandTotalDue = totalDue + totalLoanInstallment
     const membersWithLoans = members.filter(m => (m.loanInstallment || 0) > 0).length
     const dueCount = members.filter(m => m.dueWithoutLoan > 0).length
     const extraCount = members.filter(m => m.dueWithoutLoan < 0).length
     const zeroCount = members.filter(m => m.dueWithoutLoan === 0).length
+
+    // Footer sums for currently filtered table rows
+    const sumPositive = (arr, fn) => arr.reduce((s, m) => { const v = fn(m); return v > 0 ? s + v : s }, 0)
+    const sumNegativeAbs = (arr, fn) => arr.reduce((s, m) => { const v = fn(m); return v < 0 ? s + Math.abs(v) : s }, 0)
+    const filteredMembershipDueTotal = sumPositive(filteredMembers, m => m.membershipDue || 0)
+    const filteredMembershipExtraTotal = sumNegativeAbs(filteredMembers, m => m.membershipDue || 0)
+    const filteredTotalMembershipDue = filteredMembers.reduce((s, m) => s + (m.membershipDue || 0), 0)
+    const filteredFineDueTotal = sumPositive(filteredMembers, m => m.fineDue || 0)
+    const filteredFineExtraTotal = sumNegativeAbs(filteredMembers, m => m.fineDue || 0)
+    const filteredTotalFineDue = filteredMembers.reduce((s, m) => s + (m.fineDue || 0), 0)
+    const filteredTotalDue = sumPositive(filteredMembers, m => m.dueWithoutLoan || 0)
+    const filteredTotalExtra = sumNegativeAbs(filteredMembers, m => m.dueWithoutLoan || 0)
+    const filteredNetDueWithoutLoan = filteredTotalDue - filteredTotalExtra
+    const filteredTotalLoanInstallment = filteredMembers.reduce((s, m) => s + (m.loanInstallment || 0), 0)
 
     const renderNetFooterCell = (netValue) => {
         if (netValue === 0) return formatCurrency(0)
@@ -204,10 +264,10 @@ export default function DueList() {
             member_id: "",
             name: "මුළු හිඟ (Due)",
             status: "",
-            membershipDue: membershipDueTotal > 0 ? formatCurrency(membershipDueTotal) : "-",
-            fineDue: fineDueTotal > 0 ? formatCurrency(fineDueTotal) : "-",
-            amount: totalDue > 0 ? formatCurrency(totalDue) : "-",
-            loanInstallment: totalLoanInstallment > 0 ? formatCurrency(totalLoanInstallment) : "-",
+            membershipDue: filteredMembershipDueTotal > 0 ? formatCurrency(filteredMembershipDueTotal) : "-",
+            fineDue: filteredFineDueTotal > 0 ? formatCurrency(filteredFineDueTotal) : "-",
+            amount: filteredTotalDue > 0 ? formatCurrency(filteredTotalDue) : "-",
+            loanInstallment: filteredTotalLoanInstallment > 0 ? formatCurrency(filteredTotalLoanInstallment) : "-",
             rowSx: {
                 backgroundColor: "#c62828",
                 borderTop: "3px solid #263238",
@@ -221,9 +281,9 @@ export default function DueList() {
             member_id: "",
             name: "මුළු ඉතිරි (Remaining)",
             status: "",
-            membershipDue: membershipExtraTotal > 0 ? formatCurrency(membershipExtraTotal) : "-",
-            fineDue: fineExtraTotal > 0 ? formatCurrency(fineExtraTotal) : "-",
-            amount: totalExtra > 0 ? formatCurrency(totalExtra) : "-",
+            membershipDue: filteredMembershipExtraTotal > 0 ? formatCurrency(filteredMembershipExtraTotal) : "-",
+            fineDue: filteredFineExtraTotal > 0 ? formatCurrency(filteredFineExtraTotal) : "-",
+            amount: filteredTotalExtra > 0 ? formatCurrency(filteredTotalExtra) : "-",
             loanInstallment: "-",
             rowSx: {
                 backgroundColor: "#2e7d32",
@@ -238,10 +298,10 @@ export default function DueList() {
             member_id: "",
             name: "ශුද්ධ එකතුව",
             status: "",
-            membershipDue: renderNetFooterCell(totalMembershipDue),
-            fineDue: renderNetFooterCell(totalFineDue),
-            amount: renderNetFooterCell(netDueWithoutLoan),
-            loanInstallment: totalLoanInstallment > 0 ? formatCurrency(totalLoanInstallment) : "-",
+            membershipDue: renderNetFooterCell(filteredTotalMembershipDue),
+            fineDue: renderNetFooterCell(filteredTotalFineDue),
+            amount: renderNetFooterCell(filteredNetDueWithoutLoan),
+            loanInstallment: filteredTotalLoanInstallment > 0 ? formatCurrency(filteredTotalLoanInstallment) : "-",
             rowSx: {
                 backgroundColor: "#00695c",
                 borderTop: "2px solid rgba(255, 255, 255, 0.4)",
@@ -305,6 +365,14 @@ export default function DueList() {
                                 <Typography variant="body2" color="text.secondary">හිඟ නැති සාමාජිකයන්</Typography>
                                 <Typography variant="h6">⚪ {zeroCount} කි</Typography>
                             </Box>
+                            <Box>
+                                <Typography variant="body2" color="text.secondary">තාවකාලිකව අත්හිටුවන ලද</Typography>
+                                <Typography variant="h6" sx={{ color: '#e65100' }}>⚠️ {suspendedCount} කි</Typography>
+                            </Box>
+                            <Box>
+                                <Typography variant="body2" color="text.secondary">අහෝසි වී ඇති</Typography>
+                                <Typography variant="h6" sx={{ color: '#c62828' }}>⛔ {terminatedCount} කි</Typography>
+                            </Box>
                         </Box>
                         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, mt: 2, pt: 2, borderTop: '1px solid #ddd' }}>
                             <Box>
@@ -340,8 +408,28 @@ export default function DueList() {
                         </Box>
                     </Paper>
 
-                    {/* Refresh Button */}
-                    <Box sx={{ marginBottom: "20px", display: 'flex', justifyContent: 'flex-end' }}>
+                    {/* Filter & Refresh Bar */}
+                    <Box sx={{ marginBottom: "20px", display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
+                        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                            <Chip
+                                label={`සියල්ල (${members.length})`}
+                                color={standingFilter === "all" ? "primary" : "default"}
+                                variant={standingFilter === "all" ? "filled" : "outlined"}
+                                onClick={() => setStandingFilter("all")}
+                            />
+                            <Chip
+                                label={`තාවකාලිකව අත්හිටුවන ලද (${suspendedCount})`}
+                                color={standingFilter === "suspended" ? "warning" : "default"}
+                                variant={standingFilter === "suspended" ? "filled" : "outlined"}
+                                onClick={() => setStandingFilter("suspended")}
+                            />
+                            <Chip
+                                label={`අහෝසි වී ඇති (${terminatedCount})`}
+                                color={standingFilter === "terminated" ? "error" : "default"}
+                                variant={standingFilter === "terminated" ? "filled" : "outlined"}
+                                onClick={() => setStandingFilter("terminated")}
+                            />
+                        </Box>
                         <Button
                             variant="contained"
                             color="primary"

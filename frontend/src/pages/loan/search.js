@@ -61,6 +61,8 @@ export default function Search() {
   const [memberInputId, setMemberInputId] = useState("")
   const [member, setMember] = useState(null)
   const [loan, setLoan] = useState(null)
+  const [loanSuspension, setLoanSuspension] = useState(null)
+  const [guarantorSuspensions, setGuarantorSuspensions] = useState([])
   const [earlyPayments, setEarlyPayments] = useState([])
   const [paymentDate, setPaymentDate] = useState(dayjs())
   const [paymentAmount, setPaymentAmount] = useState("")
@@ -206,6 +208,8 @@ export default function Search() {
           )
 
           const loanData = loanResponse?.loan
+          setLoanSuspension(loanResponse?.loanSuspension || null)
+          setGuarantorSuspensions(loanResponse?.guarantorSuspensions || [])
 
           if (loanData) {
             const allPayments = loanResponse?.groupedPayments || []
@@ -273,6 +277,8 @@ export default function Search() {
     setMemberInputId(e.target.value)
     setMember(null)
     setLoan(null)
+    setLoanSuspension(null)
+    setGuarantorSuspensions([])
     setPaymentDate(dayjs())
   }
   const handleDateChange = newDate => {
@@ -475,6 +481,24 @@ export default function Search() {
           </Card>
         )}
 
+        {/* Guarantor Temporary Suspension Warning (shown even if member has no active loan) */}
+        {!loading && member && guarantorSuspensions.length > 0 && (
+          <Alert severity="error" sx={{ borderRadius: 2, mb: 3 }}>
+            <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
+              ඇපකරුවෙකු වීම නිසා සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත
+            </Typography>
+            <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
+              {guarantorSuspensions.map((g, idx) => (
+                <li key={idx}>
+                  <Typography variant="body2">
+                    ඇප වූ සාමාජික #{g.borrowerMemberId} ({g.borrowerName}) ණය අංක {g.loanNumber} සඳහා මාස {g.unpaidInterestMonths} ක් පොලිය ගෙවා නොමැත (සීමාව: මාස {g.thresholdMonths}+)
+                  </Typography>
+                </li>
+              ))}
+            </Box>
+          </Alert>
+        )}
+
         {/* No Loan Found */}
         {!loading && member && !loan && (
           <Alert severity="info" sx={{ borderRadius: 2, mb: 3 }}>
@@ -485,6 +509,32 @@ export default function Search() {
                 නොහැකි විය.
               </Typography>
             </Box>
+          </Alert>
+        )}
+
+        {/* Borrower Temporary Suspension Warning */}
+        {!loading && member && loan && loanSuspension?.borrowerSuspended && (
+          <Alert
+            severity={loanSuspension.guarantorsSuspended ? "error" : "warning"}
+            sx={{ borderRadius: 2, mb: 3 }}
+          >
+            <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
+              {loanSuspension.guarantorsSuspended
+                ? "ණය පොලිය මාස 6+ නොගෙවීම හේතුවෙන් ණයකරු හා ඇපකරුවන් ගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත"
+                : `ණය පොලිය මාස ${loanSuspension.unpaidInterestMonths} ක් නොගෙවීම හේතුවෙන් සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත`}
+            </Typography>
+            <Typography variant="body2">
+              ණයකරු: #{member.member_id} {member.name} — නොගෙවූ පොලී මාස: {loanSuspension.unpaidInterestMonths} (සීමාව: මාස {loanSuspension.borrowerThresholdMonths}+)
+            </Typography>
+            {loanSuspension.guarantorsSuspended && (
+              <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }}>
+                සාමාජිකත්වය තාවකාලිකව අත්හිටුවූ ඇපකරුවන් (මාස {loanSuspension.guarantorThresholdMonths}+):{" "}
+                {[loan.guarantor1Id, loan.guarantor2Id]
+                  .filter(Boolean)
+                  .map(g => `#${g.member_id} ${g.name}`)
+                  .join(", ")}
+              </Typography>
+            )}
           </Alert>
         )}
 
@@ -501,6 +551,7 @@ export default function Search() {
                       alignItems: "center",
                       gap: 2,
                       mb: 3,
+                      flexWrap: "wrap",
                     }}
                   >
                     <Avatar sx={{ bgcolor: "#4caf50", width: 40, height: 40 }}>
@@ -512,6 +563,14 @@ export default function Search() {
                     >
                       සාමාජික තොරතුරු
                     </Typography>
+                    {(loanSuspension?.borrowerSuspended || guarantorSuspensions.length > 0) && (
+                      <Chip
+                        size="small"
+                        color={loanSuspension?.guarantorsSuspended || guarantorSuspensions.length > 0 ? "error" : "warning"}
+                        label="සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත"
+                        sx={{ fontWeight: "bold" }}
+                      />
+                    )}
                   </Box>
 
                   <Grid2 container spacing={3}>
@@ -608,11 +667,11 @@ export default function Search() {
                     <Grid2 xs={12} md={4}>
                       <Paper
                         elevation={1}
-                        sx={{ p: 3, borderRadius: 2, bgcolor: "#e3f2fd" }}
+                        sx={{ p: 3, borderRadius: 2, bgcolor: loanSuspension?.guarantorsSuspended ? "#ffebee" : "#e3f2fd" }}
                       >
                         <Typography
                           variant="subtitle2"
-                          sx={{ fontWeight: "bold", color: "#1976d2", mb: 2 }}
+                          sx={{ fontWeight: "bold", color: loanSuspension?.guarantorsSuspended ? "#c62828" : "#1976d2", mb: 2 }}
                         >
                           ඇපකරුවන්
                         </Typography>
@@ -620,13 +679,18 @@ export default function Search() {
                           <Typography variant="caption" color="textSecondary">
                             පළමු ඇපකරු
                           </Typography>
-                          <Typography
-                            variant="body2"
-                            sx={{ fontWeight: "medium" }}
-                          >
-                            {loan?.guarantor1Id.member_id} -{" "}
-                            {loan?.guarantor1Id.name}
-                          </Typography>
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
+                            <Typography
+                              variant="body2"
+                              sx={{ fontWeight: "medium" }}
+                            >
+                              {loan?.guarantor1Id.member_id} -{" "}
+                              {loan?.guarantor1Id.name}
+                            </Typography>
+                            {loanSuspension?.guarantorsSuspended && (
+                              <Chip size="small" color="error" label="සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත" sx={{ height: 20, fontSize: "0.68rem", fontWeight: 700 }} />
+                            )}
+                          </Box>
                           <Typography variant="caption" color="textSecondary">
                             {loan?.guarantor1Id.mobile}
                           </Typography>
@@ -635,13 +699,18 @@ export default function Search() {
                           <Typography variant="caption" color="textSecondary">
                             දෙවන ඇපකරු
                           </Typography>
-                          <Typography
-                            variant="body2"
-                            sx={{ fontWeight: "medium" }}
-                          >
-                            {loan?.guarantor2Id.member_id} -{" "}
-                            {loan?.guarantor2Id.name}
-                          </Typography>
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
+                            <Typography
+                              variant="body2"
+                              sx={{ fontWeight: "medium" }}
+                            >
+                              {loan?.guarantor2Id.member_id} -{" "}
+                              {loan?.guarantor2Id.name}
+                            </Typography>
+                            {loanSuspension?.guarantorsSuspended && (
+                              <Chip size="small" color="error" label="සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත" sx={{ height: 20, fontSize: "0.68rem", fontWeight: 700 }} />
+                            )}
+                          </Box>
                           <Typography variant="caption" color="textSecondary">
                             {loan?.guarantor2Id.mobile}
                           </Typography>

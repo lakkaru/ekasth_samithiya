@@ -5,6 +5,7 @@ const {
   DEFAULT_EXEMPTION_SETTINGS,
   DEFAULT_JOINING_FEE_SETTINGS,
   DEFAULT_PAID_FREE_ANNUAL_FEE,
+  DEFAULT_MEMBERSHIP_RULE_SETTINGS,
   normalizeJoiningFeeConfig,
   clearSettingCache,
   getExemptionSettings: fetchCachedExemptionSettings,
@@ -122,6 +123,15 @@ exports.updateSetting = async (req, res) => {
         });
       }
       normalizedValue = normalizeJoiningFeeConfig(settingName, settingValue);
+    } else if (existingSetting.settingType === 'membership_rules') {
+      const parsed = Number(settingValue);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        return res.status(400).json({
+          success: false,
+          message: "මෙම සැකසුම සඳහා 1 හෝ ඊට වැඩි පූර්ණ සංඛ්‍යාවක් ඇතුළත් කළ යුතුය",
+        });
+      }
+      normalizedValue = parsed;
     }
 
     // Update the setting
@@ -296,6 +306,48 @@ exports.initializeDefaultSettings = async (req, res) => {
         settingType: 'joining_fee',
         description: 'නව සාමාජිකත්ව කාණ්ඩය 03 (පිට ප්‍රදේශයකින් පැමිණ පදිංචි වීම)',
         updatedBy: userId
+      },
+      {
+        settingName: 'SUSPEND_CONSECUTIVE_MEETING_ABSENTS',
+        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_CONSECUTIVE_MEETING_ABSENTS,
+        settingType: 'membership_rules',
+        description: 'සාමාජිකත්වය තාවකාලිකව අත්හිටුවන එක දිගට මහා සභා නොපැමිණීම් ගණන',
+        updatedBy: userId
+      },
+      {
+        settingName: 'TERMINATE_ADDITIONAL_MEETING_ABSENTS',
+        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.TERMINATE_ADDITIONAL_MEETING_ABSENTS,
+        settingType: 'membership_rules',
+        description: 'අත්හිටුවීමෙන් පසු සාමාජිකත්වය අහෝසි වන අමතර මහා සභා නොපැමිණීම් ගණන',
+        updatedBy: userId
+      },
+      {
+        settingName: 'SUSPEND_ARREARS_MONTHLY_MULTIPLIER',
+        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_ARREARS_MONTHLY_MULTIPLIER,
+        settingType: 'membership_rules',
+        description: 'සාමාජිකත්වය තාවකාලිකව අත්හිටුවන මුළු හිඟ මුදල් සීමාව (මාසික ගාස්තුවේ ගුණකය)',
+        updatedBy: userId
+      },
+      {
+        settingName: 'JOINING_FEE_GRACE_MEETINGS',
+        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.JOINING_FEE_GRACE_MEETINGS,
+        settingType: 'membership_rules',
+        description: 'ඇතුළත් වීමේ ගාස්තුව ගෙවා අවසන් කිරීමට ලැබෙන මහා සභා වාර ගණන (අහෝසි සීමාව)',
+        updatedBy: userId
+      },
+      {
+        settingName: 'LOAN_SUSPEND_BORROWER_MONTHS',
+        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS,
+        settingType: 'membership_rules',
+        description: 'ණය ගැතියාගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවන නොගෙවූ පොලී මාස ගණන',
+        updatedBy: userId
+      },
+      {
+        settingName: 'LOAN_SUSPEND_GUARANTOR_MONTHS',
+        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS,
+        settingType: 'membership_rules',
+        description: 'ණය ගැතියා හා ඇපකරුවන්ගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවන නොගෙවූ පොලී මාස ගණන',
+        updatedBy: userId
       }
     ];
     
@@ -332,7 +384,7 @@ exports.initializeDefaultSettings = async (req, res) => {
 exports.getSettingsByType = async (req, res) => {
   try {
     const { type } = req.params;
-    const validTypes = ['financial', 'fine', 'exemption', 'joining_fee', 'general'];
+    const validTypes = ['financial', 'fine', 'exemption', 'joining_fee', 'membership_rules', 'general'];
     
     if (!validTypes.includes(type)) {
       return res.status(400).json({ 

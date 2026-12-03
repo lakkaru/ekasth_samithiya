@@ -78,13 +78,14 @@ export default function ActiveLoans() {
 
   // Calculate statistics
   const calculateStats = () => {
-    if (!activeLoans.length) return { totalLoans: 0, totalAmount: 0, totalRemaining: 0, overdue: 0 }
+    if (!activeLoans.length) return { totalLoans: 0, totalAmount: 0, totalRemaining: 0, overdue: 0, guarantorSuspendedCount: 0 }
     
     return {
       totalLoans: activeLoans.length,
       totalAmount: activeLoans.reduce((sum, loan) => sum + (loan.loanAmount || 0), 0),
       totalRemaining: activeLoans.reduce((sum, loan) => sum + (loan.loanRemainingAmount || 0), 0),
-      overdue: activeLoans.filter(loan => (loan.unpaidDuration || 0) > 2).length
+      overdue: activeLoans.filter(loan => loan.loanSuspension?.borrowerSuspended ?? ((loan.unpaidDuration || 0) >= 3)).length,
+      guarantorSuspendedCount: activeLoans.filter(loan => loan.loanSuspension?.guarantorsSuspended).length,
     }
   }
 
@@ -276,8 +277,13 @@ export default function ActiveLoans() {
                       {loading ? <Skeleton width={40} /> : stats.overdue}
                     </Typography>
                     <Typography variant="body2" color="textSecondary">
-                      පසුගිය ණය
+                      සාමාජිකත්වය අත්හිටුවූ ණය
                     </Typography>
+                    {!loading && stats.guarantorSuspendedCount > 0 && (
+                      <Typography variant="caption" color="error" display="block" sx={{ fontWeight: 600 }}>
+                        ඇපකරුවන්ගේද සාමාජිකත්වය අත්හිටුවූ: {stats.guarantorSuspendedCount}
+                      </Typography>
+                    )}
                   </Box>
                 </Box>
               </CardContent>
@@ -297,6 +303,7 @@ export default function ActiveLoans() {
                   <strong>සටහන:</strong> ණය කාලය මාස 10ක් ඉක්මවන සාමාජිකයින් 
                   <span style={{ color: '#9c27b0', fontWeight: 'bold' }}> ජම්බු </span> 
                   පැහැයෙන් හඳුන්වනු ලබයි. එවැනි ණය සම්පූර්ණ කිරීමෙන් පසු සාමාජිකයා වසරක් නව ණය සඳහා තහනම් වේ.
+                  {' '}එසේම පොලිය මාස 3+ නොගෙවූ විට ණයකරුගේද, මාස 6+ නොගෙවූ විට ඇපකරුවන්ගේද සාමාජිකත්වය තාවකාලිකව අත්හිටුවනු ලැබේ.
                 </Typography>
               </Alert>
             </Box>
@@ -364,6 +371,12 @@ export default function ActiveLoans() {
                       const loanStartDate = dayjs(loan.loanDate)
                       const currentDate = dayjs()
                       const totalDurationMonths = currentDate.diff(loanStartDate, 'month')
+                      const borrowerSuspended = loan.loanSuspension?.borrowerSuspended ?? (loan.unpaidDuration >= 3)
+                      const guarantorsSuspended = Boolean(loan.loanSuspension?.guarantorsSuspended)
+                      const suspendedGuarantorList = [loan.guarantor1Id, loan.guarantor2Id]
+                        .filter(Boolean)
+                        .map(g => `#${g.member_id || ''} ${g.name || ''}`.trim())
+                        .join(', ')
                       
                       return (
                         <Fade in={true} timeout={300 + index * 50} key={index}>
@@ -376,7 +389,8 @@ export default function ActiveLoans() {
                               },
                               backgroundColor: (totalDurationMonths > 10) ? 'rgba(156, 39, 176, 0.1)' : 'transparent',
                               borderLeft: (totalDurationMonths > 10) ? '4px solid #9c27b0' :
-                                         (loan.unpaidDuration > 2) ? '4px solid #f44336' : 
+                                         guarantorsSuspended ? '4px solid #d32f2f' :
+                                         borrowerSuspended ? '4px solid #ed6c02' :
                                          (loan.loanRemainingAmount === 0) ? '4px solid #4caf50' : '4px solid transparent',
                               border: (totalDurationMonths > 10) ? '2px solid rgba(156, 39, 176, 0.3)' : 'none'
                             }}
@@ -405,9 +419,26 @@ export default function ActiveLoans() {
                               <Avatar sx={{ width: 32, height: 32, bgcolor: '#1976d2', fontSize: '0.875rem' }}>
                                 {(loan.memberId?.name || 'N').charAt(0).toUpperCase()}
                               </Avatar>
-                              <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
-                                {loan.memberId?.name || 'N/A'}
-                              </Typography>
+                              <Box>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                                  <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
+                                    {loan.memberId?.name || 'N/A'}
+                                  </Typography>
+                                  {borrowerSuspended && (
+                                    <Chip
+                                      size="small"
+                                      color={guarantorsSuspended ? "error" : "warning"}
+                                      label="සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත"
+                                      sx={{ height: 20, fontSize: '0.7rem', fontWeight: 700 }}
+                                    />
+                                  )}
+                                </Box>
+                                {guarantorsSuspended && suspendedGuarantorList && (
+                                  <Typography variant="caption" color="error" display="block" sx={{ fontWeight: 600, mt: 0.25 }}>
+                                    ඇපකරුවන්ගේද සාමාජිකත්වය අත්හිටුවා ඇත: {suspendedGuarantorList}
+                                  </Typography>
+                                )}
+                              </Box>
                             </Box>
                           </TableCell>
                           <TableCell align="right">
@@ -429,10 +460,10 @@ export default function ActiveLoans() {
                           <TableCell align="center">
                             <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
                               <Chip
-                                label={`${loan.unpaidDuration} `}
+                                label={`මාස ${loan.unpaidDuration}`}
                                 size="small"
-                                color={loan.unpaidDuration > 2 ? 'error' : loan.unpaidDuration > 1 ? 'warning' : 'success'}
-                                icon={loan.unpaidDuration > 2 ? <WarningIcon /> : <CheckCircleIcon />}
+                                color={guarantorsSuspended ? 'error' : borrowerSuspended ? 'warning' : 'success'}
+                                icon={borrowerSuspended ? <WarningIcon /> : <CheckCircleIcon />}
                                 sx={{ fontWeight: 'bold' }}
                               />
                               {totalDurationMonths > 10 && (

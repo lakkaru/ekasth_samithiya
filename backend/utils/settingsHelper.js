@@ -110,6 +110,15 @@ const JOINING_FEE_SETTING_MAP = {
 
 const DEFAULT_PAID_FREE_ANNUAL_FEE = 15000;
 
+const DEFAULT_MEMBERSHIP_RULE_SETTINGS = {
+  SUSPEND_CONSECUTIVE_MEETING_ABSENTS: 4,
+  TERMINATE_ADDITIONAL_MEETING_ABSENTS: 3,
+  SUSPEND_ARREARS_MONTHLY_MULTIPLIER: 20,
+  JOINING_FEE_GRACE_MEETINGS: 3,
+  LOAN_SUSPEND_BORROWER_MONTHS: 3,
+  LOAN_SUSPEND_GUARANTOR_MONTHS: 6,
+};
+
 // Get setting value with caching
 const getSettingValue = async (settingName, fallbackEnvVar = null, defaultValue = null) => {
   try {
@@ -528,12 +537,359 @@ const calculateJoiningFee = ({
   };
 };
 
+// Parse positive integer setting safely with fallback
+const toPositiveInt = (val, fallback) => {
+  const num = parseInt(val, 10);
+  return Number.isInteger(num) && num >= 1 ? num : fallback;
+};
+
+// Fetch constitution-based suspension & termination thresholds from System Settings
+const getMembershipRuleSettings = async () => {
+  try {
+    const [
+      suspendAbsents,
+      terminateExtraAbsents,
+      arrearsMultiplier,
+      joiningGraceMeetings,
+      loanBorrowerMonths,
+      loanGuarantorMonths,
+    ] = await Promise.all([
+      getSettingValue('SUSPEND_CONSECUTIVE_MEETING_ABSENTS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_CONSECUTIVE_MEETING_ABSENTS),
+      getSettingValue('TERMINATE_ADDITIONAL_MEETING_ABSENTS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.TERMINATE_ADDITIONAL_MEETING_ABSENTS),
+      getSettingValue('SUSPEND_ARREARS_MONTHLY_MULTIPLIER', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_ARREARS_MONTHLY_MULTIPLIER),
+      getSettingValue('JOINING_FEE_GRACE_MEETINGS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.JOINING_FEE_GRACE_MEETINGS),
+      getSettingValue('LOAN_SUSPEND_BORROWER_MONTHS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS),
+      getSettingValue('LOAN_SUSPEND_GUARANTOR_MONTHS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS),
+    ]);
+
+    return {
+      suspendConsecutiveMeetingAbsents: toPositiveInt(
+        suspendAbsents,
+        DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_CONSECUTIVE_MEETING_ABSENTS
+      ),
+      terminateAdditionalMeetingAbsents: toPositiveInt(
+        terminateExtraAbsents,
+        DEFAULT_MEMBERSHIP_RULE_SETTINGS.TERMINATE_ADDITIONAL_MEETING_ABSENTS
+      ),
+      suspendArrearsMonthlyMultiplier: toPositiveInt(
+        arrearsMultiplier,
+        DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_ARREARS_MONTHLY_MULTIPLIER
+      ),
+      joiningFeeGraceMeetings: toPositiveInt(
+        joiningGraceMeetings,
+        DEFAULT_MEMBERSHIP_RULE_SETTINGS.JOINING_FEE_GRACE_MEETINGS
+      ),
+      loanSuspendBorrowerMonths: toPositiveInt(
+        loanBorrowerMonths,
+        DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS
+      ),
+      loanSuspendGuarantorMonths: toPositiveInt(
+        loanGuarantorMonths,
+        DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS
+      ),
+    };
+  } catch (error) {
+    return {
+      suspendConsecutiveMeetingAbsents: DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_CONSECUTIVE_MEETING_ABSENTS,
+      terminateAdditionalMeetingAbsents: DEFAULT_MEMBERSHIP_RULE_SETTINGS.TERMINATE_ADDITIONAL_MEETING_ABSENTS,
+      suspendArrearsMonthlyMultiplier: DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_ARREARS_MONTHLY_MULTIPLIER,
+      joiningFeeGraceMeetings: DEFAULT_MEMBERSHIP_RULE_SETTINGS.JOINING_FEE_GRACE_MEETINGS,
+      loanSuspendBorrowerMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS,
+      loanSuspendGuarantorMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS,
+    };
+  }
+};
+
+// Evaluate live membership standing ('active' | 'suspended' | 'terminated') against
+// constitution rules without mutating persisted member.status.
+const evaluateMembershipStanding = ({
+  member,
+  isMeetingExempt = false,
+  currentMonthlyRate = 300,
+  dueWithoutLoan = 0,
+  currentFineDue = 0,
+  totalFinePaidAllTime = 0,
+  meetingDates = [],
+  borrowerLoan = null,
+  guarantorOverdueLoans = [],
+  rules = null,
+}) => {
+  const cfg = rules || {
+    suspendConsecutiveMeetingAbsents: DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_CONSECUTIVE_MEETING_ABSENTS,
+    terminateAdditionalMeetingAbsents: DEFAULT_MEMBERSHIP_RULE_SETTINGS.TERMINATE_ADDITIONAL_MEETING_ABSENTS,
+    suspendArrearsMonthlyMultiplier: DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_ARREARS_MONTHLY_MULTIPLIER,
+    joiningFeeGraceMeetings: DEFAULT_MEMBERSHIP_RULE_SETTINGS.JOINING_FEE_GRACE_MEETINGS,
+    loanSuspendBorrowerMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS,
+    loanSuspendGuarantorMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS,
+  };
+
+  const reasons = [];
+  if (!member) {
+    return { standing: 'active', isTerminated: false, isSuspended: false, reasons };
+  }
+
+  // 1. Persisted manual termination / suspension status
+  if (member.status === 'canceled') {
+    reasons.push({
+      severity: 'terminated',
+      code: 'manual-canceled',
+      text: 'සාමාජිකත්වය අවලංගු කර ඇත',
+    });
+  } else if (member.status === 'suspended') {
+    reasons.push({
+      severity: 'suspended',
+      code: 'manual-suspended',
+      text: 'සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත',
+    });
+  }
+
+  // 2. Consecutive meeting absences (exempt members cannot be penalized for attendance)
+  if (!isMeetingExempt) {
+    const absents = Number(member.meetingAbsents || 0);
+    const suspendAt = cfg.suspendConsecutiveMeetingAbsents;
+    const terminateAt = suspendAt + cfg.terminateAdditionalMeetingAbsents;
+    if (absents >= terminateAt) {
+      reasons.push({
+        severity: 'terminated',
+        code: 'meeting-absents-terminated',
+        text: `එක දිගට මහා සභා වාර ${absents} කට නොපැමිණීම (අත්හිටුවීමෙන් පසු වාර ${cfg.terminateAdditionalMeetingAbsents} ක් තුළ සක්‍රීය නොකිරීම)`,
+      });
+    } else if (absents >= suspendAt) {
+      reasons.push({
+        severity: 'suspended',
+        code: 'meeting-absents-suspended',
+        text: `එක දිගට මහා සභා වාර ${absents} කට සහභාගි නොවීම (සීමාව: වාර ${suspendAt})`,
+      });
+    }
+  }
+
+  // 3. Unpaid joining fee beyond grace meetings
+  const joiningFine = (member.fines || []).find((f) => f.eventType === 'joining-fee');
+  const joiningFeeAmount = Number(joiningFine?.amount || member.joiningFee || 0);
+  const unpaidJoiningFee =
+    joiningFeeAmount > 0
+      ? Math.max(0, joiningFeeAmount - Number(totalFinePaidAllTime || 0))
+      : 0;
+  let meetingsSinceJoining = 0;
+  const joinAnchorRaw = joiningFine?.date || member.joined_date;
+  if (joiningFeeAmount > 0 && joinAnchorRaw && Array.isArray(meetingDates)) {
+    const anchorTime = new Date(joinAnchorRaw).getTime();
+    if (!Number.isNaN(anchorTime)) {
+      meetingsSinceJoining = meetingDates.filter((d) => {
+        const t = d ? new Date(d).getTime() : NaN;
+        return !Number.isNaN(t) && t > anchorTime;
+      }).length;
+    }
+  }
+
+  if (
+    joiningFeeAmount > 0 &&
+    unpaidJoiningFee > 0 &&
+    Number(currentFineDue || 0) > 0 &&
+    meetingsSinceJoining >= cfg.joiningFeeGraceMeetings
+  ) {
+    reasons.push({
+      severity: 'terminated',
+      code: 'joining-fee-unpaid',
+      text: `සාමාජිකත්වය ලබා මහා සභාවාර ${cfg.joiningFeeGraceMeetings} ක් අවසන් වන තුරුත් ඇතුළත් වීමේ ගාස්තුව ගෙවා අවසන් නොකිරීම (මහා සභා ${meetingsSinceJoining} ක් ගතවී ඇත)`,
+    });
+  }
+
+  // 4. Total arrears exceeding (multiplier × currentMonthlyRate)
+  const inJoiningGrace =
+    joiningFeeAmount > 0 &&
+    unpaidJoiningFee > 0 &&
+    meetingsSinceJoining < cfg.joiningFeeGraceMeetings;
+  const effectiveArrears = inJoiningGrace
+    ? Number(dueWithoutLoan || 0) - Math.min(unpaidJoiningFee, Math.max(0, Number(currentFineDue || 0)))
+    : Number(dueWithoutLoan || 0);
+  const arrearsLimit = Number(currentMonthlyRate || 300) * cfg.suspendArrearsMonthlyMultiplier;
+  if (effectiveArrears > arrearsLimit) {
+    reasons.push({
+      severity: 'suspended',
+      code: 'arrears-limit',
+      text: `මුළු හිඟ මුදල (රු. ${Math.round(effectiveArrears).toLocaleString()}) මාසික සාමාජික ගාස්තුව මෙන් ${cfg.suspendArrearsMonthlyMultiplier} ගුණය (රු. ${Math.round(arrearsLimit).toLocaleString()}) ඉක්මවා ඇත`,
+    });
+  }
+
+  // 5. Borrower loan unpaid interest threshold (>= 3 months)
+  if (borrowerLoan && Number(borrowerLoan.unpaidMonths || 0) >= cfg.loanSuspendBorrowerMonths) {
+    reasons.push({
+      severity: 'suspended',
+      code: 'loan-borrower-overdue',
+      text: `ණය අංක ${borrowerLoan.loanNumber || ''} සඳහා මාස ${borrowerLoan.unpaidMonths} ක් පොලිය ගෙවා නොමැත (සීමාව: මාස ${cfg.loanSuspendBorrowerMonths}+)`,
+    });
+  }
+
+  // 6. Guarantor of overdue loan threshold (>= 6 months)
+  (guarantorOverdueLoans || []).forEach((gl) => {
+    if (Number(gl?.unpaidMonths || 0) >= cfg.loanSuspendGuarantorMonths) {
+      reasons.push({
+        severity: 'suspended',
+        code: 'loan-guarantor-overdue',
+        text: `ඇප වූ සාමාජික #${gl.borrowerMemberId || ''} (${gl.borrowerName || ''}) ණය අංක ${gl.loanNumber || ''} සඳහා මාස ${gl.unpaidMonths} ක් පොලිය ගෙවා නොමැත (සීමාව: මාස ${cfg.loanSuspendGuarantorMonths}+)`,
+      });
+    }
+  });
+
+  // Sort terminated reasons first
+  reasons.sort((a, b) => {
+    if (a.severity === b.severity) return 0;
+    return a.severity === 'terminated' ? -1 : 1;
+  });
+
+  const isTerminated = reasons.some((r) => r.severity === 'terminated');
+  const isSuspended = !isTerminated && reasons.some((r) => r.severity === 'suspended');
+
+  return {
+    standing: isTerminated ? 'terminated' : isSuspended ? 'suspended' : 'active',
+    isTerminated,
+    isSuspended,
+    reasons,
+  };
+};
+
+// Compute unpaid interest months using the same calendar + day-of-month rollover
+// rule as interestCalculation so all loan and due views report matching counts.
+const computeLoanUnpaidInterestMonths = (
+  loanDate,
+  lastInterestPaymentDate = null,
+  asOfDate = new Date()
+) => {
+  if (!loanDate) return 0;
+  const loanDateObj = new Date(loanDate);
+  const lastIntPayDateObj = new Date(lastInterestPaymentDate || loanDate);
+  const currentDate = new Date(asOfDate);
+  if (
+    Number.isNaN(loanDateObj.getTime()) ||
+    Number.isNaN(lastIntPayDateObj.getTime()) ||
+    Number.isNaN(currentDate.getTime())
+  ) {
+    return 0;
+  }
+
+  let totalMonths =
+    (currentDate.getFullYear() - loanDateObj.getFullYear()) * 12 +
+    (currentDate.getMonth() - loanDateObj.getMonth());
+  if (currentDate.getDate() - loanDateObj.getDate() > 0) {
+    totalMonths += 1;
+  }
+
+  let lastPaymentMonths =
+    (lastIntPayDateObj.getFullYear() - loanDateObj.getFullYear()) * 12 +
+    (lastIntPayDateObj.getMonth() - loanDateObj.getMonth());
+  if (lastIntPayDateObj.getDate() - loanDateObj.getDate() > 0) {
+    lastPaymentMonths += 1;
+  }
+
+  return Math.max(totalMonths - lastPaymentMonths, 0);
+};
+
+// Evaluate loan temporary suspension flags for borrower and guarantors.
+const evaluateLoanSuspension = ({
+  loan,
+  unpaidInterestMonths = 0,
+  rules = null,
+}) => {
+  const borrowerThresholdMonths =
+    rules?.loanSuspendBorrowerMonths ??
+    DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS;
+  const guarantorThresholdMonths =
+    rules?.loanSuspendGuarantorMonths ??
+    DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS;
+
+  const months = Number(unpaidInterestMonths || 0);
+  const borrowerSuspended = months >= borrowerThresholdMonths;
+  const guarantorsSuspended = months >= guarantorThresholdMonths;
+  const affectedMembers = [];
+
+  if (borrowerSuspended && loan?.memberId) {
+    affectedMembers.push({
+      role: 'borrower',
+      member_id: loan.memberId.member_id,
+      name: loan.memberId.name,
+    });
+  }
+  if (guarantorsSuspended) {
+    [
+      ['guarantor1', loan?.guarantor1Id],
+      ['guarantor2', loan?.guarantor2Id],
+    ].forEach(([role, g]) => {
+      if (g && (g.member_id || g.name)) {
+        affectedMembers.push({
+          role,
+          member_id: g.member_id,
+          name: g.name,
+        });
+      }
+    });
+  }
+
+  return {
+    unpaidInterestMonths: months,
+    borrowerSuspended,
+    guarantorsSuspended,
+    borrowerThresholdMonths,
+    guarantorThresholdMonths,
+    affectedMembers,
+  };
+};
+
+// Fetch active loans where a member is guarantor and unpaid interest reaches guarantor threshold.
+const findGuarantorOverdueSuspensions = async ({
+  memberObjectId,
+  LoanModel,
+  LoanInterestPaymentModel,
+  rules,
+  asOfDate = new Date(),
+}) => {
+  if (!memberObjectId) return [];
+  const guarantorThresholdMonths =
+    rules?.loanSuspendGuarantorMonths ??
+    DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS;
+
+  const guaranteedLoans = await LoanModel.find({
+    loanRemainingAmount: { $gt: 0 },
+    $or: [{ guarantor1Id: memberObjectId }, { guarantor2Id: memberObjectId }],
+  })
+    .select('_id memberId loanNumber loanDate loanRemainingAmount')
+    .populate('memberId', 'member_id name')
+    .lean();
+
+  if (!guaranteedLoans.length) return [];
+
+  const results = await Promise.all(
+    guaranteedLoans.map(async (gLoan) => {
+      const lastGInt = await LoanInterestPaymentModel.findOne({ loanId: gLoan._id })
+        .sort({ date: -1 })
+        .select('date')
+        .lean();
+      const unpaidInterestMonths = computeLoanUnpaidInterestMonths(
+        gLoan.loanDate,
+        lastGInt?.date,
+        asOfDate
+      );
+      if (unpaidInterestMonths < guarantorThresholdMonths) return null;
+      return {
+        loanNumber: gLoan.loanNumber,
+        borrowerMemberId: gLoan.memberId?.member_id,
+        borrowerName: gLoan.memberId?.name,
+        unpaidInterestMonths,
+        thresholdMonths: guarantorThresholdMonths,
+      };
+    })
+  );
+
+  return results.filter(Boolean);
+};
+
 module.exports = {
   OFFICER_ADMIN_FIELD_MAP,
   ALLOWED_EXEMPTION_STATUSES,
   DEFAULT_EXEMPTION_SETTINGS,
   DEFAULT_JOINING_FEE_SETTINGS,
   DEFAULT_PAID_FREE_ANNUAL_FEE,
+  DEFAULT_MEMBERSHIP_RULE_SETTINGS,
   JOINING_FEE_SETTING_MAP,
   normalizeJoiningFeeConfig,
   getSettingValue,
@@ -546,5 +902,10 @@ module.exports = {
   isMemberExempt,
   getJoiningFeeSettings,
   getPaidFreeAnnualFee,
+  getMembershipRuleSettings,
+  evaluateMembershipStanding,
+  computeLoanUnpaidInterestMonths,
+  evaluateLoanSuspension,
+  findGuarantorOverdueSuspensions,
   calculateJoiningFee,
 };

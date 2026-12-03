@@ -606,6 +606,40 @@ export default function FullDetails() {
           </Grid>
         </Grid>
       </Paper>
+      {member.membershipStanding && member.membershipStanding.standing !== "active" && (
+        <Alert
+          severity={member.membershipStanding.isTerminated ? "error" : "warning"}
+          sx={{
+            mb: 2.5,
+            border: "1px solid",
+            borderColor: member.membershipStanding.isTerminated ? "#ef5350" : "#ff9800",
+          }}
+        >
+          <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
+            {member.membershipStanding.isTerminated
+              ? "සාමාජිකත්වය අහෝසි වීමේ කොන්දේසි සපුරා ඇත"
+              : "සාමාජිකත්වය තාවකාලිකව අත්හිටුවීමේ කොන්දේසි සපුරා ඇත"}
+          </Typography>
+          <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
+            {(member.membershipStanding.reasons || []).map((r, idx) => (
+              <li key={idx}>
+                <Typography variant="body2">
+                  {member.membershipStanding.isTerminated && r.severity === "suspended"
+                    ? `[අත්හිටුවීම් කොන්දේසිය] ${r.text}`
+                    : r.text}
+                </Typography>
+              </li>
+            ))}
+          </Box>
+          <Typography variant="caption" display="block" sx={{ mt: 1, fontWeight: 600 }}>
+            {member.membershipStanding.isTerminated
+              ? "ව්‍යවස්ථාව අනුව: සාමාජිකත්වය අහෝසි වූ පසු සමිතිය විසින් කිසිදු ගෙවීමක් සිදු කරනු නොලැබේ."
+              : (member.membershipStanding.reasons || []).some((r) => r.code === "arrears-limit")
+              ? "ව්‍යවස්ථාව අනුව: අත්හිටුවීමේ ලිපියේ සිට මාස 3ක් ඇතුළත සියලු හිඟ ගෙවා සක්‍රීය නොකළහොත් සාමාජිකත්වය අහෝසි වේ."
+              : "අදාළ ගෙවීම් හෝ පැමිණීම් සම්පූර්ණ කර සාමාජිකත්වය යළි සක්‍රීය කරගත හැක."}
+          </Typography>
+        </Alert>
+      )}
       {/* Guarantor Info */}
       {member.loanInfo?.asGuarantor?.length > 0 && (
         <Paper elevation={1} sx={{ p: { xs: 2, sm: 3 }, mb: 2 }}>

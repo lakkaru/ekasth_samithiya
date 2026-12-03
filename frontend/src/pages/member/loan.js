@@ -48,6 +48,8 @@ export default function MemberLoan() {
   const [loan, setLoan] = useState(null)
   const [earlyPayments, setEarlyPayments] = useState([])
   const [calculatedInterest, setCalculatedInterest] = useState(null)
+  const [loanSuspension, setLoanSuspension] = useState(null)
+  const [guarantorSuspensions, setGuarantorSuspensions] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
 
@@ -172,7 +174,9 @@ export default function MemberLoan() {
       .then(res => {
         setLoan(res.data.loan)
         setCalculatedInterest(res.data.calculatedInterest)
-        setEarlyPayments(res.data.groupedPayments)
+        setEarlyPayments(res.data.groupedPayments || [])
+        setLoanSuspension(res.data.loanSuspension || null)
+        setGuarantorSuspensions(res.data.guarantorSuspensions || [])
         setError("")
       })
       .catch(error => {
@@ -222,6 +226,34 @@ export default function MemberLoan() {
           {error && !loading && (
             <Alert severity="error" sx={{ mb: 3 }}>
               {error}
+            </Alert>
+          )}
+          {!loading && !error && guarantorSuspensions.length > 0 && (
+            <Alert severity="error" sx={{ mb: 3 }}>
+              <Typography variant="subtitle2" fontWeight="bold" gutterBottom>
+                ඇපකරුවෙකු වීම නිසා සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත
+              </Typography>
+              <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
+                {guarantorSuspensions.map((g, idx) => (
+                  <li key={idx}>
+                    <Typography variant="body2">
+                      ඇප වූ සාමාජික #{g.borrowerMemberId} ({g.borrowerName}) ණය අංක {g.loanNumber} සඳහා මාස {g.unpaidInterestMonths} ක් පොලිය ගෙවා නොමැත (සීමාව: මාස {g.thresholdMonths}+)
+                    </Typography>
+                  </li>
+                ))}
+              </Box>
+            </Alert>
+          )}
+          {!loading && !error && loan && loanSuspension?.borrowerSuspended && (
+            <Alert
+              severity={loanSuspension.guarantorsSuspended ? "error" : "warning"}
+              sx={{ mb: 3 }}
+            >
+              <Typography variant="subtitle2" fontWeight="bold">
+                {loanSuspension.guarantorsSuspended
+                  ? `ණය පොලිය මාස ${loanSuspension.unpaidInterestMonths} ක් නොගෙවීම නිසා ඔබගේ සහ ඇපකරුවන්ගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත (සීමාව: මාස ${loanSuspension.guarantorThresholdMonths}+).`
+                  : `ණය පොලිය මාස ${loanSuspension.unpaidInterestMonths} ක් නොගෙවීම නිසා ඔබගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත (සීමාව: මාස ${loanSuspension.borrowerThresholdMonths}+).`}
+              </Typography>
             </Alert>
           )}
           {!loading && !error && !loan && (
@@ -301,9 +333,15 @@ export default function MemberLoan() {
               <Typography variant="body2" color="textSecondary">
                 <strong>ඇපකරු1:</strong> {loan?.guarantor1Id?.member_id} /{" "}
                 {loan?.guarantor1Id?.name}, {loan?.guarantor1Id?.mobile}
+                {loanSuspension?.guarantorsSuspended && (
+                  <Chip size="small" color="error" label="සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත" sx={{ ml: 1, height: 20, fontSize: "0.7rem" }} />
+                )}
                 <br />
                 <strong>ඇපකරු2:</strong> {loan?.guarantor2Id?.member_id} /{" "}
                 {loan?.guarantor2Id?.name}, {loan?.guarantor2Id?.mobile}
+                {loanSuspension?.guarantorsSuspended && (
+                  <Chip size="small" color="error" label="සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත" sx={{ ml: 1, height: 20, fontSize: "0.7rem" }} />
+                )}
               </Typography>
             </>
           )}

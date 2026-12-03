@@ -36,6 +36,7 @@ import {
   Gavel as FineIcon,
   PersonOff as ExemptionIcon,
   PersonAdd as JoiningFeeIcon,
+  Block as RuleIcon,
   ExpandMore as ExpandMoreIcon
 } from "@mui/icons-material"
 import Layout from "../../components/layout"
@@ -199,6 +200,13 @@ export default function SystemSettings() {
           setError("වලංගු සංඛ්‍යාවක් ඇතුළත් කරන්න")
           return
         }
+      } else if (currentSetting.settingType === 'membership_rules') {
+        const parsedInt = Number(editValue)
+        if (!Number.isInteger(parsedInt) || parsedInt < 1) {
+          setError("1 හෝ ඊට වැඩි පූර්ණ සංඛ්‍යාවක් ඇතුළත් කරන්න")
+          return
+        }
+        value = parsedInt
       } else if (currentSetting.settingType === 'exemption') {
         value = Array.isArray(editValue) ? editValue : []
       } else if (currentSetting.settingType === 'joining_fee') {
@@ -302,6 +310,17 @@ export default function SystemSettings() {
       if (summaryLines.length > 0) return summaryLines.join(' | ')
       return JSON.stringify(value)
     }
+    if (type === 'membership_rules') {
+      const n = Number(value)
+      if (settingName === 'SUSPEND_ARREARS_MONTHLY_MULTIPLIER') {
+        const limitRs = n * activeMonthlyMembershipRate
+        return `${n} ගුණයක් (රු. ${limitRs.toLocaleString()})`
+      }
+      if (settingName === 'LOAN_SUSPEND_BORROWER_MONTHS' || settingName === 'LOAN_SUSPEND_GUARANTOR_MONTHS') {
+        return `මාස ${n}`
+      }
+      return `වාර ${n}`
+    }
     return value?.toString?.() ?? ''
   }
 
@@ -315,6 +334,8 @@ export default function SystemSettings() {
         return <ExemptionIcon color="secondary" />
       case 'joining_fee':
         return <JoiningFeeIcon color="info" />
+      case 'membership_rules':
+        return <RuleIcon color="error" />
       default:
         return <SettingsIcon color="action" />
     }
@@ -330,6 +351,8 @@ export default function SystemSettings() {
         return 'secondary'
       case 'joining_fee':
         return 'info'
+      case 'membership_rules':
+        return 'error'
       default:
         return 'default'
     }
@@ -348,6 +371,12 @@ export default function SystemSettings() {
     'NEW_MEMBERSHIP_CATEGORY_1',
     'NEW_MEMBERSHIP_CATEGORY_2',
     'NEW_MEMBERSHIP_CATEGORY_3',
+    'SUSPEND_CONSECUTIVE_MEETING_ABSENTS',
+    'TERMINATE_ADDITIONAL_MEETING_ABSENTS',
+    'SUSPEND_ARREARS_MONTHLY_MULTIPLIER',
+    'JOINING_FEE_GRACE_MEETINGS',
+    'LOAN_SUSPEND_BORROWER_MONTHS',
+    'LOAN_SUSPEND_GUARANTOR_MONTHS',
   ]
   const hasMissingDefaultSettings = expectedSettingNames.some(
     (name) => !settings.some((s) => s.settingName === name)
@@ -361,6 +390,14 @@ export default function SystemSettings() {
     'COMMON_WORK_EXEMPT_STATUSES',
     'FUNERAL_ASSIGNMENT_EXEMPT_STATUSES',
     'FUNERAL_ATTENDANCE_EXEMPT_STATUSES',
+  ]
+  const MEMBERSHIP_RULE_DISPLAY_ORDER = [
+    'SUSPEND_CONSECUTIVE_MEETING_ABSENTS',
+    'TERMINATE_ADDITIONAL_MEETING_ABSENTS',
+    'SUSPEND_ARREARS_MONTHLY_MULTIPLIER',
+    'JOINING_FEE_GRACE_MEETINGS',
+    'LOAN_SUSPEND_BORROWER_MONTHS',
+    'LOAN_SUSPEND_GUARANTOR_MONTHS',
   ]
 
   const groupedSettings = settings.reduce((acc, setting) => {
@@ -382,6 +419,13 @@ export default function SystemSettings() {
     groupedSettings.joining_fee.sort((a, b) => {
       const idxA = JOINING_FEE_SETTING_ORDER.indexOf(a.settingName)
       const idxB = JOINING_FEE_SETTING_ORDER.indexOf(b.settingName)
+      return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB)
+    })
+  }
+  if (groupedSettings.membership_rules) {
+    groupedSettings.membership_rules.sort((a, b) => {
+      const idxA = MEMBERSHIP_RULE_DISPLAY_ORDER.indexOf(a.settingName)
+      const idxB = MEMBERSHIP_RULE_DISPLAY_ORDER.indexOf(b.settingName)
       return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB)
     })
   }
@@ -450,7 +494,7 @@ export default function SystemSettings() {
         {/* Settings by Type (Collapsible Sections) */}
         {Object.entries(groupedSettings)
           .sort(([a], [b]) => {
-            const order = ['financial', 'exemption', 'fine', 'joining_fee', 'general']
+            const order = ['financial', 'exemption', 'fine', 'joining_fee', 'membership_rules', 'general']
             const ia = order.indexOf(a)
             const ib = order.indexOf(b)
             return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib)
@@ -464,7 +508,8 @@ export default function SystemSettings() {
                   {type === 'financial' ? 'මූල්‍ය සැකසුම්' : 
                    type === 'fine' ? 'දඩ සැකසුම්' :
                    type === 'exemption' ? 'සාමාජික තත්ත්ව නිදහස් කිරීම්' :
-                   type === 'joining_fee' ? 'නව සාමාජිකත්ව ඇතුලත් වීමේ ගාස්තු' : 'සාමාන්‍ය සැකසුම්'}
+                   type === 'joining_fee' ? 'නව සාමාජිකත්ව ඇතුලත් වීමේ ගාස්තු' :
+                   type === 'membership_rules' ? 'සාමාජිකත්ව අත්හිටුවීම් සහ අහෝසි කිරීම් සැකසුම්' : 'සාමාන්‍ය සැකසුම්'}
                 </Typography>
                 <Chip
                   label={`${typeSettings.length}`}
@@ -649,6 +694,7 @@ export default function SystemSettings() {
                     fullWidth
                     label="නව අගය"
                     type="number"
+                    inputProps={currentSetting.settingType === 'membership_rules' ? { min: 1, step: 1 } : undefined}
                     value={editValue}
                     onChange={(e) => setEditValue(e.target.value)}
                     sx={{ mb: 2 }}
