@@ -106,38 +106,51 @@ export default function NewLoan() {
     }
   }
 
-  const getMemberInfoById = async e => {
+  const isGuarantorInvalid = (g, otherG) => {
+    if (!g || !g._id) return true
+    if (member?.memberDetails?._id && String(g._id) === String(member.memberDetails._id)) {
+      return true
+    }
+    if (otherG?._id && String(g._id) === String(otherG._id)) {
+      return true
+    }
+    if (g.loanEligibility?.canBeGuarantor === false) return true
+    if (g.membershipStanding?.isSuspended || g.membershipStanding?.isTerminated) return true
+    const maxG = g.maxGuarantees ?? g.loanEligibility?.maxGuarantees ?? 2
+    if ((g.guarantorCount || 0) >= maxG) return true
+    return false
+  }
+
+  const getMemberInfoById = async () => {
     try {
+      const loanDateParam = loanDate && dayjs(loanDate).isValid()
+        ? `&loan_date=${encodeURIComponent(dayjs(loanDate).toISOString())}`
+        : ""
       await api
-        .get(`${baseUrl}/member/getMemberAllInfoById?member_id=${member_id}`, {
+        .get(`${baseUrl}/member/getMemberAllInfoById?member_id=${member_id}${loanDateParam}`, {
           headers: { Authorization: `Bearer ${token}` },
         })
         .then(response => {
-          // console.log(response.data)
           const memberData = response?.data?.memberData
           setMember(memberData || {})
-          
-          // Check if member has an existing active loan
-          const hasActiveLoan = memberData?.loanInfo?.loan && 
-                                memberData?.loanInfo?.loan.loanRemainingAmount > 0
-          setExistingLoan(hasActiveLoan)
-          
-          // Check if member has outstanding dues (temporarily disabled)
-          const hasOutstandingDues = false // (memberData?.totalDue || 0) > 0
-          
-          if (hasActiveLoan) {
+
+          const hasActiveLoan = Boolean(
+            memberData?.loanInfo?.loan &&
+            memberData.loanInfo.loan.loanRemainingAmount > 0
+          )
+          const eligibility = memberData?.loanEligibility
+          const isBlocked = eligibility ? !eligibility.canApplyForLoan : hasActiveLoan
+          setExistingLoan(isBlocked)
+
+          if (isBlocked) {
+            const blockerSummary = eligibility?.borrowerBlockers?.length
+              ? eligibility.borrowerBlockers.map(b => b.text).join(" | ")
+              : `${memberData?.memberDetails?.name} සතුව දැනට අවසන් නොකළ ණයක් ඇත. පරණ ණය අවසන් කළ පසු නව ණයක් ලබා ගත හැක.`
             setAlert({
               open: true,
-              severity: "warning",
-              message: `${memberData?.memberDetails?.name} සතුව දැනට අවසන් නොකළ ණයක් ඇත. පරණ ණය අවසන් කළ පසු නව ණයක් ලබා ගත හැක.`,
+              severity: memberData?.membershipStanding?.isTerminated || eligibility?.loanOverdueBan?.isBanned ? "error" : "warning",
+              message: blockerSummary,
             })
-          } else if (hasOutstandingDues) {
-            setAlert({
-              open: true,
-              severity: "warning",
-              message: `${memberData?.memberDetails?.name} සතුව ${formatCurrency(memberData.totalDue)} හිඟ මුදලක් ඇත. හිඟ මුදල් සම්පූර්ණයෙන් ගෙවා නව ණයක් ලබා ගත හැක.`,
-            })
-            setExistingLoan(true) // Block loan form
           } else {
             // Member is eligible for a loan, fetch next loan number
             getNextLoanNumber()
@@ -157,95 +170,81 @@ export default function NewLoan() {
     }
   }
 
-  const getGuarantor1ById = e => {
-    // console.log("guarantor 1 :", guarantor1_id)
-    api
-      .get(`${baseUrl}/member/getMemberAllInfoById?member_id=${guarantor1_id}&exclude_loan_installment=true`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      .then(response => {
-        // console.log("gu1: ", response.data)
-        const guarantorData = response?.data?.memberData
-        const memberDetails = guarantorData?.memberDetails || {}
-        const guarantorInfo = {
-          ...memberDetails,
-          totalDue: guarantorData?.totalDue || 0,
-          // Add additional financial details for guarantors
-          membershipRate: guarantorData?.membershipRate || 0,
-          currentMembershipDue: guarantorData?.currentMembershipDue || 0,
-          fines: guarantorData?.fines || {},
-          groupedPayments: guarantorData?.groupedPayments || {},
-          loanInfo: guarantorData?.loanInfo || null
+  const fetchGuarantorInfo = async (guarantorMemberId, setGuarantor, otherGuarantor) => {
+    if (!guarantorMemberId) {
+      setGuarantor({})
+      return
+    }
+    try {
+      const response = await api.get(
+        `${baseUrl}/member/getMemberAllInfoById?member_id=${guarantorMemberId}&exclude_loan_installment=true`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
         }
-        setGuarantor1(guarantorInfo)
-        // Check guarantor count after setting the guarantor - use the member's _id
-        checkGuarantorCount(memberDetails?._id, guarantorInfo)
-      })
-      .catch(error => {
-        console.error("api error : ", error)
+      )
+      const guarantorData = response?.data?.memberData
+      const memberDetails = guarantorData?.memberDetails || {}
+      const eligibility = guarantorData?.loanEligibility || null
+      const standing = guarantorData?.membershipStanding || null
+      const guarantorInfo = {
+        ...memberDetails,
+        totalDue: guarantorData?.totalDue || 0,
+        membershipRate: guarantorData?.membershipRate || 0,
+        currentMembershipDue: guarantorData?.currentMembershipDue || 0,
+        fines: guarantorData?.fines || {},
+        groupedPayments: guarantorData?.groupedPayments || {},
+        loanInfo: guarantorData?.loanInfo || null,
+        guarantorCount: eligibility?.activeGuarantorCount ?? (guarantorData?.loanInfo?.asGuarantor?.length || 0),
+        maxGuarantees: eligibility?.maxGuarantees ?? 2,
+        membershipStanding: standing,
+        loanEligibility: eligibility,
+      }
+      setGuarantor(guarantorInfo)
+
+      if (member?.memberDetails?._id && String(memberDetails._id) === String(member.memberDetails._id)) {
         setAlert({
           open: true,
           severity: "error",
-          message: "සාමාජික සෙවීමේදී දෝෂයක් සිදුවිය. කරුණාකර නැවත උත්සාහ කරන්න",
+          message: "අයදුම්කරු තමන්ටම ඇපකරුවෙකු විය නොහැක.",
         })
-        setGuarantor1({})
-      })
-  }
-  const getGuarantor2ById = e => {
-    api
-      .get(`${baseUrl}/member/getMemberAllInfoById?member_id=${guarantor2_id}&exclude_loan_installment=true`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      .then(response => {
-        const guarantorData = response?.data?.memberData
-        const memberDetails = guarantorData?.memberDetails || {}
-        const guarantorInfo = {
-          ...memberDetails,
-          totalDue: guarantorData?.totalDue || 0,
-          // Add additional financial details for guarantors
-          membershipRate: guarantorData?.membershipRate || 0,
-          currentMembershipDue: guarantorData?.currentMembershipDue || 0,
-          fines: guarantorData?.fines || {},
-          groupedPayments: guarantorData?.groupedPayments || {},
-          loanInfo: guarantorData?.loanInfo || null
-        }
-        setGuarantor2(guarantorInfo)
-        // Check guarantor count after setting the guarantor - use the member's _id
-        checkGuarantorCount(memberDetails?._id, guarantorInfo)
-      })
-      .catch(error => {
-        console.error("Axios error : ", error)
-        setGuarantor2({})
-      })
-  }
-
-  const checkGuarantorCount = async (memberId, guarantorData) => {
-    try {
-      const response = await api.get(`${baseUrl}/loan/active-loans`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      
-      const activeLoans = response.data.activeLoans || []
-      const guarantorCount = activeLoans.filter(loan => {
-        const guarantor1Id = loan.guarantor1Id?._id || loan.guarantor1Id?.member_id || loan.guarantor1Id
-        const guarantor2Id = loan.guarantor2Id?._id || loan.guarantor2Id?.member_id || loan.guarantor2Id
-        return guarantor1Id === memberId || guarantor2Id === memberId
-      }).length
-
-      // Update the guarantor object with count
-      guarantorData.guarantorCount = guarantorCount
-
-      if (guarantorCount >= 2) {
+      } else if (otherGuarantor?._id && String(memberDetails._id) === String(otherGuarantor._id)) {
+        setAlert({
+          open: true,
+          severity: "error",
+          message: "පළමු හා දෙවන ඇපකරුවන් එකම සාමාජිකයා විය නොහැක.",
+        })
+      } else if (standing?.isTerminated) {
+        setAlert({
+          open: true,
+          severity: "error",
+          message: "මෙම සාමාජිකයාගේ සාමාජිකත්වය අහෝසි වී ඇති බැවින් ඇපකරුවෙකු විය නොහැක.",
+        })
+      } else if (standing?.isSuspended) {
         setAlert({
           open: true,
           severity: "warning",
-          message: `මෙම සාමාජිකයා දැනටමත් ${guarantorCount} ණය සඳහා ඇපකරුවෙකු වේ. තවත් ණයකට ඇපකරුවෙකු වීමට නොහැක.`,
+          message: "මෙම සාමාජිකයාගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇති බැවින් ඇපකරුවෙකු විය නොහැක.",
+        })
+      } else if (guarantorInfo.guarantorCount >= guarantorInfo.maxGuarantees) {
+        setAlert({
+          open: true,
+          severity: "warning",
+          message: `මෙම සාමාජිකයා දැනටමත් ණය ${guarantorInfo.guarantorCount} ක් සඳහා ඇපකරුවෙකු වේ (උපරිමය: ${guarantorInfo.maxGuarantees}). තවත් ණයකට ඇපකරුවෙකු වීමට නොහැක.`,
         })
       }
     } catch (error) {
-      console.error("Error checking guarantor count:", error)
+      console.error("api error : ", error)
+      setAlert({
+        open: true,
+        severity: "error",
+        message: "සාමාජික සෙවීමේදී දෝෂයක් සිදුවිය. කරුණාකර නැවත උත්සාහ කරන්න",
+      })
+      setGuarantor({})
     }
   }
+
+  const getGuarantor1ById = () => fetchGuarantorInfo(guarantor1_id, setGuarantor1, guarantor2)
+  const getGuarantor2ById = () => fetchGuarantorInfo(guarantor2_id, setGuarantor2, guarantor1)
 
   const handleApply = () => {
     if (!member?.memberDetails?._id) {
@@ -253,8 +252,26 @@ export default function NewLoan() {
       return
     }
 
+    if (member?.loanEligibility?.canApplyForLoan === false) {
+      setAlert({
+        open: true,
+        severity: "error",
+        message: "මෙම සාමාජිකයා නව ණයක් සඳහා සුදුසුකම් ලබා නැත.",
+      })
+      return
+    }
+
     if (!guarantor1_id || !guarantor2_id) {
       console.error("Both guarantor IDs are required.")
+      return
+    }
+
+    if (isGuarantorInvalid(guarantor1, guarantor2) || isGuarantorInvalid(guarantor2, guarantor1)) {
+      setAlert({
+        open: true,
+        severity: "error",
+        message: "තෝරාගත් ඇපකරුවන් නුසුදුසුය. කරුණාකර සුදුසු ඇපකරුවන් තෝරන්න.",
+      })
       return
     }
 
@@ -280,14 +297,7 @@ export default function NewLoan() {
           severity: "success",
           message: "නව ණයක් සාර්ථකව සටහන් කර ඇත.",
         })
-        // Reset form fields
-        setLoanNumber("")
-        setLoanAmount("")
-        setLoanDate(dayjs())
-        setGuarantor1_id("")
-        setGuarantor1("")
-        setGuarantor2_id("")
-        setGuarantor2("")
+        resetFields()
       })
       .catch(error => {
         console.error("Error recording loan:", error)
@@ -298,9 +308,6 @@ export default function NewLoan() {
           message: errorMessage,
         })
       })
-
-    // Clear all fields
-    resetFields()
   }
 
   const resetFields = () => {
@@ -325,20 +332,140 @@ export default function NewLoan() {
     }
   }
 
-useEffect(()=>{
-  const blacklistMembers = async () => {
-    // console.log('first')
-    try {
-      const blacklisted = await api.get(`${baseUrl}/member/blacklist`)
-      console.log("blacklisted: ", blacklisted.data)
-    } catch (err) {
-      console.error("Error fetching attendance data:", err)
-    } finally {
-      setLoading(false)
-    }
+  useEffect(() => {
+    setLoading(false)
+  }, [])
+
+  const renderGuarantorDetails = (g, otherG) => {
+    const maxG = g.maxGuarantees ?? g.loanEligibility?.maxGuarantees ?? 2
+    const count = g.guarantorCount || 0
+    const standing = g.membershipStanding
+    const isSameAsBorrower = Boolean(member?.memberDetails?._id && String(g._id) === String(member.memberDetails._id))
+    const isSameAsOther = Boolean(otherG?._id && String(g._id) === String(otherG._id))
+    const invalid = isGuarantorInvalid(g, otherG)
+
+    return (
+      <Paper
+        elevation={1}
+        sx={{
+          p: 3,
+          borderRadius: 2,
+          border: invalid ? '2px solid #f44336' : '1px solid #e0e0e0',
+          bgcolor: invalid ? '#ffebee' : '#f9f9f9',
+        }}
+      >
+        <Grid2 container spacing={3} alignItems="center">
+          <Grid2 xs={12} sm={3}>
+            <Box>
+              <Typography variant="caption" color="textSecondary">නම</Typography>
+              <Typography variant="body1" sx={{ fontWeight: 'bold' }}>
+                {g.name}
+              </Typography>
+            </Box>
+          </Grid2>
+          <Grid2 xs={12} sm={3}>
+            <Box>
+              <Typography variant="caption" color="textSecondary">ප්‍රදේශය</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
+                {g.area}
+              </Typography>
+            </Box>
+          </Grid2>
+          <Grid2 xs={12} sm={3}>
+            <Box>
+              <Typography variant="caption" color="textSecondary">දුරකථන</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
+                {g.mobile}
+              </Typography>
+            </Box>
+          </Grid2>
+          <Grid2 xs={12} sm={3}>
+            <Box sx={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.75 }}>
+              <Chip
+                label={`ඇපවීම්: ${count} / ${maxG}`}
+                color={count >= maxG ? 'error' : 'success'}
+                size="medium"
+                sx={{ fontWeight: 'bold' }}
+              />
+              {standing?.isTerminated && (
+                <Chip
+                  label="සාමාජිකත්වය අහෝසි වී ඇත"
+                  color="error"
+                  size="small"
+                  sx={{ fontWeight: 'bold' }}
+                />
+              )}
+              {!standing?.isTerminated && standing?.isSuspended && (
+                <Chip
+                  label="සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත"
+                  color="warning"
+                  size="small"
+                  sx={{ fontWeight: 'bold' }}
+                />
+              )}
+              <Chip
+                label={`හිඟ: ${formatCurrency(g.totalDue || 0)}`}
+                color={(g.totalDue || 0) > 0 ? 'error' : 'success'}
+                size="small"
+                variant="outlined"
+              />
+            </Box>
+          </Grid2>
+        </Grid2>
+
+        {isSameAsBorrower && (
+          <Alert severity="error" sx={{ mt: 2, borderRadius: 2 }}>
+            <Typography variant="body2">
+              <strong>අයදුම්කරු තමන්ටම ඇපකරුවෙකු විය නොහැක!</strong>
+            </Typography>
+          </Alert>
+        )}
+
+        {isSameAsOther && (
+          <Alert severity="error" sx={{ mt: 2, borderRadius: 2 }}>
+            <Typography variant="body2">
+              <strong>පළමු හා දෙවන ඇපකරුවන් එකම සාමාජිකයා විය නොහැක!</strong>
+            </Typography>
+          </Alert>
+        )}
+
+        {(standing?.isTerminated || standing?.isSuspended) && (
+          <Alert severity="error" sx={{ mt: 2, borderRadius: 2 }}>
+            <Typography variant="body2" fontWeight="bold" gutterBottom>
+              {standing.isTerminated
+                ? "මෙම සාමාජිකයාගේ සාමාජිකත්වය අහෝසි වී ඇති බැවින් ඇපකරුවෙකු විය නොහැක."
+                : "මෙම සාමාජිකයාගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇති බැවින් ඇපකරුවෙකු විය නොහැක."}
+            </Typography>
+            {standing.reasons?.length > 0 && (
+              <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
+                {standing.reasons.map((r, i) => (
+                  <li key={i}>
+                    <Typography variant="body2">{r.text}</Typography>
+                  </li>
+                ))}
+              </Box>
+            )}
+          </Alert>
+        )}
+
+        {count >= maxG && (
+          <Alert severity="error" sx={{ mt: 2, borderRadius: 2 }}>
+            <Typography variant="body2">
+              <strong>මෙම සාමාජිකයා දැනටමත් ණය {count} ක් සඳහා ඇපකරු ලෙස කටයුතු කරයි (උපරිමය: {maxG})!</strong>
+            </Typography>
+          </Alert>
+        )}
+
+        {(g.totalDue || 0) > 0 && (
+          <Alert severity="warning" sx={{ mt: 2, borderRadius: 2 }}>
+            <Typography variant="body2">
+              <strong>ඇපකරුට හිඟ මුදලක් ඇත!</strong>
+            </Typography>
+          </Alert>
+        )}
+      </Paper>
+    )
   }
-  blacklistMembers()
-},[])
 
   // console.log('existingLoan: ', existingLoan)
   return (
@@ -493,7 +620,7 @@ useEffect(()=>{
                     </Box>
                   </Grid2>
                   <Grid2 xs={12} sm={3}>
-                    <Box sx={{ textAlign: 'right' }}>
+                    <Box sx={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.75 }}>
                       <Chip
                         icon={<MoneyIcon />}
                         label={
@@ -505,6 +632,30 @@ useEffect(()=>{
                         variant="outlined"
                         size="small"
                       />
+                      {member.membershipStanding?.isTerminated && (
+                        <Chip
+                          label="සාමාජිකත්වය අහෝසි වී ඇත"
+                          color="error"
+                          size="small"
+                          sx={{ fontWeight: 'bold' }}
+                        />
+                      )}
+                      {!member.membershipStanding?.isTerminated && member.membershipStanding?.isSuspended && (
+                        <Chip
+                          label="සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත"
+                          color="warning"
+                          size="small"
+                          sx={{ fontWeight: 'bold' }}
+                        />
+                      )}
+                      {member.loanEligibility?.loanOverdueBan?.isBanned && (
+                        <Chip
+                          label="නව ණය තහනම්"
+                          color="error"
+                          size="small"
+                          sx={{ fontWeight: 'bold' }}
+                        />
+                      )}
                     </Box>
                   </Grid2>
                 </Grid2>
@@ -517,17 +668,17 @@ useEffect(()=>{
           <Card elevation={2} sx={{ mb: 3, borderRadius: 3 }}>
             <CardContent sx={{ p: 3 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
-                <Avatar sx={{ bgcolor: '#ff9800', width: 40, height: 40 }}>
+                <Avatar sx={{ bgcolor: '#d32f2f', width: 40, height: 40 }}>
                   <WarningIcon />
                 </Avatar>
-                <Typography variant="h6" sx={{ fontWeight: 'bold', color: '#ff9800' }}>
-                  ණය ලබා දීමේ සීමාවන්
+                <Typography variant="h6" sx={{ fontWeight: 'bold', color: '#d32f2f' }}>
+                  ණය ලබා දීමේ සීමාවන් / නුසුදුසුකම්
                 </Typography>
               </Box>
 
-              <Alert severity="warning" sx={{ borderRadius: 2 }}>
-                {member?.loanInfo?.loan && member?.loanInfo?.loan.loanRemainingAmount > 0 ? (
-                  <Box>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {member?.loanInfo?.loan && member?.loanInfo?.loan.loanRemainingAmount > 0 && (
+                  <Alert severity="warning" sx={{ borderRadius: 2 }}>
                     <Typography variant="subtitle1" sx={{ fontWeight: 'bold', mb: 2 }}>
                       {member.memberDetails?.name} සතුව දැනට අවසන් නොකළ ණයක් ඇත
                     </Typography>
@@ -560,9 +711,74 @@ useEffect(()=>{
                     <Typography variant="body2" sx={{ mt: 2, fontWeight: 'bold', color: '#d32f2f' }}>
                       පරණ ණය සම්පූර්ණයෙන් අවසන් කළ පසු නව ණයක් ලබා ගත හැක.
                     </Typography>
-                  </Box>
-                ) : (member?.totalDue || 0) > 0 ? (
-                  <Box>
+                  </Alert>
+                )}
+
+                {(member?.membershipStanding?.isTerminated || member?.membershipStanding?.isSuspended) && (
+                  <Alert severity="error" sx={{ borderRadius: 2 }}>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 'bold', mb: 1 }}>
+                      {member.membershipStanding.isTerminated
+                        ? "සාමාජිකත්වය අහෝසි වී ඇති බැවින් නව ණයක් ලබා දිය නොහැක"
+                        : "සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇති බැවින් නව ණයක් ලබා දිය නොහැක"}
+                    </Typography>
+                    {member.membershipStanding.reasons?.length > 0 && (
+                      <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
+                        {member.membershipStanding.reasons.map((r, idx) => (
+                          <li key={idx}>
+                            <Typography variant="body2">{r.text}</Typography>
+                          </li>
+                        ))}
+                      </Box>
+                    )}
+                  </Alert>
+                )}
+
+                {member?.loanEligibility?.loanOverdueBan?.isBanned && (
+                  <Alert severity="error" sx={{ borderRadius: 2 }}>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 'bold', mb: 1 }}>
+                      පසුගිය ණය කාල සීමාව ඉක්මවීම නිසා නව ණය තහනම් කර ඇත (මාස {member.loanEligibility.loanOverdueBan.banMonths} ක තහනම)
+                    </Typography>
+                    <Grid2 container spacing={2} sx={{ mt: 0.5 }}>
+                      <Grid2 xs={12} sm={6} md={2.4}>
+                        <Typography variant="caption" color="textSecondary">පසුගිය ණය අංකය</Typography>
+                        <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                          {member.loanEligibility.loanOverdueBan.loanNumber}
+                        </Typography>
+                      </Grid2>
+                      <Grid2 xs={12} sm={6} md={2.4}>
+                        <Typography variant="caption" color="textSecondary">ණය ගත් දිනය</Typography>
+                        <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                          {formatLoanDate(member.loanEligibility.loanOverdueBan.loanDate)}
+                        </Typography>
+                      </Grid2>
+                      <Grid2 xs={12} sm={6} md={2.4}>
+                        <Typography variant="caption" color="textSecondary">අවසන් කළ දිනය</Typography>
+                        <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                          {formatLoanDate(member.loanEligibility.loanOverdueBan.settlementDate)}
+                        </Typography>
+                      </Grid2>
+                      <Grid2 xs={12} sm={6} md={2.4}>
+                        <Typography variant="caption" color="textSecondary">ගත වූ කාලය</Typography>
+                        <Typography variant="body2" sx={{ fontWeight: 'bold', color: '#d32f2f' }}>
+                          මාස {member.loanEligibility.loanOverdueBan.durationMonths} (සීමාව: මාස {member.loanEligibility.loanOverdueBan.maxDurationMonths})
+                        </Typography>
+                      </Grid2>
+                      <Grid2 xs={12} sm={6} md={2.4}>
+                        <Typography variant="caption" color="textSecondary">තහනම අවසන් වන දිනය</Typography>
+                        <Typography variant="body2" sx={{ fontWeight: 'bold', color: '#d32f2f' }}>
+                          {formatLoanDate(member.loanEligibility.loanOverdueBan.banUntil)}
+                        </Typography>
+                      </Grid2>
+                    </Grid2>
+                  </Alert>
+                )}
+
+                {!(member?.loanInfo?.loan && member?.loanInfo?.loan.loanRemainingAmount > 0) &&
+                  !member?.membershipStanding?.isTerminated &&
+                  !member?.membershipStanding?.isSuspended &&
+                  !member?.loanEligibility?.loanOverdueBan?.isBanned &&
+                  (member?.totalDue || 0) > 0 && (
+                  <Alert severity="warning" sx={{ borderRadius: 2 }}>
                     <Typography variant="subtitle1" sx={{ fontWeight: 'bold', mb: 2 }}>
                       {member.memberDetails?.name} සතුව හිඟ මුදලක් ඇත
                     </Typography>
@@ -577,9 +793,9 @@ useEffect(()=>{
                     <Typography variant="body2" sx={{ fontWeight: 'bold', color: '#d32f2f' }}>
                       හිඟ මුදල් සම්පූර්ණයෙන් ගෙවා නව ණයක් ලබා ගත හැක.
                     </Typography>
-                  </Box>
-                ) : null}
-              </Alert>
+                  </Alert>
+                )}
+              </Box>
             </CardContent>
           </Card>
         )}
@@ -625,77 +841,7 @@ useEffect(()=>{
                   </Grid2>
                 </Grid2>
 
-                {guarantor1.name && (
-                  <Paper 
-                    elevation={1} 
-                    sx={{ 
-                      p: 3, 
-                      borderRadius: 2,
-                      border: (guarantor1.guarantorCount || 0) >= 2 ? '2px solid #f44336' : '1px solid #e0e0e0',
-                      bgcolor: (guarantor1.guarantorCount || 0) >= 2 ? '#ffebee' : '#f9f9f9'
-                    }}
-                  >
-                    <Grid2 container spacing={3} alignItems="center">
-                      <Grid2 xs={12} sm={3}>
-                        <Box>
-                          <Typography variant="caption" color="textSecondary">නම</Typography>
-                          <Typography variant="body1" sx={{ fontWeight: 'bold' }}>
-                            {guarantor1.name}
-                          </Typography>
-                        </Box>
-                      </Grid2>
-                      <Grid2 xs={12} sm={3}>
-                        <Box>
-                          <Typography variant="caption" color="textSecondary">ප්‍රදේශය</Typography>
-                          <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
-                            {guarantor1.area}
-                          </Typography>
-                        </Box>
-                      </Grid2>
-                      <Grid2 xs={12} sm={3}>
-                        <Box>
-                          <Typography variant="caption" color="textSecondary">දුරකථන</Typography>
-                          <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
-                            {guarantor1.mobile}
-                          </Typography>
-                        </Box>
-                      </Grid2>
-                      <Grid2 xs={12} sm={3}>
-                        <Box sx={{ textAlign: 'right' }}>
-                          <Chip
-                            label={`ඇපවිම්: ${guarantor1.guarantorCount || 0}`}
-                            color={(guarantor1.guarantorCount || 0) >= 2 ? 'error' : 'success'}
-                            size="medium"
-                            sx={{ fontWeight: 'bold', mb: 1 }}
-                          />
-                          <br />
-                          <Chip
-                            label={`හිඟ: ${formatCurrency(guarantor1.totalDue || 0)}`}
-                            color={(guarantor1.totalDue || 0) > 0 ? 'error' : 'success'}
-                            size="small"
-                            variant="outlined"
-                          />
-                        </Box>
-                      </Grid2>
-                    </Grid2>
-
-                    {(guarantor1.guarantorCount || 0) >= 2 && (
-                      <Alert severity="error" sx={{ mt: 2, borderRadius: 2 }}>
-                        <Typography variant="body2">
-                          <strong>මෙම සාමාජිකයා දැනටමත් 2ක් ඇපකරු ලෙස කටයුතු කරයි!</strong>
-                        </Typography>
-                      </Alert>
-                    )}
-
-                    {(guarantor1.totalDue || 0) > 0 && (
-                      <Alert severity="warning" sx={{ mt: 2, borderRadius: 2 }}>
-                        <Typography variant="body2">
-                          <strong>ඇපකරුට හිඟ මුදලක් ඇත!</strong>
-                        </Typography>
-                      </Alert>
-                    )}
-                  </Paper>
-                )}
+                {guarantor1.name && renderGuarantorDetails(guarantor1, guarantor2)}
               </CardContent>
             </Card>
 
@@ -738,77 +884,7 @@ useEffect(()=>{
                   </Grid2>
                 </Grid2>
 
-                {guarantor2.name && (
-                  <Paper 
-                    elevation={1} 
-                    sx={{ 
-                      p: 3, 
-                      borderRadius: 2,
-                      border: (guarantor2.guarantorCount || 0) >= 2 ? '2px solid #f44336' : '1px solid #e0e0e0',
-                      bgcolor: (guarantor2.guarantorCount || 0) >= 2 ? '#ffebee' : '#f9f9f9'
-                    }}
-                  >
-                    <Grid2 container spacing={3} alignItems="center">
-                      <Grid2 xs={12} sm={3}>
-                        <Box>
-                          <Typography variant="caption" color="textSecondary">නම</Typography>
-                          <Typography variant="body1" sx={{ fontWeight: 'bold' }}>
-                            {guarantor2.name}
-                          </Typography>
-                        </Box>
-                      </Grid2>
-                      <Grid2 xs={12} sm={3}>
-                        <Box>
-                          <Typography variant="caption" color="textSecondary">ප්‍රදේශය</Typography>
-                          <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
-                            {guarantor2.area}
-                          </Typography>
-                        </Box>
-                      </Grid2>
-                      <Grid2 xs={12} sm={3}>
-                        <Box>
-                          <Typography variant="caption" color="textSecondary">දුරකථන</Typography>
-                          <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
-                            {guarantor2.mobile}
-                          </Typography>
-                        </Box>
-                      </Grid2>
-                      <Grid2 xs={12} sm={3}>
-                        <Box sx={{ textAlign: 'right' }}>
-                          <Chip
-                            label={`ඇපවිම්: ${guarantor2.guarantorCount || 0}`}
-                            color={(guarantor2.guarantorCount || 0) >= 2 ? 'error' : 'success'}
-                            size="medium"
-                            sx={{ fontWeight: 'bold', mb: 1 }}
-                          />
-                          <br />
-                          <Chip
-                            label={`හිඟ: ${formatCurrency(guarantor2.totalDue || 0)}`}
-                            color={(guarantor2.totalDue || 0) > 0 ? 'error' : 'success'}
-                            size="small"
-                            variant="outlined"
-                          />
-                        </Box>
-                      </Grid2>
-                    </Grid2>
-
-                    {(guarantor2.guarantorCount || 0) >= 2 && (
-                      <Alert severity="error" sx={{ mt: 2, borderRadius: 2 }}>
-                        <Typography variant="body2">
-                          <strong>මෙම සාමාජිකයා දැනටමත් 2ක් ඇපකරු ලෙස කටයුතු කරයි!</strong>
-                        </Typography>
-                      </Alert>
-                    )}
-
-                    {(guarantor2.totalDue || 0) > 0 && (
-                      <Alert severity="warning" sx={{ mt: 2, borderRadius: 2 }}>
-                        <Typography variant="body2">
-                          <strong>ඇපකරුට හිඟ මුදලක් ඇත!</strong>
-                        </Typography>
-                      </Alert>
-                    )}
-                  </Paper>
-                )}
+                {guarantor2.name && renderGuarantorDetails(guarantor2, guarantor1)}
               </CardContent>
             </Card>
 
@@ -891,8 +967,10 @@ useEffect(()=>{
                     variant="contained"
                     onClick={handleApply}
                     disabled={
-                      !loanAmount || !loanNumber || !guarantor1 || !guarantor2 ||
-                      (guarantor1.guarantorCount || 0) >= 2 || (guarantor2.guarantorCount || 0) >= 2
+                      member?.loanEligibility?.canApplyForLoan === false ||
+                      !loanAmount || Number(loanAmount) <= 0 || !loanNumber ||
+                      isGuarantorInvalid(guarantor1, guarantor2) ||
+                      isGuarantorInvalid(guarantor2, guarantor1)
                     }
                     startIcon={<CheckCircleIcon />}
                     sx={{ 

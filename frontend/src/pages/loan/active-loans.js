@@ -49,6 +49,12 @@ export default function ActiveLoans() {
   const [roles, setRoles] = useState([])
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [activeLoans, setActiveLoans] = useState([])
+  const [loanRules, setLoanRules] = useState({
+    maxDurationMonths: 10,
+    overdueBanMonths: 12,
+    borrowerThresholdMonths: 3,
+    guarantorThresholdMonths: 6,
+  })
   const [loading, setLoading] = useState(false)
 
   // Delete functionality
@@ -151,6 +157,9 @@ export default function ActiveLoans() {
         headers: { Authorization: `Bearer ${localStorage.getItem("authToken")}` }
       })
       setActiveLoans(response.data.activeLoans)
+      if (response.data.loanRules) {
+        setLoanRules(prev => ({ ...prev, ...response.data.loanRules }))
+      }
     } catch (error) {
       console.error("Error fetching data:", error)
       setSnackbar({
@@ -301,10 +310,14 @@ export default function ActiveLoans() {
               </Typography>
               <Alert severity="info" sx={{ mb: 2, borderRadius: 2 }}>
                 <Typography variant="body2">
-                  <strong>සටහන:</strong> ණය කාලය මාස 10ක් ඉක්මවන සාමාජිකයින් 
+                  <strong>සටහන:</strong> ණය කාලය මාස {loanRules.maxDurationMonths}ක් ඉක්මවන සාමාජිකයින් 
                   <span style={{ color: '#9c27b0', fontWeight: 'bold' }}> ජම්බු </span> 
-                  පැහැයෙන් හඳුන්වනු ලබයි. එවැනි ණය සම්පූර්ණ කිරීමෙන් පසු සාමාජිකයා වසරක් නව ණය සඳහා තහනම් වේ.
-                  {' '}එසේම පොලිය මාස 3+ නොගෙවූ විට ණයකරුගේද, මාස 6+ නොගෙවූ විට ඇපකරුවන්ගේද සාමාජිකත්වය තාවකාලිකව අත්හිටුවනු ලැබේ.
+                  පැහැයෙන් හඳුන්වනු ලබයි. එවැනි ණය සම්පූර්ණ කිරීමෙන් පසු සාමාජිකයා{' '}
+                  {loanRules.overdueBanMonths % 12 === 0
+                    ? `වසර ${loanRules.overdueBanMonths / 12} ක්`
+                    : `මාස ${loanRules.overdueBanMonths} ක්`}{' '}
+                  නව ණය සඳහා තහනම් වේ.
+                  {' '}එසේම පොලිය මාස {loanRules.borrowerThresholdMonths}+ නොගෙවූ විට ණයකරුගේද, මාස {loanRules.guarantorThresholdMonths}+ නොගෙවූ විට ඇපකරුවන්ගේද සාමාජිකත්වය තාවකාලිකව අත්හිටුවනු ලැබේ.
                 </Typography>
               </Alert>
             </Box>
@@ -388,12 +401,12 @@ export default function ActiveLoans() {
                                 transform: 'scale(1.001)',
                                 transition: 'all 0.2s ease-in-out'
                               },
-                              backgroundColor: (totalDurationMonths > 10) ? 'rgba(156, 39, 176, 0.1)' : 'transparent',
-                              borderLeft: (totalDurationMonths > 10) ? '4px solid #9c27b0' :
+                              backgroundColor: (totalDurationMonths > loanRules.maxDurationMonths) ? 'rgba(156, 39, 176, 0.1)' : 'transparent',
+                              borderLeft: (totalDurationMonths > loanRules.maxDurationMonths) ? '4px solid #9c27b0' :
                                          guarantorsSuspended ? '4px solid #d32f2f' :
                                          borrowerSuspended ? '4px solid #ed6c02' :
                                          (loan.loanRemainingAmount === 0) ? '4px solid #4caf50' : '4px solid transparent',
-                              border: (totalDurationMonths > 10) ? '2px solid rgba(156, 39, 176, 0.3)' : 'none'
+                              border: (totalDurationMonths > loanRules.maxDurationMonths) ? '2px solid rgba(156, 39, 176, 0.3)' : 'none'
                             }}
                           >
                           <TableCell sx={{ py: 2 }}>
@@ -467,7 +480,7 @@ export default function ActiveLoans() {
                                 icon={borrowerSuspended ? <WarningIcon /> : <CheckCircleIcon />}
                                 sx={{ fontWeight: 'bold' }}
                               />
-                              {totalDurationMonths > 10 && (
+                              {totalDurationMonths > loanRules.maxDurationMonths && (
                                 <Chip
                                   label={`මුළු කාලය: ${totalDurationMonths}මාස`}
                                   size="small"

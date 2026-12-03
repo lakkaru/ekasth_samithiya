@@ -348,6 +348,27 @@ exports.initializeDefaultSettings = async (req, res) => {
         settingType: 'membership_rules',
         description: 'ණය ගැතියා හා ඇපකරුවන්ගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවන නොගෙවූ පොලී මාස ගණන',
         updatedBy: userId
+      },
+      {
+        settingName: 'LOAN_MAX_DURATION_MONTHS',
+        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS,
+        settingType: 'membership_rules',
+        description: 'සාමාන්‍ය ණය කාල සීමාව (මාස — ඉක්මවූ විට නව ණය තහනම් කාලය ක්‍රියාත්මක වේ)',
+        updatedBy: userId
+      },
+      {
+        settingName: 'LOAN_OVERDUE_BAN_MONTHS',
+        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS,
+        settingType: 'membership_rules',
+        description: 'ණය කාල සීමාව ඉක්මවා ණය සම්පූර්ණ කළ පසු නව ණය සඳහා තහනම් කාලය (මාස)',
+        updatedBy: userId
+      },
+      {
+        settingName: 'LOAN_MAX_GUARANTEES_PER_MEMBER',
+        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER,
+        settingType: 'membership_rules',
+        description: 'සාමාජිකයෙකුට එකවර ඇපකරුවෙකු විය හැකි උපරිම ක්‍රියාකාරී ණය ගණන',
+        updatedBy: userId
       }
     ];
     

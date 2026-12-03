@@ -316,8 +316,18 @@ export default function SystemSettings() {
         const limitRs = n * activeMonthlyMembershipRate
         return `${n} ගුණයක් (රු. ${limitRs.toLocaleString()})`
       }
-      if (settingName === 'LOAN_SUSPEND_BORROWER_MONTHS' || settingName === 'LOAN_SUSPEND_GUARANTOR_MONTHS') {
+      if (
+        settingName === 'LOAN_SUSPEND_BORROWER_MONTHS' ||
+        settingName === 'LOAN_SUSPEND_GUARANTOR_MONTHS' ||
+        settingName === 'LOAN_MAX_DURATION_MONTHS'
+      ) {
         return `මාස ${n}`
+      }
+      if (settingName === 'LOAN_OVERDUE_BAN_MONTHS') {
+        return n % 12 === 0 ? `මාස ${n} (වසර ${n / 12})` : `මාස ${n}`
+      }
+      if (settingName === 'LOAN_MAX_GUARANTEES_PER_MEMBER') {
+        return `ණය ${n}`
       }
       return `වාර ${n}`
     }
@@ -377,6 +387,9 @@ export default function SystemSettings() {
     'JOINING_FEE_GRACE_MEETINGS',
     'LOAN_SUSPEND_BORROWER_MONTHS',
     'LOAN_SUSPEND_GUARANTOR_MONTHS',
+    'LOAN_MAX_DURATION_MONTHS',
+    'LOAN_OVERDUE_BAN_MONTHS',
+    'LOAN_MAX_GUARANTEES_PER_MEMBER',
   ]
   const hasMissingDefaultSettings = expectedSettingNames.some(
     (name) => !settings.some((s) => s.settingName === name)
@@ -398,6 +411,9 @@ export default function SystemSettings() {
     'JOINING_FEE_GRACE_MEETINGS',
     'LOAN_SUSPEND_BORROWER_MONTHS',
     'LOAN_SUSPEND_GUARANTOR_MONTHS',
+    'LOAN_MAX_DURATION_MONTHS',
+    'LOAN_OVERDUE_BAN_MONTHS',
+    'LOAN_MAX_GUARANTEES_PER_MEMBER',
   ]
 
   const groupedSettings = settings.reduce((acc, setting) => {

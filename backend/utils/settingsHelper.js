@@ -117,6 +117,9 @@ const DEFAULT_MEMBERSHIP_RULE_SETTINGS = {
   JOINING_FEE_GRACE_MEETINGS: 3,
   LOAN_SUSPEND_BORROWER_MONTHS: 3,
   LOAN_SUSPEND_GUARANTOR_MONTHS: 6,
+  LOAN_MAX_DURATION_MONTHS: 10,
+  LOAN_OVERDUE_BAN_MONTHS: 12,
+  LOAN_MAX_GUARANTEES_PER_MEMBER: 2,
 };
 
 // Get setting value with caching
@@ -553,6 +556,9 @@ const getMembershipRuleSettings = async () => {
       joiningGraceMeetings,
       loanBorrowerMonths,
       loanGuarantorMonths,
+      loanMaxDurationMonths,
+      loanOverdueBanMonths,
+      loanMaxGuaranteesPerMember,
     ] = await Promise.all([
       getSettingValue('SUSPEND_CONSECUTIVE_MEETING_ABSENTS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.SUSPEND_CONSECUTIVE_MEETING_ABSENTS),
       getSettingValue('TERMINATE_ADDITIONAL_MEETING_ABSENTS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.TERMINATE_ADDITIONAL_MEETING_ABSENTS),
@@ -560,6 +566,9 @@ const getMembershipRuleSettings = async () => {
       getSettingValue('JOINING_FEE_GRACE_MEETINGS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.JOINING_FEE_GRACE_MEETINGS),
       getSettingValue('LOAN_SUSPEND_BORROWER_MONTHS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS),
       getSettingValue('LOAN_SUSPEND_GUARANTOR_MONTHS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS),
+      getSettingValue('LOAN_MAX_DURATION_MONTHS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS),
+      getSettingValue('LOAN_OVERDUE_BAN_MONTHS', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS),
+      getSettingValue('LOAN_MAX_GUARANTEES_PER_MEMBER', null, DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER),
     ]);
 
     return {
@@ -587,6 +596,18 @@ const getMembershipRuleSettings = async () => {
         loanGuarantorMonths,
         DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS
       ),
+      loanMaxDurationMonths: toPositiveInt(
+        loanMaxDurationMonths,
+        DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS
+      ),
+      loanOverdueBanMonths: toPositiveInt(
+        loanOverdueBanMonths,
+        DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS
+      ),
+      loanMaxGuaranteesPerMember: toPositiveInt(
+        loanMaxGuaranteesPerMember,
+        DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER
+      ),
     };
   } catch (error) {
     return {
@@ -596,6 +617,9 @@ const getMembershipRuleSettings = async () => {
       joiningFeeGraceMeetings: DEFAULT_MEMBERSHIP_RULE_SETTINGS.JOINING_FEE_GRACE_MEETINGS,
       loanSuspendBorrowerMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS,
       loanSuspendGuarantorMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS,
+      loanMaxDurationMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS,
+      loanOverdueBanMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS,
+      loanMaxGuaranteesPerMember: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER,
     };
   }
 };
@@ -621,6 +645,9 @@ const evaluateMembershipStanding = ({
     joiningFeeGraceMeetings: DEFAULT_MEMBERSHIP_RULE_SETTINGS.JOINING_FEE_GRACE_MEETINGS,
     loanSuspendBorrowerMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_BORROWER_MONTHS,
     loanSuspendGuarantorMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_SUSPEND_GUARANTOR_MONTHS,
+    loanMaxDurationMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS,
+    loanOverdueBanMonths: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS,
+    loanMaxGuaranteesPerMember: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER,
   };
 
   const reasons = [];
@@ -634,6 +661,12 @@ const evaluateMembershipStanding = ({
       severity: 'terminated',
       code: 'manual-canceled',
       text: 'සාමාජිකත්වය අවලංගු කර ඇත',
+    });
+  } else if (member.deactivated_at || member.dateOfDeath) {
+    reasons.push({
+      severity: 'terminated',
+      code: 'deactivated',
+      text: member.dateOfDeath ? 'සාමාජිකයා මියගොස් ඇත' : 'සාමාජිකත්වය අක්‍රීය / අහෝසි කර ඇත',
     });
   } else if (member.status === 'suspended') {
     reasons.push({
@@ -883,6 +916,128 @@ const findGuarantorOverdueSuspensions = async ({
   return results.filter(Boolean);
 };
 
+// Compute total loan duration in months using the same calendar + day-of-month rollover rule.
+const computeLoanDurationMonths = (loanDate, endDate = new Date()) => {
+  if (!loanDate || !endDate) return 0;
+  const start = new Date(loanDate);
+  const end = new Date(endDate);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+    return 0;
+  }
+  let months =
+    (end.getFullYear() - start.getFullYear()) * 12 +
+    (end.getMonth() - start.getMonth());
+  if (end.getDate() - start.getDate() > 0) {
+    months += 1;
+  }
+  return Math.max(months, 0);
+};
+
+// Add calendar months safely, clamping day-of-month to the target month's last day.
+const addCalendarMonths = (date, months) => {
+  const src = new Date(date);
+  if (Number.isNaN(src.getTime())) return null;
+  const count = Number(months || 0);
+  const rawMonthIndex = src.getMonth() + count;
+  const targetYear = src.getFullYear() + Math.floor(rawMonthIndex / 12);
+  const targetMonth = ((rawMonthIndex % 12) + 12) % 12;
+  const lastDayOfTargetMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+  return new Date(targetYear, targetMonth, Math.min(src.getDate(), lastDayOfTargetMonth));
+};
+
+// Check whether a member has a settled loan whose duration exceeded maxDurationMonths
+// and is still within the post-settlement new-loan ban period.
+const findLoanOverdueBan = async ({
+  memberObjectId,
+  LoanModel,
+  LoanPrinciplePaymentModel,
+  LoanInterestPaymentModel,
+  rules,
+  asOfDate = new Date(),
+}) => {
+  if (!memberObjectId) return null;
+  const maxDurationMonths =
+    rules?.loanMaxDurationMonths ?? DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS;
+  const banMonths =
+    rules?.loanOverdueBanMonths ?? DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS;
+
+  const settledLoans = await LoanModel.find({
+    memberId: memberObjectId,
+    loanRemainingAmount: { $lte: 0 },
+  })
+    .select('_id loanNumber loanDate settlementDate updatedAt loanAmount')
+    .lean();
+
+  if (!settledLoans.length) return null;
+
+  const asOf = new Date(asOfDate);
+  const effectiveAsOf = Number.isNaN(asOf.getTime()) ? new Date() : asOf;
+  const asOfDay = new Date(
+    effectiveAsOf.getFullYear(),
+    effectiveAsOf.getMonth(),
+    effectiveAsOf.getDate()
+  );
+
+  let activeBan = null;
+
+  await Promise.all(
+    settledLoans.map(async (loan) => {
+      if (!loan?.loanDate) return;
+      let effectiveSettlementDate = loan.settlementDate ? new Date(loan.settlementDate) : null;
+      if (!effectiveSettlementDate || Number.isNaN(effectiveSettlementDate.getTime())) {
+        const lastPrinciple = await LoanPrinciplePaymentModel.findOne({ loanId: loan._id })
+          .sort({ date: -1 })
+          .select('date')
+          .lean();
+        if (lastPrinciple?.date) {
+          effectiveSettlementDate = new Date(lastPrinciple.date);
+        }
+      }
+      if (!effectiveSettlementDate || Number.isNaN(effectiveSettlementDate.getTime())) {
+        const lastInterest = await LoanInterestPaymentModel.findOne({ loanId: loan._id })
+          .sort({ date: -1 })
+          .select('date')
+          .lean();
+        if (lastInterest?.date) {
+          effectiveSettlementDate = new Date(lastInterest.date);
+        }
+      }
+      if (!effectiveSettlementDate || Number.isNaN(effectiveSettlementDate.getTime())) {
+        effectiveSettlementDate = loan.updatedAt ? new Date(loan.updatedAt) : null;
+      }
+      if (!effectiveSettlementDate || Number.isNaN(effectiveSettlementDate.getTime())) return;
+
+      const durationMonths = computeLoanDurationMonths(loan.loanDate, effectiveSettlementDate);
+      if (durationMonths <= maxDurationMonths) return;
+
+      const banUntil = addCalendarMonths(effectiveSettlementDate, banMonths);
+      if (!banUntil || Number.isNaN(banUntil.getTime())) return;
+
+      const banUntilDay = new Date(
+        banUntil.getFullYear(),
+        banUntil.getMonth(),
+        banUntil.getDate()
+      );
+      if (asOfDay < banUntilDay) {
+        if (!activeBan || banUntil > activeBan.banUntil) {
+          activeBan = {
+            isBanned: true,
+            loanNumber: loan.loanNumber,
+            loanDate: loan.loanDate,
+            settlementDate: effectiveSettlementDate,
+            durationMonths,
+            maxDurationMonths,
+            banMonths,
+            banUntil,
+          };
+        }
+      }
+    })
+  );
+
+  return activeBan;
+};
+
 module.exports = {
   OFFICER_ADMIN_FIELD_MAP,
   ALLOWED_EXEMPTION_STATUSES,
@@ -905,6 +1060,9 @@ module.exports = {
   getMembershipRuleSettings,
   evaluateMembershipStanding,
   computeLoanUnpaidInterestMonths,
+  computeLoanDurationMonths,
+  addCalendarMonths,
+  findLoanOverdueBan,
   evaluateLoanSuspension,
   findGuarantorOverdueSuspensions,
   calculateJoiningFee,

@@ -9,6 +9,7 @@ const {
   evaluateLoanSuspension,
   findGuarantorOverdueSuspensions,
 } = require("../utils/settingsHelper");
+const { buildMemberAllInfo } = require("./memberController");
 
 //create a loan
 exports.createLoan = async (req, res) => {
@@ -25,37 +26,83 @@ exports.createLoan = async (req, res) => {
       });
     }
 
-    // Check if guarantors are already guarantors for other active loans (allow up to 2 loans per guarantor)
-    if (loanData.guarantor1Id) {
-      const existingGuarantor1Loans = await Loan.find({
-        $or: [
-          { guarantor1Id: loanData.guarantor1Id },
-          { guarantor2Id: loanData.guarantor1Id }
-        ],
-        loanRemainingAmount: { $gt: 0 }, // Only check active loans
+    if (!loanData.memberId || !loanData.guarantor1Id || !loanData.guarantor2Id) {
+      return res.status(400).json({
+        success: false,
+        message: "අයදුම්කරු සහ ඇපකරුවන් දෙදෙනාම තෝරා ගත යුතුය",
       });
-      if (existingGuarantor1Loans.length >= 2) {
-        return res.status(400).json({ 
-          success: false,
-          message: "පළමු ජාමිනුකරු දැනටමත් දෙකක් ණය සඳහා ජාමිනුකරුවෙකු වේ" 
-        });
-      }
     }
 
-    if (loanData.guarantor2Id) {
-      const existingGuarantor2Loans = await Loan.find({
-        $or: [
-          { guarantor1Id: loanData.guarantor2Id },
-          { guarantor2Id: loanData.guarantor2Id }
-        ],
-        loanRemainingAmount: { $gt: 0 }, // Only check active loans
+    const borrowerIdStr = String(loanData.memberId);
+    const g1IdStr = String(loanData.guarantor1Id);
+    const g2IdStr = String(loanData.guarantor2Id);
+
+    if (borrowerIdStr === g1IdStr || borrowerIdStr === g2IdStr) {
+      return res.status(400).json({
+        success: false,
+        message: "අයදුම්කරු තමන්ටම ඇපකරුවෙකු විය නොහැක",
       });
-      if (existingGuarantor2Loans.length >= 2) {
-        return res.status(400).json({ 
-          success: false,
-          message: "දෙවන ජාමිනුකරු දැනටමත් දෙකක් ණය සඳහා ජාමිනුකරුවෙකු වේ" 
-        });
-      }
+    }
+
+    if (g1IdStr === g2IdStr) {
+      return res.status(400).json({
+        success: false,
+        message: "පළමු හා දෙවන ඇපකරුවන් එකම සාමාජිකයා විය නොහැක",
+      });
+    }
+
+    const parsedLoanDate = loanData.loanDate ? new Date(loanData.loanDate) : new Date();
+    const asOfDate = Number.isNaN(parsedLoanDate.getTime()) ? new Date() : parsedLoanDate;
+
+    const [borrowerInfo, g1Info, g2Info] = await Promise.all([
+      buildMemberAllInfo(loanData.memberId, { byObjectId: true, asOfDate }),
+      buildMemberAllInfo(loanData.guarantor1Id, { byObjectId: true, asOfDate }),
+      buildMemberAllInfo(loanData.guarantor2Id, { byObjectId: true, asOfDate }),
+    ]);
+
+    if (!borrowerInfo) {
+      return res.status(404).json({
+        success: false,
+        message: "අයදුම්කරු සොයා ගත නොහැක",
+      });
+    }
+
+    if (!borrowerInfo.loanEligibility.canApplyForLoan) {
+      return res.status(400).json({
+        success: false,
+        message: borrowerInfo.loanEligibility.borrowerBlockers.map((b) => b.text).join(" | "),
+        blockers: borrowerInfo.loanEligibility.borrowerBlockers,
+      });
+    }
+
+    if (!g1Info) {
+      return res.status(404).json({
+        success: false,
+        message: "පළමු ඇපකරු සොයා ගත නොහැක",
+      });
+    }
+
+    if (!g1Info.loanEligibility.canBeGuarantor) {
+      return res.status(400).json({
+        success: false,
+        message: `පළමු ඇපකරු: ${g1Info.loanEligibility.guarantorBlockers.map((b) => b.text).join(" | ")}`,
+        blockers: g1Info.loanEligibility.guarantorBlockers,
+      });
+    }
+
+    if (!g2Info) {
+      return res.status(404).json({
+        success: false,
+        message: "දෙවන ඇපකරු සොයා ගත නොහැක",
+      });
+    }
+
+    if (!g2Info.loanEligibility.canBeGuarantor) {
+      return res.status(400).json({
+        success: false,
+        message: `දෙවන ඇපකරු: ${g2Info.loanEligibility.guarantorBlockers.map((b) => b.text).join(" | ")}`,
+        blockers: g2Info.loanEligibility.guarantorBlockers,
+      });
     }
 
     const newLoan = new Loan({ ...loanData });
@@ -126,6 +173,8 @@ exports.getActiveLoans = async (req, res) => {
       loanRules: {
         borrowerThresholdMonths: rules.loanSuspendBorrowerMonths,
         guarantorThresholdMonths: rules.loanSuspendGuarantorMonths,
+        maxDurationMonths: rules.loanMaxDurationMonths,
+        overdueBanMonths: rules.loanOverdueBanMonths,
       },
     });
   } catch (error) {
@@ -396,6 +445,12 @@ exports.createLoanPayments = async (req, res) => {
       { new: true, runValidators: true } // Return the updated document and apply validation
     );
 
+    if (updatedLoan && updatedLoan.loanRemainingAmount <= 0 && !updatedLoan.settlementDate) {
+      const parsedPayDate = date ? new Date(date) : new Date();
+      updatedLoan.settlementDate = Number.isNaN(parsedPayDate.getTime()) ? new Date() : parsedPayDate;
+      await updatedLoan.save();
+    }
+
     res.status(201).json({
       message: "Payment recorded successfully.",
       data: {
@@ -650,11 +705,12 @@ exports.deleteLoanPayment = async (req, res) => {
       })
     ]);
 
-    // Restore the loan remaining amount
-    await Loan.findByIdAndUpdate(
-      loanId,
-      { $inc: { loanRemainingAmount: principalAmountToRestore } }
-    );
+    // Restore the loan remaining amount (and clear settlementDate if loan becomes active again)
+    const restoreUpdate = { $inc: { loanRemainingAmount: principalAmountToRestore } };
+    if (principalAmountToRestore > 0) {
+      restoreUpdate.$unset = { settlementDate: "" };
+    }
+    await Loan.findByIdAndUpdate(loanId, restoreUpdate);
 
     res.status(200).json({
       success: true,

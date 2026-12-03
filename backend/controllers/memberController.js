@@ -26,6 +26,7 @@ const {
   evaluateMembershipStanding,
   evaluateLoanSuspension,
   findGuarantorOverdueSuspensions,
+  findLoanOverdueBan,
   calculateJoiningFee,
 } = require("../utils/settingsHelper");
 
@@ -62,11 +63,12 @@ function normalizePaidFreeYears(rawList, defaultFee = 15000) {
 const JWT_SECRET = process.env.JWT_SECRET;
 
 //getting all info about member and dependents
-async function getMembershipDetails(member_id) {
-  const member = await Member.findOne({ member_id: member_id })
+async function getMembershipDetails(identifier, { byObjectId = false } = {}) {
+  const query = byObjectId ? { _id: identifier } : { member_id: identifier };
+  const member = await Member.findOne(query)
     .populate("dependents", "name relationship dateOfDeath") // Populate dependents with necessary fields
     .select(
-      "_id member_id name dateOfDeath dependents area status paidFreeYears roles siblingsCount due2023 deactivated_at joined_date meetingAbsents joiningFee fines"
+      "_id member_id name mobile dateOfDeath dependents area status paidFreeYears roles siblingsCount due2023 deactivated_at joined_date meetingAbsents joiningFee fines"
     );
 
   if (!member) {
@@ -1830,14 +1832,12 @@ exports.getMembershipDeathById = async (req, res) => {
   }
 };
 //get membership all details for member info view
-exports.getMemberAllInfoById = async (req, res) => {
-  try {
-    const { member_id, exclude_loan_installment } = req.query;
-    const member = await getMembershipDetails(member_id);
-    if (!member) {
-      return res.status(404).json({ message: "Member not found", memberData: null });
-    }
-    const member_Id = member._id;
+async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = new Date() } = {}) {
+  const member = await getMembershipDetails(identifier, { byObjectId });
+  if (!member) {
+    return null;
+  }
+  const member_Id = member._id;
     // Get monthly membership rate for current year
     const currentYear = new Date().getFullYear();
     const monthlyRate = await getMonthlyRateForYear(currentYear);
@@ -1985,6 +1985,86 @@ exports.getMemberAllInfoById = async (req, res) => {
       rules: membershipRuleSettings,
     });
 
+    const loanOverdueBan = await findLoanOverdueBan({
+      memberObjectId: member_Id,
+      LoanModel: Loan,
+      LoanPrinciplePaymentModel: LoanPrinciplePayment,
+      LoanInterestPaymentModel: LoanInterestPayment,
+      rules: membershipRuleSettings,
+      asOfDate,
+    });
+
+    const activeLoanForEligibility =
+      loanInfo?.loan && loanInfo.loan.loanRemainingAmount > 0 ? loanInfo.loan : null;
+    const activeGuarantorCount = (loanInfo?.asGuarantor || []).length;
+    const maxGuarantees = membershipRuleSettings.loanMaxGuaranteesPerMember;
+
+    const borrowerBlockers = [];
+    if (activeLoanForEligibility) {
+      borrowerBlockers.push({
+        code: "active-loan",
+        text: `${member.name} සතුව දැනට අවසන් නොකළ ණයක් (${activeLoanForEligibility.loanNumber}) ඇත`,
+      });
+    }
+    if (membershipStanding.isTerminated) {
+      borrowerBlockers.push({
+        code: "membership-terminated",
+        text: `සාමාජිකත්වය අහෝසි වී ඇත: ${membershipStanding.reasons.map((r) => r.text).join("; ")}`,
+        reasons: membershipStanding.reasons,
+      });
+    } else if (membershipStanding.isSuspended) {
+      borrowerBlockers.push({
+        code: "membership-suspended",
+        text: `සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත: ${membershipStanding.reasons.map((r) => r.text).join("; ")}`,
+        reasons: membershipStanding.reasons,
+      });
+    }
+    if (loanOverdueBan?.isBanned) {
+      borrowerBlockers.push({
+        code: "overdue-loan-ban",
+        text: `පසුගිය ණය (${loanOverdueBan.loanNumber}) මාස ${loanOverdueBan.maxDurationMonths} සීමාව ඉක්මවා (මාස ${loanOverdueBan.durationMonths}) සම්පූර්ණ කර ඇති බැවින් මාස ${loanOverdueBan.banMonths} ක නව ණය තහනමක් ක්‍රියාත්මක වේ`,
+        banDetails: loanOverdueBan,
+      });
+    }
+
+    const guarantorBlockers = [];
+    if (membershipStanding.isTerminated) {
+      guarantorBlockers.push({
+        code: "membership-terminated",
+        text: `සාමාජිකත්වය අහෝසි වී ඇත: ${membershipStanding.reasons.map((r) => r.text).join("; ")}`,
+        reasons: membershipStanding.reasons,
+      });
+    } else if (membershipStanding.isSuspended) {
+      guarantorBlockers.push({
+        code: "membership-suspended",
+        text: `සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත: ${membershipStanding.reasons.map((r) => r.text).join("; ")}`,
+        reasons: membershipStanding.reasons,
+      });
+    }
+    if (activeGuarantorCount >= maxGuarantees) {
+      guarantorBlockers.push({
+        code: "max-guarantees",
+        text: `දැනටමත් ණය ${activeGuarantorCount} ක් සඳහා ඇපකරුවෙකු වේ (උපරිම සීමාව: ${maxGuarantees})`,
+      });
+    }
+
+    const loanEligibility = {
+      canApplyForLoan: borrowerBlockers.length === 0,
+      borrowerBlockers,
+      canBeGuarantor: guarantorBlockers.length === 0,
+      guarantorBlockers,
+      activeGuarantorCount,
+      maxGuarantees,
+      loanOverdueBan,
+      loanRules: {
+        maxDurationMonths: membershipRuleSettings.loanMaxDurationMonths,
+        overdueBanMonths: membershipRuleSettings.loanOverdueBanMonths,
+        borrowerSuspendMonths: membershipRuleSettings.loanSuspendBorrowerMonths,
+        guarantorSuspendMonths: membershipRuleSettings.loanSuspendGuarantorMonths,
+        maxGuaranteesPerMember: membershipRuleSettings.loanMaxGuaranteesPerMember,
+      },
+    };
+
     // Determine if there's a year-specific rate for next year (so UI can show upcoming changes).
     // We read the raw setting document here so the UI can display the upcoming value
     // even if its `effectiveFrom` is in the future.
@@ -2000,22 +2080,37 @@ exports.getMemberAllInfoById = async (req, res) => {
       console.error('Error fetching upcoming membership rate:', err);
     }
 
+    return {
+      memberDetails: member,
+      membershipRate,
+      currentMembershipDue,
+      currentFineDue,
+      fines,
+      groupedPayments,
+      yearlyCarryForward,
+      loanInfo,
+      totalDue,
+      membershipStanding,
+      loanEligibility,
+      upcomingMembershipYear: currentYear + 1,
+      upcomingMembershipRate,
+    };
+}
+
+exports.buildMemberAllInfo = buildMemberAllInfo;
+
+exports.getMemberAllInfoById = async (req, res) => {
+  try {
+    const { member_id, loan_date } = req.query;
+    const parsedAsOf = loan_date ? new Date(loan_date) : new Date();
+    const asOfDate = Number.isNaN(parsedAsOf.getTime()) ? new Date() : parsedAsOf;
+    const memberData = await buildMemberAllInfo(member_id, { asOfDate });
+    if (!memberData) {
+      return res.status(404).json({ message: "Member not found", memberData: null });
+    }
     return res.status(200).json({
       message: "Member information retrieved successfully",
-      memberData: {
-        memberDetails: member,
-        membershipRate,
-        currentMembershipDue,
-        currentFineDue,
-        fines,
-        groupedPayments,
-        yearlyCarryForward,
-        loanInfo,
-        totalDue,
-        membershipStanding,
-        upcomingMembershipYear: currentYear + 1,
-        upcomingMembershipRate,
-      },
+      memberData,
     });
   } catch (error) {
     console.error("Error retrieving member full details:", error);
