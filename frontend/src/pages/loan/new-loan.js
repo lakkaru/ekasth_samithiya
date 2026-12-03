@@ -15,6 +15,15 @@ import {
   Paper,
   IconButton,
   Tooltip,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
 } from "@mui/material"
 import {
   PersonSearch as PersonSearchIcon,
@@ -26,6 +35,8 @@ import {
   CalendarToday as CalendarIcon,
   Security as SecurityIcon,
   Refresh as RefreshIcon,
+  ExpandMore as ExpandMoreIcon,
+  Block as BlockIcon,
 } from "@mui/icons-material"
 import Layout from "../../components/layout"
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers"
@@ -68,6 +79,10 @@ export default function NewLoan() {
   const [guarantor1, setGuarantor1] = useState("")
   const [guarantor2_id, setGuarantor2_id] = useState("")
   const [guarantor2, setGuarantor2] = useState("")
+
+  const [blacklistedMembers, setBlacklistedMembers] = useState([])
+  const [blacklistRules, setBlacklistRules] = useState({ maxDurationMonths: 10, banMonths: 12 })
+  const [blacklistLoading, setBlacklistLoading] = useState(false)
 
   const [alert, setAlert] = useState({ open: false, severity: "", message: "" }) // Alert state
 
@@ -334,7 +349,28 @@ export default function NewLoan() {
 
   useEffect(() => {
     setLoading(false)
-  }, [])
+    if (!isAuthenticated) return
+    const fetchBlacklistedMembers = async () => {
+      setBlacklistLoading(true)
+      try {
+        const authToken = typeof window !== "undefined" ? localStorage.getItem("authToken") : token
+        const response = await api.get(`${baseUrl}/member/blacklist`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        })
+        if (response.data?.blacklistedMembers) {
+          setBlacklistedMembers(response.data.blacklistedMembers)
+        }
+        if (response.data?.rules) {
+          setBlacklistRules(prev => ({ ...prev, ...response.data.rules }))
+        }
+      } catch (err) {
+        console.error("Error fetching blacklisted members:", err)
+      } finally {
+        setBlacklistLoading(false)
+      }
+    }
+    fetchBlacklistedMembers()
+  }, [isAuthenticated])
 
   const renderGuarantorDetails = (g, otherG) => {
     const maxG = g.maxGuarantees ?? g.loanEligibility?.maxGuarantees ?? 2
@@ -650,7 +686,7 @@ export default function NewLoan() {
                       )}
                       {member.loanEligibility?.loanOverdueBan?.isBanned && (
                         <Chip
-                          label="නව ණය තහනම්"
+                          label="අසාදු ලේඛනගත (Blacklist)"
                           color="error"
                           size="small"
                           sx={{ fontWeight: 'bold' }}
@@ -736,40 +772,48 @@ export default function NewLoan() {
                 {member?.loanEligibility?.loanOverdueBan?.isBanned && (
                   <Alert severity="error" sx={{ borderRadius: 2 }}>
                     <Typography variant="subtitle1" sx={{ fontWeight: 'bold', mb: 1 }}>
-                      පසුගිය ණය කාල සීමාව ඉක්මවීම නිසා නව ණය තහනම් කර ඇත (මාස {member.loanEligibility.loanOverdueBan.banMonths} ක තහනම)
+                      {member.loanEligibility.loanOverdueBan.manual
+                        ? "මෙම සාමාජිකයා නව ණය සඳහා අසාදු ලේඛනගත (Blacklist) කර ඇත"
+                        : `පසුගිය ණය කාල සීමාව ඉක්මවීම නිසා අසාදු ලේඛනගත (Blacklist) කර ඇත (මාස ${member.loanEligibility.loanOverdueBan.banMonths} ක තහනම)`}
                     </Typography>
-                    <Grid2 container spacing={2} sx={{ mt: 0.5 }}>
-                      <Grid2 xs={12} sm={6} md={2.4}>
-                        <Typography variant="caption" color="textSecondary">පසුගිය ණය අංකය</Typography>
-                        <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-                          {member.loanEligibility.loanOverdueBan.loanNumber}
-                        </Typography>
+                    {member.loanEligibility.loanOverdueBan.manual ? (
+                      <Typography variant="body2" sx={{ fontWeight: 'bold', color: '#d32f2f' }}>
+                        තහනම අවසන් වන දිනය: {formatLoanDate(member.loanEligibility.loanOverdueBan.banUntil)}
+                      </Typography>
+                    ) : (
+                      <Grid2 container spacing={2} sx={{ mt: 0.5 }}>
+                        <Grid2 xs={12} sm={6} md={2.4}>
+                          <Typography variant="caption" color="textSecondary">පසුගිය ණය අංකය</Typography>
+                          <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                            {member.loanEligibility.loanOverdueBan.loanNumber}
+                          </Typography>
+                        </Grid2>
+                        <Grid2 xs={12} sm={6} md={2.4}>
+                          <Typography variant="caption" color="textSecondary">ණය ගත් දිනය</Typography>
+                          <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                            {formatLoanDate(member.loanEligibility.loanOverdueBan.loanDate)}
+                          </Typography>
+                        </Grid2>
+                        <Grid2 xs={12} sm={6} md={2.4}>
+                          <Typography variant="caption" color="textSecondary">අවසන් කළ දිනය</Typography>
+                          <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
+                            {formatLoanDate(member.loanEligibility.loanOverdueBan.settlementDate)}
+                          </Typography>
+                        </Grid2>
+                        <Grid2 xs={12} sm={6} md={2.4}>
+                          <Typography variant="caption" color="textSecondary">ගත වූ කාලය</Typography>
+                          <Typography variant="body2" sx={{ fontWeight: 'bold', color: '#d32f2f' }}>
+                            මාස {member.loanEligibility.loanOverdueBan.durationMonths} (සීමාව: මාස {member.loanEligibility.loanOverdueBan.maxDurationMonths})
+                          </Typography>
+                        </Grid2>
+                        <Grid2 xs={12} sm={6} md={2.4}>
+                          <Typography variant="caption" color="textSecondary">තහනම අවසන් වන දිනය</Typography>
+                          <Typography variant="body2" sx={{ fontWeight: 'bold', color: '#d32f2f' }}>
+                            {formatLoanDate(member.loanEligibility.loanOverdueBan.banUntil)}
+                          </Typography>
+                        </Grid2>
                       </Grid2>
-                      <Grid2 xs={12} sm={6} md={2.4}>
-                        <Typography variant="caption" color="textSecondary">ණය ගත් දිනය</Typography>
-                        <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-                          {formatLoanDate(member.loanEligibility.loanOverdueBan.loanDate)}
-                        </Typography>
-                      </Grid2>
-                      <Grid2 xs={12} sm={6} md={2.4}>
-                        <Typography variant="caption" color="textSecondary">අවසන් කළ දිනය</Typography>
-                        <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-                          {formatLoanDate(member.loanEligibility.loanOverdueBan.settlementDate)}
-                        </Typography>
-                      </Grid2>
-                      <Grid2 xs={12} sm={6} md={2.4}>
-                        <Typography variant="caption" color="textSecondary">ගත වූ කාලය</Typography>
-                        <Typography variant="body2" sx={{ fontWeight: 'bold', color: '#d32f2f' }}>
-                          මාස {member.loanEligibility.loanOverdueBan.durationMonths} (සීමාව: මාස {member.loanEligibility.loanOverdueBan.maxDurationMonths})
-                        </Typography>
-                      </Grid2>
-                      <Grid2 xs={12} sm={6} md={2.4}>
-                        <Typography variant="caption" color="textSecondary">තහනම අවසන් වන දිනය</Typography>
-                        <Typography variant="body2" sx={{ fontWeight: 'bold', color: '#d32f2f' }}>
-                          {formatLoanDate(member.loanEligibility.loanOverdueBan.banUntil)}
-                        </Typography>
-                      </Grid2>
-                    </Grid2>
+                    )}
                   </Alert>
                 )}
 
@@ -991,6 +1035,81 @@ export default function NewLoan() {
             </Card>
           </Box>
         )}
+
+        {/* Blacklisted Members Panel */}
+        <Accordion defaultExpanded={false} sx={{ mt: 3, borderRadius: 2, '&:before': { display: 'none' } }}>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, width: '100%', pr: 1 }}>
+              <BlockIcon color="error" />
+              <Typography variant="h6" sx={{ fontWeight: 'bold', color: '#c62828', flexGrow: 1 }}>
+                අසාදු ලේඛනගත සාමාජිකයින් — නව ණය තහනම් (Blacklisted Members)
+              </Typography>
+              <Chip
+                label={blacklistedMembers.length}
+                color="error"
+                size="small"
+                sx={{ fontWeight: 'bold' }}
+              />
+            </Box>
+          </AccordionSummary>
+          <AccordionDetails>
+            <Alert severity="info" sx={{ mb: 2, borderRadius: 2 }}>
+              <Typography variant="body2">
+                ණය කාල සීමාව (මාස {blacklistRules.maxDurationMonths}) ඉක්මවා ණය සම්පූර්ණ කළ පසු සාමාජිකයින් මාස{' '}
+                {blacklistRules.banMonths} ක කාලයක් නව ණය සඳහා අසාදු ලේඛනගත (Blacklist) වේ.
+              </Typography>
+            </Alert>
+            {blacklistLoading ? (
+              <Typography variant="body2" color="textSecondary" sx={{ py: 2 }}>
+                දත්ත පූරණය වෙමින් පවතී...
+              </Typography>
+            ) : blacklistedMembers.length === 0 ? (
+              <Alert severity="success" sx={{ borderRadius: 2 }}>
+                දැනට අසාදු ලේඛනගත සාමාජිකයින් නොමැත.
+              </Alert>
+            ) : (
+              <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2 }}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow sx={{ backgroundColor: '#ffebee' }}>
+                      <TableCell sx={{ fontWeight: 'bold' }}>සා. අංකය</TableCell>
+                      <TableCell sx={{ fontWeight: 'bold' }}>නම</TableCell>
+                      <TableCell sx={{ fontWeight: 'bold' }}>පසුගිය ණය අංකය</TableCell>
+                      <TableCell sx={{ fontWeight: 'bold' }}>ණය දිනය</TableCell>
+                      <TableCell sx={{ fontWeight: 'bold' }}>අවසන් කළ දිනය</TableCell>
+                      <TableCell sx={{ fontWeight: 'bold' }}>ගත වූ කාලය</TableCell>
+                      <TableCell sx={{ fontWeight: 'bold' }}>තහනම අවසන් වන දිනය</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {blacklistedMembers.map((m) => (
+                      <TableRow key={m._id || m.member_id} hover>
+                        <TableCell sx={{ fontWeight: 'bold' }}>{m.member_id}</TableCell>
+                        <TableCell>{m.name}</TableCell>
+                        <TableCell>{m.loanNumber || '-'}</TableCell>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatLoanDate(m.loanDate)}</TableCell>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatLoanDate(m.settlementDate)}</TableCell>
+                        <TableCell>
+                          {m.durationMonths ? (
+                            <Chip
+                              label={`මාස ${m.durationMonths}`}
+                              color="error"
+                              size="small"
+                              variant="outlined"
+                            />
+                          ) : '-'}
+                        </TableCell>
+                        <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: 'bold', color: '#c62828' }}>
+                          {formatLoanDate(m.banUntil)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </AccordionDetails>
+        </Accordion>
       </Box>
     </Layout>
   )

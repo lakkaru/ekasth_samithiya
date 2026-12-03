@@ -22,9 +22,56 @@ const getAdminUserObjectId = async (memberIdFromToken) => {
   return adminUser._id;
 };
 
+// Auto-seed new default membership_rules loan settings if other membership_rules already exist
+const ensureDefaultLoanRuleSettings = async () => {
+  try {
+    const existingRuleCount = await SystemSettings.countDocuments({ settingType: 'membership_rules' });
+    if (existingRuleCount === 0) return;
+
+    const loanRuleDefs = [
+      {
+        settingName: 'LOAN_MAX_DURATION_MONTHS',
+        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS,
+        settingType: 'membership_rules',
+        description: 'සාමාන්‍ය ණය කාල සීමාව (මාස — ඉක්මවූ විට ණය අවසන් කළ පසු අසාදු ලේඛනගත කෙරේ)',
+      },
+      {
+        settingName: 'LOAN_OVERDUE_BAN_MONTHS',
+        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS,
+        settingType: 'membership_rules',
+        description: 'කාල සීමාව ඉක්මවා ණය සම්පූර්ණ කළ පසු අසාදු ලේඛනගත (Blacklist) වන කාලය (මාස)',
+      },
+      {
+        settingName: 'LOAN_MAX_GUARANTEES_PER_MEMBER',
+        settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_GUARANTEES_PER_MEMBER,
+        settingType: 'membership_rules',
+        description: 'සාමාජිකයෙකුට එකවර ඇපකරුවෙකු විය හැකි උපරිම ක්‍රියාකාරී ණය ගණන',
+      },
+    ];
+
+    const existingNames = new Set(
+      (await SystemSettings.find({ settingName: { $in: loanRuleDefs.map((d) => d.settingName) } }).select('settingName').lean())
+        .map((d) => d.settingName)
+    );
+    const missing = loanRuleDefs.filter((d) => !existingNames.has(d.settingName));
+    if (!missing.length) return;
+
+    const adminUser = await AdminUser.findOne({}).select('_id').lean();
+    if (!adminUser) return;
+
+    for (const def of missing) {
+      await SystemSettings.create({ ...def, updatedBy: adminUser._id });
+    }
+    clearSettingCache();
+  } catch (err) {
+    console.error("Error auto-seeding loan rule settings:", err);
+  }
+};
+
 // Get all system settings
 exports.getAllSettings = async (req, res) => {
   try {
+    await ensureDefaultLoanRuleSettings();
     const settings = await SystemSettings.find()
       .sort({ settingType: 1, settingName: 1 });
     
@@ -353,14 +400,14 @@ exports.initializeDefaultSettings = async (req, res) => {
         settingName: 'LOAN_MAX_DURATION_MONTHS',
         settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_MAX_DURATION_MONTHS,
         settingType: 'membership_rules',
-        description: 'සාමාන්‍ය ණය කාල සීමාව (මාස — ඉක්මවූ විට නව ණය තහනම් කාලය ක්‍රියාත්මක වේ)',
+        description: 'සාමාන්‍ය ණය කාල සීමාව (මාස — ඉක්මවූ විට ණය අවසන් කළ පසු අසාදු ලේඛනගත කෙරේ)',
         updatedBy: userId
       },
       {
         settingName: 'LOAN_OVERDUE_BAN_MONTHS',
         settingValue: DEFAULT_MEMBERSHIP_RULE_SETTINGS.LOAN_OVERDUE_BAN_MONTHS,
         settingType: 'membership_rules',
-        description: 'ණය කාල සීමාව ඉක්මවා ණය සම්පූර්ණ කළ පසු නව ණය සඳහා තහනම් කාලය (මාස)',
+        description: 'කාල සීමාව ඉක්මවා ණය සම්පූර්ණ කළ පසු අසාදු ලේඛනගත (Blacklist) වන කාලය (මාස)',
         updatedBy: userId
       },
       {

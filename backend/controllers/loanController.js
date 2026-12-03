@@ -6,8 +6,11 @@ const PenaltyIntPayment = require("../models/LoanPenaltyIntPayment"); // Adjust 
 const {
   getMembershipRuleSettings,
   computeLoanUnpaidInterestMonths,
+  computeLoanDurationMonths,
+  addCalendarMonths,
   evaluateLoanSuspension,
   findGuarantorOverdueSuspensions,
+  findLoanOverdueBan,
 } = require("../utils/settingsHelper");
 const { buildMemberAllInfo } = require("./memberController");
 
@@ -449,6 +452,16 @@ exports.createLoanPayments = async (req, res) => {
       const parsedPayDate = date ? new Date(date) : new Date();
       updatedLoan.settlementDate = Number.isNaN(parsedPayDate.getTime()) ? new Date() : parsedPayDate;
       await updatedLoan.save();
+
+      const rules = await getMembershipRuleSettings();
+      const durationMonths = computeLoanDurationMonths(updatedLoan.loanDate, updatedLoan.settlementDate);
+      if (durationMonths > rules.loanMaxDurationMonths) {
+        const banUntil = addCalendarMonths(updatedLoan.settlementDate, rules.loanOverdueBanMonths);
+        await Member.findByIdAndUpdate(updatedLoan.memberId, {
+          isBlacklisted: true,
+          blacklistedUntil: banUntil,
+        });
+      }
     }
 
     res.status(201).json({
@@ -710,7 +723,24 @@ exports.deleteLoanPayment = async (req, res) => {
     if (principalAmountToRestore > 0) {
       restoreUpdate.$unset = { settlementDate: "" };
     }
-    await Loan.findByIdAndUpdate(loanId, restoreUpdate);
+    const updatedLoan = await Loan.findByIdAndUpdate(loanId, restoreUpdate, { new: true });
+
+    if (principalAmountToRestore > 0 && updatedLoan?.memberId) {
+      const rules = await getMembershipRuleSettings();
+      const remainingBan = await findLoanOverdueBan({
+        memberObjectId: updatedLoan.memberId,
+        LoanModel: Loan,
+        LoanPrinciplePaymentModel: LoanPrinciplePayment,
+        LoanInterestPaymentModel: LoanInterestPayment,
+        rules,
+      });
+      await Member.findByIdAndUpdate(
+        updatedLoan.memberId,
+        remainingBan
+          ? { isBlacklisted: true, blacklistedUntil: remainingBan.banUntil }
+          : { isBlacklisted: false, blacklistedUntil: null }
+      );
+    }
 
     res.status(200).json({
       success: true,

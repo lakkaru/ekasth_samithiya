@@ -487,7 +487,7 @@ export default function SystemSettings() {
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                 {settings.length === 0
                   ? "පද්ධතිය සඳහා මූලික සැකසුම් ආරම්භ කරන්න"
-                  : "නව මූලික සැකසුම් (සාමාජික තත්ත්ව නිදහස් කිරීම් / මහා සභා දඩ) දත්ත ගබඩාවට එක් කරන්න"}
+                  : "නව මූලික සැකසුම් (ණය අසාදු ලේඛන / සාමාජිකත්ව රීති / නිදහස් කිරීම්) දත්ත ගබඩාවට එක් කරන්න"}
               </Typography>
               <Button
                 variant="contained"

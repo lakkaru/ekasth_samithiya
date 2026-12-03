@@ -68,7 +68,7 @@ async function getMembershipDetails(identifier, { byObjectId = false } = {}) {
   const member = await Member.findOne(query)
     .populate("dependents", "name relationship dateOfDeath") // Populate dependents with necessary fields
     .select(
-      "_id member_id name mobile dateOfDeath dependents area status paidFreeYears roles siblingsCount due2023 deactivated_at joined_date meetingAbsents joiningFee fines"
+      "_id member_id name mobile dateOfDeath dependents area status paidFreeYears roles siblingsCount due2023 deactivated_at joined_date meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
     );
 
   if (!member) {
@@ -1994,6 +1994,22 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
       asOfDate,
     });
 
+    const manualBan =
+      !loanOverdueBan &&
+      member.isBlacklisted &&
+      member.blacklistedUntil &&
+      new Date(member.blacklistedUntil) > asOfDate
+        ? {
+            isBanned: true,
+            manual: true,
+            banUntil: new Date(member.blacklistedUntil),
+            maxDurationMonths: membershipRuleSettings.loanMaxDurationMonths,
+            banMonths: membershipRuleSettings.loanOverdueBanMonths,
+          }
+        : null;
+
+    const effectiveBlacklistBan = loanOverdueBan || manualBan;
+
     const activeLoanForEligibility =
       loanInfo?.loan && loanInfo.loan.loanRemainingAmount > 0 ? loanInfo.loan : null;
     const activeGuarantorCount = (loanInfo?.asGuarantor || []).length;
@@ -2019,11 +2035,13 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
         reasons: membershipStanding.reasons,
       });
     }
-    if (loanOverdueBan?.isBanned) {
+    if (effectiveBlacklistBan?.isBanned) {
       borrowerBlockers.push({
         code: "overdue-loan-ban",
-        text: `පසුගිය ණය (${loanOverdueBan.loanNumber}) මාස ${loanOverdueBan.maxDurationMonths} සීමාව ඉක්මවා (මාස ${loanOverdueBan.durationMonths}) සම්පූර්ණ කර ඇති බැවින් මාස ${loanOverdueBan.banMonths} ක නව ණය තහනමක් ක්‍රියාත්මක වේ`,
-        banDetails: loanOverdueBan,
+        text: effectiveBlacklistBan.manual
+          ? `මෙම සාමාජිකයා නව ණය සඳහා අසාදු ලේඛනගත (Blacklist) කර ඇත`
+          : `පසුගිය ණය (${effectiveBlacklistBan.loanNumber}) මාස ${effectiveBlacklistBan.maxDurationMonths} සීමාව ඉක්මවා (මාස ${effectiveBlacklistBan.durationMonths}) සම්පූර්ණ කර ඇති බැවින් මාස ${effectiveBlacklistBan.banMonths} ක කාලයක් නව ණය සඳහා අසාදු ලේඛනගත (Blacklist) කර ඇත`,
+        banDetails: effectiveBlacklistBan,
       });
     }
 
@@ -2055,7 +2073,7 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
       guarantorBlockers,
       activeGuarantorCount,
       maxGuarantees,
-      loanOverdueBan,
+      loanOverdueBan: effectiveBlacklistBan,
       loanRules: {
         maxDurationMonths: membershipRuleSettings.loanMaxDurationMonths,
         overdueBanMonths: membershipRuleSettings.loanOverdueBanMonths,
@@ -2430,44 +2448,113 @@ exports.deleteFineById = async (req, res) => {
   }
 };
 
-//blacklisting members
+// Sync overdue-loan post-settlement blacklists and return currently blacklisted members
 exports.blacklistDueLoanMembers = async (req, res) => {
-  const checkAndBlacklistMembers = async () => {
-    const tenMonthsAgo = new Date();
-    tenMonthsAgo.setMonth(tenMonthsAgo.getMonth() - 10);
-
-    // const oneYearAgo = new Date()
-    // oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1)
-
-    // Step 1: Blacklist members with active loans older than 10 months
-    const overdueLoans = await Loan.find({
-      loanDate: { $lte: tenMonthsAgo },
-      loanRemainingAmount: { $gt: 0 },
+  try {
+    const now = new Date();
+    const rules = await getMembershipRuleSettings();
+    const settledMemberIds = await Loan.distinct("memberId", {
+      loanRemainingAmount: { $lte: 0 },
     });
 
-    for (const loan of overdueLoans) {
-      await Member.findByIdAndUpdate(loan.memberId, {
-        isBlacklisted: true,
-        // blacklistedUntil: new Date(
-        //   new Date(loan.loanDate).setFullYear(
-        //     new Date(loan.loanDate).getFullYear() + 1
-        //   )
-        // ),
-      });
+    const activeBanMap = new Map();
+    const clearBanMemberIds = [];
+
+    await Promise.all(
+      settledMemberIds.map(async (memberObjectId) => {
+        if (!memberObjectId) return;
+        const ban = await findLoanOverdueBan({
+          memberObjectId,
+          LoanModel: Loan,
+          LoanPrinciplePaymentModel: LoanPrinciplePayment,
+          LoanInterestPaymentModel: LoanInterestPayment,
+          rules,
+          asOfDate: now,
+        });
+        if (ban?.isBanned) {
+          activeBanMap.set(String(memberObjectId), ban);
+        } else {
+          clearBanMemberIds.push(memberObjectId);
+        }
+      })
+    );
+
+    // Clear expired blacklists and any settled borrowers no longer in active ban
+    await Member.updateMany(
+      {
+        $or: [
+          { isBlacklisted: true, blacklistedUntil: { $ne: null, $lte: now } },
+          ...(clearBanMemberIds.length > 0
+            ? [{ _id: { $in: clearBanMemberIds }, isBlacklisted: true }]
+            : []),
+        ],
+      },
+      { isBlacklisted: false, blacklistedUntil: null }
+    );
+
+    // Persist active overdue-loan blacklists
+    if (activeBanMap.size > 0) {
+      await Promise.all(
+        Array.from(activeBanMap.entries()).map(([memberObjectId, ban]) =>
+          Member.findByIdAndUpdate(memberObjectId, {
+            isBlacklisted: true,
+            blacklistedUntil: ban.banUntil,
+          })
+        )
+      );
     }
-    return res.status(200).json({ message: "Members blacklisted" });
-    // Step 2: Whitelist members whose blacklisted period is over
-    // await Member.updateMany(
-    //   {
-    //     isBlacklisted: true,
-    //     blacklistedUntil: { $lte: new Date() },
-    //   },
-    //   {
-    //     isBlacklisted: false,
-    //     blacklistedUntil: null,
-    //   }
-    // );
-  };
+
+    const activeBanIds = Array.from(activeBanMap.keys());
+    const memberDocs = await Member.find({
+      $or: [
+        ...(activeBanIds.length > 0 ? [{ _id: { $in: activeBanIds } }] : []),
+        { isBlacklisted: true, blacklistedUntil: { $gt: now } },
+      ],
+    })
+      .select("_id member_id name area mobile isBlacklisted blacklistedUntil")
+      .lean();
+
+    const blacklistedMembers = memberDocs
+      .map((m) => {
+        const ban = activeBanMap.get(String(m._id));
+        const banUntil = ban?.banUntil || m.blacklistedUntil;
+        return {
+          _id: m._id,
+          member_id: m.member_id,
+          name: m.name,
+          area: m.area,
+          mobile: m.mobile,
+          isBlacklisted: true,
+          blacklistedUntil: banUntil,
+          loanNumber: ban?.loanNumber || null,
+          loanDate: ban?.loanDate || null,
+          settlementDate: ban?.settlementDate || null,
+          durationMonths: ban?.durationMonths || null,
+          maxDurationMonths: ban?.maxDurationMonths ?? rules.loanMaxDurationMonths,
+          banMonths: ban?.banMonths ?? rules.loanOverdueBanMonths,
+          banUntil,
+          manual: !ban,
+        };
+      })
+      .sort((a, b) => new Date(b.banUntil) - new Date(a.banUntil));
+
+    return res.status(200).json({
+      success: true,
+      rules: {
+        maxDurationMonths: rules.loanMaxDurationMonths,
+        banMonths: rules.loanOverdueBanMonths,
+        borrowerSuspendMonths: rules.loanSuspendBorrowerMonths,
+        guarantorSuspendMonths: rules.loanSuspendGuarantorMonths,
+      },
+      blacklistedMembers,
+    });
+  } catch (error) {
+    console.error("Error syncing blacklisted members:", error);
+    return res.status(500).json({
+      success: false,
+      message: "අසාදු ලේඛනගත සාමාජිකයින් ලබා ගැනීමේදී දෝෂයක් සිදුවිය",
+    });
+  }
 };
 
 // Create a new member
