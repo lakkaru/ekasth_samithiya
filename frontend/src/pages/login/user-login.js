@@ -9,6 +9,7 @@ export default function UserLogin() {
   const [member_id, setMember_id] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("ඔබගේ තොරතුරු ඇතුල් කරන්න.") // Default message
+  const [alertSeverity, setAlertSeverity] = useState("info")
   const [isLoading, setIsLoading] = useState(false) // Loading state for button
 
   // Function to handle login
@@ -17,8 +18,9 @@ export default function UserLogin() {
       e.preventDefault()
     }
     
-    if (!member_id || !password) {
-      setError("ඔබගේ තොරතුරු ඇතුල් කරන්න.")
+    if (String(member_id).trim() === "" || !password) {
+      setError("කරුණාකර සාමාජික අංකය සහ මුරපදය ඇතුළත් කරන්න.")
+      setAlertSeverity("error")
       return
     }
     
@@ -66,30 +68,38 @@ export default function UserLogin() {
       
     } catch (error) {
       setIsLoading(false) // Hide loading indicator on error
+      setAlertSeverity("error")
       console.error("Login error:", error)
       
-      // More detailed error logging
       if (error.response) {
         console.error("Error response:", error.response.data)
-        setError(error.response.data.message || "සාමාජික අංකයට මුරපදය නොගැලපේ.")
+        const serverMsg = error.response.data?.message
+        setError(
+          !serverMsg || serverMsg === "User not found"
+            ? "සාමාජික අංකය හෝ මුරපදය වැරදියි."
+            : serverMsg
+        )
       } else {
-        setError("සාමාජික අංකයට මුරපදය නොගැලපේ.") // Set error message
+        setError("සේවාදායකය සමඟ සම්බන්ධ වීමට නොහැකි විය. කරුණාකර නැවත උත්සාහ කරන්න.")
       }
     }
   }
 
   // Disable login button until both fields are filled
-  const isFormValid = member_id && password
+  const isFormValid = String(member_id).trim() !== "" && Boolean(password)
 
-  // Clear input fields on focus if error occurred
+  // Clear password on focus after error and reset alert when user edits inputs
   const handleFocus = e => {
-    error === "සාමාජික අංකයට මුරපදය නොගැලපේ."
-      ? setError("නැවත උත්සහ කරන්න.")
-      : setError("ඔබගේ තොරතුරු ඇතුල් කරන්න.") // Clear error on focus
-    if (e.target.name === "member_id") {
-      setMember_id("") // Clear member_id field
-    } else if (e.target.name === "password") {
-      setPassword("") // Clear password field
+    if (alertSeverity === "error" && e.target.name === "password") {
+      setPassword("")
+    }
+  }
+
+  const handleFieldChange = (setter) => (e) => {
+    setter(e.target.value)
+    if (alertSeverity === "error") {
+      setAlertSeverity("info")
+      setError("ඔබගේ තොරතුරු ඇතුල් කරන්න.")
     }
   }
 
@@ -116,11 +126,13 @@ export default function UserLogin() {
                 ඔබගේ සාමාජික අංකය සහ මුරපදය ඇතුල් කරන්න
               </Typography> */}
             </Box>
-            <Box sx={{ width: '100%', mb: 2 }}>
-              <Alert severity={error === "සාමාජික අංකයට මුරපදය නොගැලපේ." ? "error" : "info"} sx={{ fontSize: '0.95em', borderRadius: 2 }}>
-                {error}
-              </Alert>
-            </Box>
+            {error && (
+              <Box sx={{ width: '100%', mb: 2 }}>
+                <Alert severity={alertSeverity} sx={{ fontSize: '0.95em', borderRadius: 2 }}>
+                  {error}
+                </Alert>
+              </Box>
+            )}
             <TextField
               id="outlined-member-id"
               label="සාමාජික අංකය"
@@ -128,7 +140,7 @@ export default function UserLogin() {
               type="number"
               name="member_id"
               value={member_id}
-              onChange={e => setMember_id(e.target.value)}
+              onChange={handleFieldChange(setMember_id)}
               onFocus={handleFocus}
               onKeyDown={handleKeyDown}
               fullWidth
@@ -142,7 +154,7 @@ export default function UserLogin() {
               type="password"
               name="password"
               value={password}
-              onChange={e => setPassword(e.target.value)}
+              onChange={handleFieldChange(setPassword)}
               onFocus={handleFocus}
               onKeyDown={handleKeyDown}
               fullWidth

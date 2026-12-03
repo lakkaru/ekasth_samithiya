@@ -7,42 +7,77 @@ const { resolveMemberRolesWithAdmin } = require("../utils/officerRoleHelper");
 //login member or admin
 exports.login = async (req, res) => {
   const { member_id, password } = req.body;
-  
+
+  if (
+    member_id === undefined ||
+    member_id === null ||
+    String(member_id).trim() === "" ||
+    !password
+  ) {
+    return res.status(400).json({
+      code: "MISSING_CREDENTIALS",
+      message: "කරුණාකර සාමාජික අංකය සහ මුරපදය ඇතුළත් කරන්න.",
+    });
+  }
+
   try {
     let user = null;
     let userType = null;
     let roles = [];
+    let userExists = false;
+    let hasPassword = false;
 
     // First check AdminUser collection
     const adminUser = await AdminUser.findOne({ member_id, isActive: true });
     if (adminUser) {
-      // Compare password for admin user
-      const isMatch = await bcrypt.compare(password, adminUser.password);
-      if (isMatch) {
-        user = adminUser;
-        userType = "admin";
-        roles = [adminUser.role];
-      }
-    }
-
-    // If not found in AdminUser, check Member collection
-    if (!user) {
-      const member = await Member.findOne({ member_id });
-      if (member) {
-        // Compare the provided password with the stored hash
-        const isMatch = await bcrypt.compare(password, member.password);
+      userExists = true;
+      if (adminUser.password) {
+        hasPassword = true;
+        const isMatch = await bcrypt.compare(password, adminUser.password);
         if (isMatch) {
-          user = member;
-          userType = "member";
-          const admin = await Admin.findOne({}).lean();
-          roles = resolveMemberRolesWithAdmin(member, admin);
+          user = adminUser;
+          userType = "admin";
+          roles = [adminUser.role];
         }
       }
     }
 
-    // If no user found in either collection
+    // If not authenticated as AdminUser, check Member collection
     if (!user) {
-      return res.status(400).json({ message: "User not found" });
+      const member = await Member.findOne({ member_id });
+      if (member) {
+        userExists = true;
+        if (member.password) {
+          hasPassword = true;
+          const isMatch = await bcrypt.compare(password, member.password);
+          if (isMatch) {
+            user = member;
+            userType = "member";
+            const admin = await Admin.findOne({}).lean();
+            roles = resolveMemberRolesWithAdmin(member, admin);
+          }
+        }
+      }
+    }
+
+    // Distinguish between unknown member_id, missing password hash, and wrong password
+    if (!user) {
+      if (!userExists) {
+        return res.status(400).json({
+          code: "USER_NOT_FOUND",
+          message: "මෙම සාමාජික අංකය සොයාගත නොහැක.",
+        });
+      }
+      if (!hasPassword) {
+        return res.status(400).json({
+          code: "PASSWORD_NOT_SET",
+          message: "මෙම ගිණුම සඳහා මුරපදයක් සකසා නොමැත. කරුණාකර පරිපාලකයා අමතන්න.",
+        });
+      }
+      return res.status(400).json({
+        code: "INVALID_PASSWORD",
+        message: "මුරපදය වැරදියි. කරුණාකර නිවැරදි මුරපදය ඇතුළත් කරන්න.",
+      });
     }
 
     // Generate a JWT token
