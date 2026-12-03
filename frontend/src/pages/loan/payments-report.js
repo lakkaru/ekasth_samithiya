@@ -39,6 +39,7 @@ import { navigate } from "gatsby"
 import Layout from "../../components/layout"
 import AuthComponent from "../../components/common/AuthComponent"
 import api from "../../utils/api"
+import { formatLoanDate, LOAN_DATE_FORMAT } from "../../utils/dateFormat"
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
@@ -135,7 +136,7 @@ export default function LoanPaymentsReport() {
   }
 
   const formatDate = (date) => {
-    return dayjs(date).format('YYYY/MM/DD')
+    return formatLoanDate(date)
   }
 
   const handlePrint = () => {
@@ -272,6 +273,7 @@ export default function LoanPaymentsReport() {
                     label="ආරම්භක දිනය"
                     value={startDate}
                     onChange={setStartDate}
+                    format={LOAN_DATE_FORMAT}
                     slotProps={{ textField: { fullWidth: true } }}
                   />
                 </Grid2>
@@ -280,6 +282,7 @@ export default function LoanPaymentsReport() {
                     label="අවසාන දිනය"
                     value={endDate}
                     onChange={setEndDate}
+                    format={LOAN_DATE_FORMAT}
                     slotProps={{ textField: { fullWidth: true } }}
                   />
                 </Grid2>
@@ -345,7 +348,7 @@ export default function LoanPaymentsReport() {
                   <Table size="small" sx={{ tableLayout: 'fixed', minWidth: 600 }}>
                     <TableHead>
                       <TableRow sx={{ backgroundColor: "#e3f2fd" }}>
-                        <TableCell sx={{ fontWeight: "bold", minWidth: 40, fontSize: '0.75rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', px: 0.5 }}>දිනය</TableCell>
+                        <TableCell sx={{ fontWeight: "bold", minWidth: 85, fontSize: '0.75rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', px: 0.5 }}>දිනය</TableCell>
                         <TableCell sx={{ fontWeight: "bold", minWidth: 60, fontSize: '0.75rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', px: 0.5 }}>සා. අංකය</TableCell>
                         <TableCell sx={{ fontWeight: "bold", minWidth: 80, fontSize: '0.75rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', px: 0.5 }}>සාමාජිකයා</TableCell>
                         <TableCell sx={{ fontWeight: "bold", minWidth: 40, fontSize: '0.75rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', px: 0.5 }}>ණය අංකය</TableCell>
@@ -359,7 +362,7 @@ export default function LoanPaymentsReport() {
                     <TableBody>
                       {payments.map((payment, index) => (
                         <TableRow key={index} hover sx={{ transition: 'background 0.2s', '&:hover': { backgroundColor: '#f0f4c3' } }}>
-                          <TableCell sx={{ fontSize: '0.75rem', px: 0.5 }}>{formatDate(payment.paymentDate)}</TableCell>
+                          <TableCell sx={{ fontSize: '0.75rem', px: 0.5, whiteSpace: 'nowrap' }}>{formatDate(payment.paymentDate)}</TableCell>
                           <TableCell sx={{ fontSize: '0.75rem', px: 0.5 }}>{payment.memberId?.member_id || 'N/A'}</TableCell>
                           <TableCell sx={{ fontSize: '0.75rem', px: 0.5 }}>{payment.memberId?.name || 'N/A'}</TableCell>
                           <TableCell sx={{ fontSize: '0.75rem', px: 0.5 }}>{payment.loanId?.loanNumber || 'N/A'}</TableCell>
@@ -427,7 +430,7 @@ export default function LoanPaymentsReport() {
           {/* Report Footer for print */}
           <Box sx={{ mt: 6, textAlign: "center" }} className="print-only">
             <Typography variant="body2" color="textSecondary">
-              වාර්තාව සකස් කළ දිනය: {dayjs().format('YYYY/MM/DD')}
+              වාර්තාව සකස් කළ දිනය: {dayjs().format(LOAN_DATE_FORMAT)}
             </Typography>
             <Typography variant="body2" color="textSecondary">
               එක්සත් සමිතිය - ණය භාණ්ඩාගාරික වාර්තාව
@@ -446,6 +449,7 @@ export default function LoanPaymentsReport() {
                 label="ගෙවීමේ දිනය"
                 value={editFormData.paymentDate}
                 onChange={(newValue) => setEditFormData({ ...editFormData, paymentDate: newValue })}
+                format={LOAN_DATE_FORMAT}
                 slotProps={{
                   textField: {
                     fullWidth: true,

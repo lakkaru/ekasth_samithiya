@@ -42,6 +42,7 @@ import { navigate } from "gatsby"
 import Layout from "../../components/layout"
 import AuthComponent from "../../components/common/AuthComponent"
 import api from "../../utils/api"
+import { formatLoanDate } from "../../utils/dateFormat"
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
 export default function ActiveLoans() {
@@ -73,7 +74,7 @@ export default function ActiveLoans() {
   }
 
   const formatDate = (date) => {
-    return dayjs(date).format('YYYY/MM/DD')
+    return formatLoanDate(date)
   }
 
   // Calculate statistics
@@ -396,7 +397,7 @@ export default function ActiveLoans() {
                             }}
                           >
                           <TableCell sx={{ py: 2 }}>
-                            <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
+                            <Typography variant="body2" sx={{ fontWeight: 'medium', whiteSpace: 'nowrap' }}>
                               {formatDate(loan.loanDate)}
                             </Typography>
                           </TableCell>

@@ -39,6 +39,7 @@ import { useLocation } from "@reach/router"
 import { navigate } from "gatsby"
 
 import api from "../../utils/api"
+import { formatLoanDate, LOAN_DATE_FORMAT } from "../../utils/dateFormat"
 //un authorized access preventing
 import loadable from "@loadable/component"
 const AuthComponent = loadable(() =>
@@ -757,9 +758,7 @@ export default function Search() {
                             variant="h6"
                             sx={{ fontWeight: "bold", color: "#1976d2" }}
                           >
-                            {new Date(loan.loanDate).toLocaleDateString(
-                              "si-LK"
-                            )}
+                            {formatLoanDate(loan.loanDate)}
                           </Typography>
                         </Box>
                       </Grid2>
@@ -909,9 +908,7 @@ export default function Search() {
                                     variant="body2"
                                     sx={{ fontWeight: "bold" }}
                                   >
-                                    {new Date(payment.date).toLocaleDateString(
-                                      "si-LK"
-                                    )}
+                                    {formatLoanDate(payment.date)}
                                   </Typography>
                                 </Box>
                               </Grid2>
@@ -1030,7 +1027,7 @@ export default function Search() {
                               label="ගෙවීමේ දිනය"
                               value={paymentDate}
                               onChange={handleDateChange}
-                              format="YYYY/MM/DD"
+                              format={LOAN_DATE_FORMAT}
                               sx={{ width: "100%" }}
                             />
                           </LocalizationProvider>

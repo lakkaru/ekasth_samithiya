@@ -26,6 +26,7 @@ import PaymentsIcon from '@mui/icons-material/Payments';
 import MonetizationOnIcon from '@mui/icons-material/MonetizationOn';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import EditIcon from '@mui/icons-material/Edit';
+import { formatLoanDate } from "../../utils/dateFormat";
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
@@ -778,9 +779,7 @@ export default function FullDetails() {
               hidePagination={true}
               dataArray={[
                 {
-                  date: new Date(
-                    member.loanInfo.loan.loanDate
-                  ).toLocaleDateString("en-CA"),
+                  date: formatLoanDate(member.loanInfo.loan.loanDate),
                   id: member.loanInfo.loan.loanNumber,
                   // amount: loan.loanAmount,
                   remaining: member.loanInfo.loan.loanRemainingAmount || "-",
@@ -806,7 +805,7 @@ export default function FullDetails() {
               columnsArray={loanPaymentColumns}
               totalRow={false}
               dataArray={member.loanInfo.groupedPayments.map(val => ({
-                date: new Date(val.date).toLocaleDateString("en-CA"),
+                date: formatLoanDate(val.date),
                 payedTotal:
                   val.principleAmount +
                   val.interestAmount +

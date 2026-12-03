@@ -35,6 +35,7 @@ import dayjs from "dayjs"
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
+import { formatLoanDate, LOAN_DATE_FORMAT } from "../../utils/dateFormat"
 
 //un authorized access preventing
 import loadable from "@loadable/component"
@@ -552,7 +553,7 @@ useEffect(()=>{
                       <Grid2 xs={12} sm={6} md={3}>
                         <Typography variant="caption" color="textSecondary">ණය දිනය</Typography>
                         <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
-                          {new Date(member.loanInfo.loan.loanDate).toLocaleDateString('si-LK')}
+                          {formatLoanDate(member.loanInfo.loan.loanDate)}
                         </Typography>
                       </Grid2>
                     </Grid2>
@@ -827,14 +828,14 @@ useEffect(()=>{
                   <Grid2 xs={12} md={4}>
                     <LocalizationProvider dateAdapter={AdapterDayjs}>
                       <DemoContainer components={["DatePicker"]}>
-                        <DatePicker
-                          label="ණය දිනය"
-                          value={loanDate}
-                          onChange={(newValue) => setLoanDate(newValue)}
-                          format="YYYY/MM/DD"
-                          maxDate={dayjs()}
-                          sx={{ width: '100%' }}
-                        />
+                          <DatePicker
+                            label="ණය දිනය"
+                            value={loanDate}
+                            onChange={(newValue) => setLoanDate(newValue)}
+                            format={LOAN_DATE_FORMAT}
+                            maxDate={dayjs()}
+                            sx={{ width: '100%' }}
+                          />
                       </DemoContainer>
                     </LocalizationProvider>
                   </Grid2>

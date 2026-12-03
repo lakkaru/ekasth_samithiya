@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react"
 import { navigate } from "gatsby"
 import api from "../../utils/api"
+import { formatLoanDate } from "../../utils/dateFormat"
 import Layout from "../../components/layout"
 import {
   Box,
@@ -73,9 +74,7 @@ export default function MemberLoan() {
 
   // Loan date, total months (from loan date to now), unpaid months
   const loanDate = loan?.loanDate ? new Date(loan.loanDate) : null
-  const formattedLoanDate = loanDate
-    ? loanDate.toLocaleDateString("en-CA")
-    : "-"
+  const formattedLoanDate = formatLoanDate(loan?.loanDate)
   let totalMonths = "-"
   if (loanDate) {
     const now = new Date()
@@ -124,7 +123,7 @@ export default function MemberLoan() {
   // Prepare payment data array with total row at the end
   const paymentDataArray = [
     ...earlyPayments.map(val => ({
-      date: new Date(val.date).toLocaleDateString("en-CA"),
+      date: formatLoanDate(val.date),
       payedTotal:
         val.principleAmount + val.interestAmount + val.penaltyInterestAmount,
       amount: val.principleAmount,

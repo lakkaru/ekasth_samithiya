@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react"
+import { formatLoanDate } from "../../utils/dateFormat"
 import {
   Box,
   Typography,
@@ -469,7 +470,7 @@ const MemberHomePage = () => {
                               <strong>ඉතිරි මුදල:</strong> {formatCurrency(loan.loanRemainingAmount)}
                             </Typography>
                             <Typography variant="body1" sx={{ marginBottom: "8px" }}>
-                              <strong>ණය ගත් දිනය:</strong> {new Date(loan.loanDate).toLocaleDateString()}
+                              <strong>ණය ගත් දිනය:</strong> {formatLoanDate(loan.loanDate)}
                             </Typography>
                             <Typography 
                               variant="body1" 
