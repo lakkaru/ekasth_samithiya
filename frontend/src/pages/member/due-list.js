@@ -156,14 +156,114 @@ export default function DueList() {
 
     // Calculate summary statistics
     const totalMembershipDue = members.reduce((sum, m) => sum + (m.membershipDue || 0), 0)
+    const membershipDueTotal = members
+        .filter(m => (m.membershipDue || 0) > 0)
+        .reduce((sum, m) => sum + m.membershipDue, 0)
+    const membershipExtraTotal = members
+        .filter(m => (m.membershipDue || 0) < 0)
+        .reduce((sum, m) => sum + Math.abs(m.membershipDue), 0)
     const totalFineDue = members.reduce((sum, m) => sum + (m.fineDue || 0), 0)
+    const fineDueTotal = members
+        .filter(m => (m.fineDue || 0) > 0)
+        .reduce((sum, m) => sum + m.fineDue, 0)
+    const fineExtraTotal = members
+        .filter(m => (m.fineDue || 0) < 0)
+        .reduce((sum, m) => sum + Math.abs(m.fineDue), 0)
     const totalDue = members.filter(m => m.dueWithoutLoan > 0).reduce((sum, m) => sum + m.dueWithoutLoan, 0)
     const totalExtra = members.filter(m => m.dueWithoutLoan < 0).reduce((sum, m) => sum + Math.abs(m.dueWithoutLoan), 0)
+    const netDueWithoutLoan = totalDue - totalExtra
     const totalLoanInstallment = members.reduce((sum, m) => sum + (m.loanInstallment || 0), 0)
+    const grandTotalDue = totalDue + totalLoanInstallment
     const membersWithLoans = members.filter(m => (m.loanInstallment || 0) > 0).length
     const dueCount = members.filter(m => m.dueWithoutLoan > 0).length
     const extraCount = members.filter(m => m.dueWithoutLoan < 0).length
     const zeroCount = members.filter(m => m.dueWithoutLoan === 0).length
+
+    const renderNetFooterCell = (netValue) => {
+        if (netValue === 0) return formatCurrency(0)
+        return `${formatCurrency(netValue)} ${netValue > 0 ? "(හිඟ)" : "(ඉතිරි)"}`
+    }
+
+    const footerRows = [
+        {
+            member_id: "",
+            name: <Box sx={{ color: "#c62828", fontWeight: "bold" }}>මුළු හිඟ (Due)</Box>,
+            status: (
+                <Box sx={{ color: "#c62828", fontWeight: "bold", display: "flex", alignItems: "center", gap: 0.5 }}>
+                    <span>🔴</span>
+                    <span>{dueCount} කි</span>
+                </Box>
+            ),
+            membershipDue: (
+                <Box sx={{ color: membershipDueTotal > 0 ? "#c62828" : "#999", fontWeight: "bold" }}>
+                    {membershipDueTotal > 0 ? formatCurrency(membershipDueTotal) : "-"}
+                </Box>
+            ),
+            fineDue: (
+                <Box sx={{ color: fineDueTotal > 0 ? "#c62828" : "#999", fontWeight: "bold" }}>
+                    {fineDueTotal > 0 ? formatCurrency(fineDueTotal) : "-"}
+                </Box>
+            ),
+            amount: (
+                <Box sx={{ color: totalDue > 0 ? "#c62828" : "#999", fontWeight: "bold" }}>
+                    {totalDue > 0 ? formatCurrency(totalDue) : "-"}
+                </Box>
+            ),
+            loanInstallment: (
+                <Box sx={{ color: totalLoanInstallment > 0 ? "#1565c0" : "#999", fontWeight: "bold" }}>
+                    {totalLoanInstallment > 0 ? formatCurrency(totalLoanInstallment) : "-"}
+                </Box>
+            ),
+            rowSx: {
+                backgroundColor: "#ffebee",
+                borderTop: "2px solid #d32f2f",
+                "& .MuiTableCell-root": { fontWeight: "bold", fontSize: "0.9rem" },
+                "&:hover": { backgroundColor: "#ffcdd2 !important" },
+            },
+        },
+        {
+            member_id: "",
+            name: <Box sx={{ color: "#2e7d32", fontWeight: "bold" }}>මුළු ඉතිරි (Remaining)</Box>,
+            status: (
+                <Box sx={{ color: "#2e7d32", fontWeight: "bold", display: "flex", alignItems: "center", gap: 0.5 }}>
+                    <span>🟢</span>
+                    <span>{extraCount} කි</span>
+                </Box>
+            ),
+            membershipDue: (
+                <Box sx={{ color: membershipExtraTotal > 0 ? "#2e7d32" : "#999", fontWeight: "bold" }}>
+                    {membershipExtraTotal > 0 ? formatCurrency(membershipExtraTotal) : "-"}
+                </Box>
+            ),
+            fineDue: (
+                <Box sx={{ color: fineExtraTotal > 0 ? "#2e7d32" : "#999", fontWeight: "bold" }}>
+                    {fineExtraTotal > 0 ? formatCurrency(fineExtraTotal) : "-"}
+                </Box>
+            ),
+            amount: (
+                <Box sx={{ color: totalExtra > 0 ? "#2e7d32" : "#999", fontWeight: "bold" }}>
+                    {totalExtra > 0 ? formatCurrency(totalExtra) : "-"}
+                </Box>
+            ),
+            loanInstallment: <Box sx={{ color: "#999", fontWeight: "bold" }}>-</Box>,
+            rowSx: {
+                backgroundColor: "#e8f5e9",
+                borderTop: "1px solid #a5d6a7",
+                "& .MuiTableCell-root": { fontWeight: "bold", fontSize: "0.9rem" },
+                "&:hover": { backgroundColor: "#c8e6c9 !important" },
+            },
+        },
+        {
+            isNetTotal: true,
+            member_id: "",
+            name: "ශුද්ධ එකතුව",
+            status: `${members.length} කි`,
+            membershipDue: renderNetFooterCell(totalMembershipDue),
+            fineDue: renderNetFooterCell(totalFineDue),
+            amount: renderNetFooterCell(netDueWithoutLoan),
+            loanInstallment: totalLoanInstallment > 0 ? formatCurrency(totalLoanInstallment) : "-",
+        },
+    ]
 
     return (
         <Layout>
@@ -221,24 +321,20 @@ export default function DueList() {
                         </Box>
                         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, mt: 2, pt: 2, borderTop: '1px solid #ddd' }}>
                             <Box>
-                                <Typography variant="body2" color="text.secondary">ශුද්ධ සාමාජික හිඟ</Typography>
-                                <Typography variant="h6" sx={{ color: totalMembershipDue >= 0 ? '#d32f2f' : '#2e7d32' }}>
-                                    {formatCurrency(totalMembershipDue)}
+                                <Typography variant="body2" color="text.secondary">මුළු සාමාජික හිඟ</Typography>
+                                <Typography variant="h6" sx={{ color: '#d32f2f' }}>
+                                    {formatCurrency(membershipDueTotal)}
                                 </Typography>
                             </Box>
                             <Box>
-                                <Typography variant="body2" color="text.secondary">ශුද්ධ දඩ/පැරණි හිඟ</Typography>
-                                <Typography variant="h6" sx={{ color: totalFineDue >= 0 ? '#d32f2f' : '#2e7d32' }}>
-                                    {formatCurrency(totalFineDue)}
+                                <Typography variant="body2" color="text.secondary">මුළු දඩ/පැරණි හිඟ</Typography>
+                                <Typography variant="h6" sx={{ color: '#d32f2f' }}>
+                                    {formatCurrency(fineDueTotal)}
                                 </Typography>
                             </Box>
                             <Box>
                                 <Typography variant="body2" color="text.secondary">මුළු හිඟ මුදල</Typography>
                                 <Typography variant="h6" sx={{ color: '#d32f2f' }}>{formatCurrency(totalDue)}</Typography>
-                            </Box>
-                            <Box>
-                                <Typography variant="body2" color="text.secondary">මුළු ඉතිරි මුදල</Typography>
-                                <Typography variant="h6" sx={{ color: '#2e7d32' }}>{formatCurrency(totalExtra)}</Typography>
                             </Box>
                             {totalLoanInstallment > 0 && (
                                 <Box>
@@ -246,6 +342,14 @@ export default function DueList() {
                                     <Typography variant="h6" sx={{ color: '#1976d2' }}>{formatCurrency(totalLoanInstallment)}</Typography>
                                 </Box>
                             )}
+                            <Box>
+                                <Typography variant="body2" color="text.secondary">මුළු අයවිය යුතු එකතුව</Typography>
+                                <Typography variant="h6" sx={{ color: '#b71c1c', fontWeight: 'bold' }}>{formatCurrency(grandTotalDue)}</Typography>
+                            </Box>
+                            <Box>
+                                <Typography variant="body2" color="text.secondary">මුළු ඉතිරි මුදල</Typography>
+                                <Typography variant="h6" sx={{ color: '#2e7d32' }}>{formatCurrency(totalExtra)}</Typography>
+                            </Box>
                         </Box>
                     </Paper>
 
@@ -279,6 +383,7 @@ export default function DueList() {
                                 headingAlignment="left"
                                 dataAlignment="left"
                                 totalRow={false}
+                                footerRows={footerRows}
                                 hidePagination={false}
                             />
                         ) : (

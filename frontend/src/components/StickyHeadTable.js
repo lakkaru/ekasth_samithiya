@@ -17,6 +17,7 @@ export default function StickyHeadTable({
   firstPage,
   totalRow = true,
   footerRow = null,
+  footerRows = null,
   hidePagination = false,
   headBorder = false,
   borders = false,
@@ -112,7 +113,8 @@ export default function StickyHeadTable({
             {data
               .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
               .map((row, index) => {
-                const isLastRow = !footerRow && page * rowsPerPage + index + 1 === data.length
+                const hasFooter = Boolean(footerRow) || (Array.isArray(footerRows) && footerRows.length > 0)
+                const isLastRow = !hasFooter && page * rowsPerPage + index + 1 === data.length
                 const isTotalStyled = isLastRow && totalRow
                 return (
                   <TableRow
@@ -155,6 +157,20 @@ export default function StickyHeadTable({
                 {renderRowCells(footerRow)}
               </TableRow>
             )}
+            {Array.isArray(footerRows) &&
+              footerRows.map((fRow, fIdx) => (
+                <TableRow
+                  hover
+                  tabIndex={-1}
+                  key={`footer-total-row-${fIdx}`}
+                  sx={{
+                    ...getRowSx(Boolean(fRow.isNetTotal), false),
+                    ...(fRow.rowSx || {}),
+                  }}
+                >
+                  {renderRowCells(fRow)}
+                </TableRow>
+              ))}
           </TableBody>
         </Table>
       </TableContainer>
