@@ -9,6 +9,8 @@ import {
   MenuItem,
   Grid2,
   CircularProgress,
+  Paper,
+  Divider,
 } from "@mui/material"
 import DependentForm from "../../components/member/DependentForm"
 import Layout from "../../components/layout"
@@ -21,6 +23,13 @@ import timezone from "dayjs/plugin/timezone"
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
+import {
+  DEFAULT_JOINING_FEE_SETTINGS,
+  MEMBERSHIP_CATEGORY_INFO,
+  calculateJoiningFee,
+  computeElapsedMonths,
+  fetchJoiningFeeSettings,
+} from "../../utils/joiningFeeSettings"
 
 //un authorized access preventing
 import loadable from "@loadable/component"
@@ -90,6 +99,22 @@ export default function UpdateMember() {
     gender: "",
     siblingsCount: 0,
     status: "regular",
+    membershipCategory: "",
+    joiningReferenceDate: null,
+    joiningExtraMonths: "0",
+    savedJoiningFee: 0,
+    due2023: 0,
+    joined_date: null,
+  })
+
+  const [joiningFeeSettings, setJoiningFeeSettings] = useState({
+    monthlyMembershipRate: 300,
+    annualMembershipRate: 3600,
+    categories: {
+      "category-1": { ...DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_1 },
+      "category-2": { ...DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_2 },
+      "category-3": { ...DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_3 },
+    },
   })
 
   // Dependents state
@@ -102,6 +127,46 @@ export default function UpdateMember() {
     return dependents.filter(dep => 
       dep.relationship === "සහෝදරයා" || dep.relationship === "සහෝදරිය"
     ).length
+  }
+
+  const populateMemberState = (member) => {
+    setMemberData({
+      member_id: member.member_id,
+      name: member.name || "",
+      area: member.area || "",
+      phone: member.phone || "",
+      mobile: member.mobile || "",
+      whatsApp: member.whatsApp || "",
+      address: member.address || "",
+      email: member.email || "",
+      nic: member.nic || "",
+      birthday: safeDateParse(member.birthday),
+      gender: member.gender || "",
+      siblingsCount: member.siblingsCount || 0,
+      status: member.status || "regular",
+      membershipCategory: member.membershipCategory || "",
+      joiningReferenceDate: safeDateParse(member.joiningReferenceDate),
+      joiningExtraMonths:
+        member.joiningExtraMonths !== undefined && member.joiningExtraMonths !== null
+          ? String(member.joiningExtraMonths)
+          : "0",
+      savedJoiningFee: Number(member.joiningFee || 0),
+      due2023: Number(member.due2023 || 0),
+      joined_date: member.joined_date || null,
+    })
+
+    if (member.dependents && member.dependents.length > 0) {
+      setDependents(member.dependents.map(dep => ({
+        _id: dep._id,
+        name: dep.name || "",
+        relationship: dep.relationship || "",
+        birthday: safeDateParse(dep.birthday),
+        nic: dep.nic || "",
+        dateOfDeath: safeDateParse(dep.dateOfDeath),
+      })))
+    } else {
+      setDependents([{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }])
+    }
   }
 
   // Handle URL parameters for direct member loading
@@ -117,6 +182,14 @@ export default function UpdateMember() {
     }
   }, [])
 
+  useEffect(() => {
+    if (isAuthenticated && roles.includes("vice-secretary")) {
+      fetchJoiningFeeSettings(true).then((settings) => {
+        if (settings) setJoiningFeeSettings(settings)
+      })
+    }
+  }, [isAuthenticated, roles])
+
   const loadMemberData = async (memberId) => {
     if (!memberId) return
     
@@ -124,36 +197,8 @@ export default function UpdateMember() {
     try {
       const response = await api.get(`${baseUrl}/member/get/${memberId}`)
       
-      if (response.data.success) {
-        const member = response.data.member
-        setMemberData({
-          member_id: member.member_id,
-          name: member.name,
-          area: member.area,
-          phone: member.phone || "",
-          mobile: member.mobile || "",
-          whatsApp: member.whatsApp || "",
-          address: member.address,
-          nic: member.nic,
-          birthday: safeDateParse(member.birthday),
-          gender: member.gender,
-          status: member.status,
-        })
-        
-        // Process dependents with safe date parsing
-        if (member.dependents && member.dependents.length > 0) {
-          setDependents(member.dependents.map(dep => ({
-            _id: dep._id,
-            name: dep.name || "",
-            relationship: dep.relationship || "",
-            birthday: safeDateParse(dep.birthday),
-            nic: dep.nic || "",
-            dateOfDeath: safeDateParse(dep.dateOfDeath),
-          })))
-        } else {
-          setDependents([{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }])
-        }
-        
+      if (response.data.success && response.data.member) {
+        populateMemberState(response.data.member)
         setMemberFound(true)
         showAlert("සාමාජික විස්තර සාර්ථකව ලබා ගන්නා ලදී", "success")
       } else {
@@ -183,11 +228,53 @@ export default function UpdateMember() {
     setAlert({ open: true, message, severity })
   }
 
+  const feeAsOfDate = memberData.joined_date ? new Date(memberData.joined_date) : new Date()
+  const feeCalc = memberData.membershipCategory
+    ? calculateJoiningFee({
+        category: memberData.membershipCategory,
+        referenceDate: memberData.joiningReferenceDate,
+        extraMonthsOverride: memberData.joiningExtraMonths,
+        joiningFeeSettings,
+        asOfDate: feeAsOfDate,
+      })
+    : null
+
   const handleInputChange = (e) => {
     const { name, value } = e.target
+    if (name === "membershipCategory") {
+      if (!value) {
+        setMemberData(prev => ({
+          ...prev,
+          membershipCategory: "",
+          joiningReferenceDate: null,
+          joiningExtraMonths: "0",
+        }))
+        return
+      }
+      const cfg = joiningFeeSettings.categories?.[value] || {}
+      const grace = Number(cfg.gracePeriodMonths || 0)
+      const elapsed = computeElapsedMonths(memberData.joiningReferenceDate, feeAsOfDate)
+      setMemberData(prev => ({
+        ...prev,
+        membershipCategory: value,
+        joiningExtraMonths: value === "category-1" ? "0" : String(Math.max(0, elapsed - grace)),
+      }))
+      return
+    }
     setMemberData(prev => ({
       ...prev,
       [name]: value
+    }))
+  }
+
+  const handleJoiningRefDateChange = (date) => {
+    const cfg = joiningFeeSettings.categories?.[memberData.membershipCategory] || {}
+    const grace = Number(cfg.gracePeriodMonths || 0)
+    const elapsed = computeElapsedMonths(date, feeAsOfDate)
+    setMemberData(prev => ({
+      ...prev,
+      joiningReferenceDate: date,
+      joiningExtraMonths: String(Math.max(0, elapsed - grace)),
     }))
   }
 
@@ -212,6 +299,11 @@ export default function UpdateMember() {
       birthday: null,
       siblingsCount: 0,
       status: "regular",
+      membershipCategory: "",
+      joiningReferenceDate: null,
+      joiningExtraMonths: "0",
+      savedJoiningFee: 0,
+      joined_date: null,
     })
     setDependents([{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }])
     setMemberFound(false)
@@ -230,37 +322,7 @@ export default function UpdateMember() {
       const response = await api.get(`${baseUrl}/member/get/${searchMemberId}`)
       
       if (response.data.success && response.data.member) {
-        const member = response.data.member
-        
-        setMemberData({
-          member_id: member.member_id,
-          name: member.name,
-          area: member.area || "",
-          phone: member.phone || "",
-          mobile: member.mobile || "",
-          whatsApp: member.whatsApp || "",
-          address: member.address || "",
-          email: member.email || "",
-          nic: member.nic || "",
-          birthday: safeDateParse(member.birthday),
-          siblingsCount: member.siblingsCount || 0,
-          status: member.status || "regular",
-        })
-
-        // Set dependents if they exist
-        if (member.dependents && member.dependents.length > 0) {
-          setDependents(member.dependents.map(dep => ({
-            _id: dep._id,
-            name: dep.name || "",
-            relationship: dep.relationship || "",
-            birthday: safeDateParse(dep.birthday),
-            nic: dep.nic || "",
-            dateOfDeath: safeDateParse(dep.dateOfDeath),
-          })))
-        } else {
-          setDependents([{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }])
-        }
-
+        populateMemberState(response.data.member)
         setMemberFound(true)
         showAlert("සාමාජිකයා සාර්ථකව සොයා ගන්නා ලදී", "success")
       } else {
@@ -280,6 +342,24 @@ export default function UpdateMember() {
     if (!memberData.member_id || !memberData.name) {
       showAlert("සාමාජික අංකය සහ නම අවශ්‍යයි", "error")
       return false
+    }
+    if (memberData.membershipCategory) {
+      if (
+        (memberData.membershipCategory === "category-2" || memberData.membershipCategory === "category-3") &&
+        !memberData.joiningReferenceDate
+      ) {
+        showAlert(
+          memberData.membershipCategory === "category-2"
+            ? "විවාහ වූ / බලප්‍රදේශයේ පදිංචියට පැමිණි දිනය ඇතුලත් කරන්න"
+            : "බල ප්‍රදේශය තුළ පදිංචි වූ දිනය ඇතුලත් කරන්න",
+          "error"
+        )
+        return false
+      }
+      if (feeCalc && !feeCalc.eligible) {
+        showAlert(feeCalc.ineligibleReason || "තෝරාගත් කාණ්ඩය යටතේ අයදුම් කළ නොහැක", "error")
+        return false
+      }
     }
     if (memberData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(memberData.email)) {
       showAlert("වලංගු Email ලිපිනයක් ඇතුලත් කරන්න", "error")
@@ -316,6 +396,10 @@ export default function UpdateMember() {
       const submitData = {
         ...memberData,
         birthday: memberData.birthday ? memberData.birthday.format("YYYY-MM-DD") : null,
+        joiningReferenceDate: memberData.joiningReferenceDate
+          ? memberData.joiningReferenceDate.format("YYYY-MM-DD")
+          : null,
+        joiningExtraMonths: Number(memberData.joiningExtraMonths) || 0,
         siblingsCount: getSiblingsCount(), // Auto-calculated from dependents
         dependents: validDependents.map(d => ({
           ...d,
@@ -327,7 +411,17 @@ export default function UpdateMember() {
       const response = await api.put(`${baseUrl}/member/update/${memberData.member_id}`, submitData)
       
       if (response.data.success) {
-        showAlert(`සාමාජික ${memberData.name} සාර්ථකව යාවත්කාලීන කරන ලදී!`, "success")
+        const updatedFee = response.data.member?.joiningFee ?? (feeCalc ? feeCalc.totalFee : 0)
+        setMemberData(prev => ({
+          ...prev,
+          savedJoiningFee: Number(updatedFee || 0),
+        }))
+        showAlert(
+          memberData.membershipCategory
+            ? `සාමාජික ${memberData.name} සාර්ථකව යාවත්කාලීන කරන ලදී! (ඇතුලත් වීමේ ගාස්තුව: රු. ${Number(updatedFee || 0).toLocaleString()})`
+            : `සාමාජික ${memberData.name} සාර්ථකව යාවත්කාලීන කරන ලදී!`,
+          "success"
+        )
       }
     } catch (error) {
       console.error("Error updating member:", error)
@@ -562,6 +656,150 @@ export default function UpdateMember() {
                   rows={3}
                   placeholder="සම්පූර්ණ ලිපිනය ඇතුලත් කරන්න"
                 />
+              </Grid2>
+
+              {/* Membership Category & Joining Fee Section */}
+              <Grid2 size={12}>
+                <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2, background: "#f8fbff", borderColor: "#bbdefb" }}>
+                  <Typography variant="h6" sx={{ mb: 1.5, color: "#1565c0" }}>
+                    නව සාමාජිකත්ව කාණ්ඩය සහ ඇතුලත් වීමේ ගාස්තුව
+                  </Typography>
+
+                  <Grid2 container spacing={2}>
+                    <Grid2 size={12}>
+                      <TextField
+                        fullWidth
+                        select
+                        label="නව සාමාජිකත්ව කාණ්ඩය"
+                        name="membershipCategory"
+                        value={memberData.membershipCategory}
+                        onChange={handleInputChange}
+                      >
+                        <MenuItem value="">
+                          <em>තෝරා නැත (කාණ්ඩයක් සඳහන් නොකරන්න)</em>
+                        </MenuItem>
+                        {Object.values(MEMBERSHIP_CATEGORY_INFO).map((cat) => (
+                          <MenuItem key={cat.value} value={cat.value}>
+                            {cat.title}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    </Grid2>
+
+                    {memberData.membershipCategory && (
+                      <>
+                        <Grid2 size={12}>
+                          <Typography variant="body2" color="text.secondary" sx={{ bgcolor: "#fff", p: 1.5, borderRadius: 1, border: "1px solid #e3f2fd" }}>
+                            {MEMBERSHIP_CATEGORY_INFO[memberData.membershipCategory]?.summary}
+                          </Typography>
+                        </Grid2>
+
+                        {(memberData.membershipCategory === "category-2" ||
+                          memberData.membershipCategory === "category-3") && (
+                          <>
+                            <Grid2 size={{ xs: 12, sm: 7 }}>
+                              <LocalizationProvider dateAdapter={AdapterDayjs}>
+                                <DatePicker
+                                  label={
+                                    memberData.membershipCategory === "category-2"
+                                      ? "විවාහ වූ / බලප්‍රදේශයේ පදිංචියට පැමිණි දිනය *"
+                                      : "බල ප්‍රදේශය තුළ පදිංචි වූ දිනය *"
+                                  }
+                                  value={memberData.joiningReferenceDate}
+                                  onChange={handleJoiningRefDateChange}
+                                  format="YYYY-MM-DD"
+                                  slotProps={{
+                                    textField: {
+                                      fullWidth: true,
+                                      helperText:
+                                        memberData.membershipCategory === "category-2"
+                                          ? "විවාහ වූ දිනය තහවුරු කිරීම අවශ්‍ය වූ විට එය ලබාදීම ඉල්ලුම්කරුගේ වගකීමකි."
+                                          : "පදිංචි වූ දිනය අනුව සහන කාලය සහ ප්‍රමාද මාස ගණනය වේ.",
+                                    },
+                                  }}
+                                />
+                              </LocalizationProvider>
+                            </Grid2>
+                            <Grid2 size={{ xs: 12, sm: 5 }}>
+                              <TextField
+                                fullWidth
+                                type="number"
+                                label={
+                                  memberData.membershipCategory === "category-2"
+                                    ? "සභාවාර 3 ඉක්මවූ පසු මාස ගණන"
+                                    : "මාස 3 ඉක්මවූ පසු මාස ගණන"
+                                }
+                                name="joiningExtraMonths"
+                                inputProps={{ min: 0 }}
+                                value={memberData.joiningExtraMonths}
+                                onChange={handleInputChange}
+                                helperText={`ගණනය: මාස ${feeCalc?.elapsedMonths || 0} (අමතර ${feeCalc?.derivedExtraMonths ?? 0})`}
+                              />
+                            </Grid2>
+                          </>
+                        )}
+
+                        {feeCalc && !feeCalc.eligible ? (
+                          <Grid2 size={12}>
+                            <Alert severity="error">{feeCalc.ineligibleReason}</Alert>
+                          </Grid2>
+                        ) : feeCalc ? (
+                          <Grid2 size={12}>
+                            <Box sx={{ p: 2, borderRadius: 1.5, bgcolor: "#fff", border: "1px solid #90caf9" }}>
+                              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+                                වර්තමාන මාසික සාමාජික ගාස්තුව: රු. {feeCalc.monthlyRate.toLocaleString()} | වාර්ෂික ගාස්තුව: රු. {feeCalc.annualRate.toLocaleString()}
+                                {memberData.joined_date ? ` | සම්බන්ධ වූ දිනය: ${dayjs(memberData.joined_date).format("YYYY-MM-DD")}` : ""}
+                              </Typography>
+                              <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.5 }}>
+                                <Typography variant="body2">මූලික ඇතුලත් වීමේ ගාස්තුව:</Typography>
+                                <Typography variant="body2" fontWeight="bold">
+                                  රු. {feeCalc.baseFee.toLocaleString()}
+                                </Typography>
+                              </Box>
+                              {feeCalc.extraMonths > 0 && (
+                                <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.5 }}>
+                                  <Typography variant="body2">
+                                    ප්‍රමාද මාස ගාස්තුව ({feeCalc.extraMonths} × රු. {feeCalc.lateMonthlyFee.toLocaleString()}):
+                                  </Typography>
+                                  <Typography variant="body2" fontWeight="bold">
+                                    රු. {feeCalc.lateFee.toLocaleString()}
+                                  </Typography>
+                                </Box>
+                              )}
+                              <Divider sx={{ my: 1 }} />
+                              <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 0.5 }}>
+                                <Typography variant="subtitle1" fontWeight="bold" color="primary">
+                                  මුළු ඇතුලත් වීමේ ගාස්තුව:
+                                </Typography>
+                                <Typography variant="h6" fontWeight="bold" color="primary">
+                                  රු. {feeCalc.totalFee.toLocaleString()}
+                                </Typography>
+                              </Box>
+                              {memberData.savedJoiningFee > 0 && memberData.savedJoiningFee !== feeCalc.totalFee && (
+                                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
+                                  පෙර සුරැකි ගාස්තුව: රු. {memberData.savedJoiningFee.toLocaleString()} (යාවත්කාලීන කිරීමෙන් පසු නව ගාස්තුව සුරැකේ)
+                                </Typography>
+                              )}
+                              <Typography variant="body2" sx={{ color: feeCalc.benefitWaitingMonths === 0 ? "#2e7d32" : "#ed6c02", fontWeight: 600 }}>
+                                {feeCalc.benefitWaitingMonths === 0
+                                  ? "සාමාජික වරප්‍රසාද: ඇතුලත් වීමේ ගාස්තුව ගෙවූ දින සිට හිමිවේ."
+                                  : `සාමාජික වරප්‍රසාද හිමිවන දිනය: ${dayjs(feeCalc.benefitEligibleDate).format("YYYY-MM-DD")} (මාස ${feeCalc.benefitWaitingMonths} කට පසු)`}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
+                                සුරැකීමෙන් පසු මෙම ඇතුලත් වීමේ ගාස්තුව සාමාජිකයාගේ දඩ/හිඟ ගිණුමට ස්වයංක්‍රීයව ඇතුලත් වේ (වැඩිදුර ගෙවීම් එයට හිලව් වේ).
+                              </Typography>
+                            </Box>
+                            {memberData.due2023 > 0 && (
+                              <Alert severity="warning" sx={{ mt: 1.5 }}>
+                                මෙම සාමාජිකයාට පෙර හිඟ (2024 ආරම්භක හිඟය) රු. {memberData.due2023.toLocaleString()} ක් සටහන්ව ඇත. එය ඇතුලත් වීමේ ගාස්තුව සඳහා පෙර ඇතුලත් කළ මුදලක් නම්, ගාස්තුව දෙවරක් ගණනය වීම වැළැක්වීමට 2024 ආරම්භක හිඟය පරීක්ෂා කරන්න.
+                              </Alert>
+                            )}
+                          </Grid2>
+                        ) : null}
+                      </>
+                    )}
+                  </Grid2>
+                </Paper>
               </Grid2>
 
               {/* Dependents section */}

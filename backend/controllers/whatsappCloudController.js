@@ -335,6 +335,7 @@ async function buildFinesText(member) {
       else if (type === 'cemetery-work') { reason = 'පිටියේ වැඩ'; emoji = '⛏️'; }
       else if (type === 'common-work') { reason = 'පොදු වැඩ'; emoji = '🔨'; }
       else if (type === 'extraDue') { reason = 'අමතර දඩ'; emoji = '💰'; }
+      else if (type === 'joining-fee') { reason = 'ඇතුලත් වීමේ ගාස්තුව'; emoji = '📝'; }
 
       text += `   ${emoji} ${d}: ${reason} - ${formatCurrency(f.amount)}\n`;
     });
@@ -372,6 +373,7 @@ async function buildFinesText(member) {
         else if (type === 'cemetery-work') { reason = 'පිටියේ වැඩ'; emoji = '⛏️'; }
         else if (type === 'common-work') { reason = 'පොදු වැඩ'; emoji = '🔨'; }
         else if (type === 'extraDue') { reason = 'අමතර දඩ'; emoji = '💰'; }
+        else if (type === 'joining-fee') { reason = 'ඇතුලත් වීමේ ගාස්තුව'; emoji = '📝'; }
 
         text += `   ${emoji} ${d}: ${reason} - ${formatCurrency(f.amount)}\n`;
       });

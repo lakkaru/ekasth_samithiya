@@ -444,7 +444,7 @@ exports.getFuneralFines = async (req, res) => {
     const finedMembers = membersWithFuneralFines
       .map(member => {
         const funeralFines = member.fines.filter(fine => 
-          fine.eventId.toString() === funeral_id && fine.eventType === 'funeral'
+          fine.eventId && fine.eventId.toString() === funeral_id && fine.eventType === 'funeral'
         );
         
         return {
@@ -554,7 +554,7 @@ exports.getFuneralExDueMembersByDeceasedId = async (req, res) => {
         if (!extraDueMember) return null; // Handle case where the member is not found
         // Filter fines to only include those that match the eventId
         const filteredFines = extraDueMember.fines.filter(
-          (fine) => fine.eventId.toString() === funeralId.toString()&& fine.eventType === "extraDue"
+          (fine) => fine.eventId && fine.eventId.toString() === funeralId.toString() && fine.eventType === "extraDue"
         );
         return {
           member_id: extraDueMember.member_id,

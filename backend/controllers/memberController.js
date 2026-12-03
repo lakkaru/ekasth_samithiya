@@ -407,6 +407,14 @@ async function resolveFineDetail(fine) {
       };
     }
 
+    if (fineType === "joining-fee") {
+      return {
+        date: formatFineDate(fine.date),
+        fineType: "නව සාමාජික ඇතුලත් වීමේ ගාස්තුව",
+        fineAmount,
+      };
+    }
+
     return {
       date: formatFineDate(fine.date),
       fineType: fineType || "වෙනත් අයවීම්",
@@ -2216,6 +2224,16 @@ exports.createMember = async (req, res) => {
 
     // Create new member
     const birthYear = birthday ? new Date(birthday).getFullYear().toString() : member_id.toString();
+    const initialFines =
+      joiningMeta.joiningFee > 0
+        ? [
+            {
+              eventType: "joining-fee",
+              amount: joiningMeta.joiningFee,
+              date: new Date(),
+            },
+          ]
+        : [];
 
     const newMember = new Member({
       member_id,
@@ -2234,7 +2252,7 @@ exports.createMember = async (req, res) => {
       roles: ["member"], // Default role
       due2023: 0, // Default previous due
       meetingAbsents: 0, // Default meeting absents
-      fines: [], // Default empty fines array
+      fines: initialFines,
       password: birthYear, // Set password to birth year if available, otherwise member_id
       dependents: dependentIds, // Add dependent IDs
     });
@@ -2436,7 +2454,10 @@ exports.updateMember = async (req, res) => {
       birthday,
       siblingsCount,
       status,
-      dependents
+      dependents,
+      membershipCategory,
+      joiningReferenceDate,
+      joiningExtraMonths,
     } = req.body;
     const normalizedNic = normalizeOptionalNic(nic);
 
@@ -2453,6 +2474,68 @@ exports.updateMember = async (req, res) => {
       return res.status(404).json({
         error: "Member not found"
       });
+    }
+
+    // Validate & recalculate joining fee if membershipCategory is supplied (allow clearing via "" or null)
+    const validCategories = ["category-1", "category-2", "category-3"];
+    const joiningUpdate = {};
+    const joiningUnset = {};
+    const existingFines = Array.isArray(existingMember.fines)
+      ? existingMember.fines.map((f) => (f.toObject ? f.toObject() : f))
+      : [];
+    if (membershipCategory === "" || membershipCategory === null) {
+      joiningUpdate.joiningFee = 0;
+      joiningUpdate.joiningExtraMonths = 0;
+      joiningUpdate.fines = existingFines.filter((f) => f.eventType !== "joining-fee");
+      joiningUnset.membershipCategory = "";
+      joiningUnset.joiningReferenceDate = "";
+      joiningUnset.benefitEligibleDate = "";
+    } else if (membershipCategory !== undefined) {
+      if (!validCategories.includes(membershipCategory)) {
+        return res.status(400).json({
+          error: "වලංගු නොවන නව සාමාජිකත්ව කාණ්ඩයකි"
+        });
+      }
+      if ((membershipCategory === "category-2" || membershipCategory === "category-3") && !joiningReferenceDate) {
+        return res.status(400).json({
+          error: "කාණ්ඩය 02 හෝ 03 සඳහා අදාළ ආරම්භක දිනය ඇතුලත් කළ යුතුය"
+        });
+      }
+      const joiningFeeSettings = await getJoiningFeeSettings();
+      const feeCalc = calculateJoiningFee({
+        category: membershipCategory,
+        referenceDate: joiningReferenceDate || null,
+        extraMonthsOverride: joiningExtraMonths,
+        joiningFeeSettings,
+        asOfDate: existingMember.joined_date || new Date(),
+      });
+      if (!feeCalc.eligible) {
+        return res.status(400).json({
+          error: feeCalc.ineligibleReason || "මෙම කාණ්ඩය යටතේ සාමාජිකත්වය ලබා ගත නොහැක"
+        });
+      }
+      joiningUpdate.membershipCategory = membershipCategory;
+      joiningUpdate.joiningFee = feeCalc.totalFee;
+      joiningUpdate.joiningExtraMonths = feeCalc.extraMonths;
+      joiningUpdate.benefitEligibleDate = feeCalc.benefitEligibleDate;
+      const existingJoiningFine = existingFines.find((f) => f.eventType === "joining-fee");
+      const otherFines = existingFines.filter((f) => f.eventType !== "joining-fee");
+      joiningUpdate.fines =
+        feeCalc.totalFee > 0
+          ? [
+              ...otherFines,
+              {
+                eventType: "joining-fee",
+                amount: feeCalc.totalFee,
+                date: existingJoiningFine?.date || existingMember.joined_date || new Date(),
+              },
+            ]
+          : otherFines;
+      if (joiningReferenceDate) {
+        joiningUpdate.joiningReferenceDate = new Date(joiningReferenceDate);
+      } else {
+        joiningUnset.joiningReferenceDate = "";
+      }
     }
 
     // Check if email already exists for another member
@@ -2539,9 +2622,8 @@ exports.updateMember = async (req, res) => {
     }
 
     // Update member
-    const updatedMember = await Member.findOneAndUpdate(
-      { member_id },
-      {
+    const updateOps = {
+      $set: {
         name: name.trim(),
         area: area?.trim(),
         phone,
@@ -2554,7 +2636,16 @@ exports.updateMember = async (req, res) => {
         siblingsCount: siblingsCount || 0,
         status: status || "regular",
         dependents: dependentIds,
+        ...joiningUpdate,
       },
+    };
+    if (Object.keys(joiningUnset).length > 0) {
+      updateOps.$unset = joiningUnset;
+    }
+
+    const updatedMember = await Member.findOneAndUpdate(
+      { member_id },
+      updateOps,
       { new: true, runValidators: true }
     ).populate('dependents');
 
@@ -2566,6 +2657,11 @@ exports.updateMember = async (req, res) => {
         name: updatedMember.name,
         area: updatedMember.area,
         status: updatedMember.status,
+        membershipCategory: updatedMember.membershipCategory,
+        joiningFee: updatedMember.joiningFee,
+        joiningReferenceDate: updatedMember.joiningReferenceDate,
+        joiningExtraMonths: updatedMember.joiningExtraMonths,
+        benefitEligibleDate: updatedMember.benefitEligibleDate,
         dependentsCount: dependentIds.length,
       },
     });
