@@ -51,11 +51,13 @@ export default function Receipts() {
   const selectedDateKey =
     paymentDate && paymentDate.isValid() ? paymentDate.format("YYYY-MM-DD") : ""
 
+  const isTreasurer = roles.includes("treasurer")
+
   //un authorized access preventing
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || (!roles.includes("treasurer") && !roles.includes("auditor"))) {
+    if (!isAuthenticated || (!roles.includes("treasurer") && !roles.includes("auditor") && !roles.includes("chairman"))) {
       navigate("/login/user-login")
     }
   }
@@ -213,7 +215,7 @@ export default function Receipts() {
         parseFloat(payment.finePayment || 0) +
         parseFloat(payment.memPayment || 0)
       ).toFixed(2),
-      delete: !roles.includes("auditor") ? (
+      delete: isTreasurer ? (
         <Button
           variant="contained"
           color="error"
@@ -269,8 +271,8 @@ export default function Receipts() {
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
       <section>
-        {/* Hide payment form for auditors - they should only view data */}
-        {!roles.includes("auditor") && (
+        {/* Hide payment form for read-only roles (auditor, chairman) */}
+        {isTreasurer && (
           <Box
             sx={{
               display: "flex",

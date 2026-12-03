@@ -78,10 +78,17 @@ export default function LoanPaymentsReport() {
     totalPenaltyInterest: 0
   })
 
+  const isLoanTreasurer = roles.includes("loan-treasurer")
+
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || !roles.includes("loan-treasurer")) {
+    if (
+      !isAuthenticated ||
+      (!roles.includes("loan-treasurer") &&
+        !roles.includes("auditor") &&
+        !roles.includes("chairman"))
+    ) {
       navigate("/login/user-login")
     }
   }
@@ -356,7 +363,9 @@ export default function LoanPaymentsReport() {
                         <TableCell align="right" sx={{ fontWeight: "bold", minWidth: 60, fontSize: '0.75rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', px: 0.5 }}>ණය මුදල</TableCell>
                         <TableCell align="right" sx={{ fontWeight: "bold", minWidth: 60, fontSize: '0.75rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', px: 0.5 }}>පොලිය</TableCell>
                         <TableCell align="right" sx={{ fontWeight: "bold", minWidth: 60, fontSize: '0.75rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', px: 0.5 }}>දඩ පොලිය</TableCell>
-                        <TableCell align="center" sx={{ fontWeight: "bold", minWidth: 60, fontSize: '0.75rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', px: 0.5 }} className="no-print">ක්‍රියා</TableCell>
+                        {isLoanTreasurer && (
+                          <TableCell align="center" sx={{ fontWeight: "bold", minWidth: 60, fontSize: '0.75rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', px: 0.5 }} className="no-print">ක්‍රියා</TableCell>
+                        )}
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -378,23 +387,25 @@ export default function LoanPaymentsReport() {
                           <TableCell align="right" sx={{ fontSize: '0.75rem', px: 0.5 }}>
                             {formatCurrency(payment.penaltyInterestAmount)}
                           </TableCell>
-                          <TableCell align="center" className="no-print" sx={{ fontSize: '0.75rem', px: 0.5 }}>
-                            <IconButton
-                              size="small"
-                              color="primary"
-                              onClick={() => handleEditPayment(payment)}
-                              sx={{ marginRight: 1 }}
-                            >
-                              <EditIcon />
-                            </IconButton>
-                            <IconButton
-                              size="small"
-                              color="error"
-                              onClick={() => handleDeleteClick(payment)}
-                            >
-                              <DeleteIcon />
-                            </IconButton>
-                          </TableCell>
+                          {isLoanTreasurer && (
+                            <TableCell align="center" className="no-print" sx={{ fontSize: '0.75rem', px: 0.5 }}>
+                              <IconButton
+                                size="small"
+                                color="primary"
+                                onClick={() => handleEditPayment(payment)}
+                                sx={{ marginRight: 1 }}
+                              >
+                                <EditIcon />
+                              </IconButton>
+                              <IconButton
+                                size="small"
+                                color="error"
+                                onClick={() => handleDeleteClick(payment)}
+                              >
+                                <DeleteIcon />
+                              </IconButton>
+                            </TableCell>
+                          )}
                         </TableRow>
                       ))}
                       <TableRow sx={{ backgroundColor: "#f5f5f5", fontWeight: "bold" }}>
@@ -413,7 +424,7 @@ export default function LoanPaymentsReport() {
                         <TableCell align="right" sx={{ fontWeight: "bold", fontSize: "0.6em" }}>
                           {formatCurrency(summary.totalPenaltyInterest)}
                         </TableCell>
-                        <TableCell className="no-print"></TableCell>
+                        {isLoanTreasurer && <TableCell className="no-print"></TableCell>}
                       </TableRow>
                     </TableBody>
                   </Table>

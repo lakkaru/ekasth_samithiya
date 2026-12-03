@@ -1,73 +1,126 @@
-import React from "react"
+import React, { useState } from "react"
 import { navigate } from "gatsby"
-import { Button, Divider } from "@mui/material"
-// Icons removed from startIcon props to simplify menu buttons
+import { Button, Menu, MenuItem, Divider } from "@mui/material"
 
+const CHAIRMAN_MENU_CATEGORIES = [
+  {
+    key: "member",
+    label: "සාමාජිකයින්",
+    items: [
+      { label: "සාමාජික සම්පූර්ණ විස්තර", path: "/member/fullDetails" },
+      { label: "සියලුම සාමාජිකයින්", path: "/member/all-members" },
+      { label: "හිඟ / ඉතිරි ලැයිස්තුව", path: "/member/due-list" },
+      { label: "නමින් සෙවීම", path: "/member/search-by-name", dividerBefore: true },
+      { label: "ප්‍රදේශයෙන් සෙවීම", path: "/member/search-by-area" },
+    ],
+  },
+  {
+    key: "loan",
+    label: "ණය",
+    items: [
+      { label: "සක්‍රීය ණය", path: "/loan/active-loans" },
+      { label: "ණය සෙවීම", path: "/loan/search" },
+      { label: "ණය ගෙවීම් වාර්තාව", path: "/loan/payments-report" },
+    ],
+  },
+  {
+    key: "account",
+    label: "ගිණුම්",
+    items: [
+      { label: "මාසික ආදායම්/වියදම් වාර්තාව", path: "/account/monthly-report" },
+      { label: "ලදුපත්", path: "/account/receipts", dividerBefore: true },
+      { label: "ආදායම් දර්ශනය", path: "/account/view-income" },
+      { label: "වියදම් දර්ශනය", path: "/account/view-expenses" },
+    ],
+  },
+  {
+    key: "society",
+    label: "සමිති කටයුතු",
+    items: [
+      { label: "මහා සභා පැමිණීම්", path: "/reports/meetingAttendance" },
+      { label: "සාමූහික වැඩ", path: "/commonworks" },
+      { label: "අවමංගල්‍ය අමතර ආධාර හිඟ", path: "/funeral/extraDue" },
+    ],
+  },
+]
+
+const buttonSx = {
+  textTransform: "none",
+  borderColor: "rgba(255,255,255,0.3)",
+  backgroundColor: "rgba(255,255,255,0.1)",
+  "&:hover": {
+    borderColor: "rgba(255,255,255,0.5)",
+    backgroundColor: "rgba(255,255,255,0.2)",
+  },
+}
+
+const menuPaperSx = {
+  mt: 1,
+  borderRadius: 2,
+  boxShadow: "0 8px 25px rgba(0,0,0,0.15)",
+  "& .MuiMenuItem-root": {
+    py: 1.5,
+    px: 2,
+    borderRadius: 1,
+    mx: 1,
+    my: 0.5,
+    "&:hover": {
+      backgroundColor: "rgba(102, 126, 234, 0.1)",
+    },
+  },
+}
+
+/**
+ * Categorized read-only desktop dropdown menus for the Chairman role.
+ */
 export default function ChairmanMenu({ isChairman }) {
+  const [anchorState, setAnchorState] = useState({ key: null, el: null })
+
   if (!isChairman) return null
+
+  const handleOpen = (key, event) => {
+    setAnchorState({ key, el: event.currentTarget })
+  }
+
+  const handleClose = () => {
+    setAnchorState({ key: null, el: null })
+  }
+
+  const handleNavigate = (path) => {
+    navigate(path)
+    handleClose()
+  }
 
   return (
     <>
-      <Button
-        color="inherit"
-        onClick={() => navigate("/member/fullDetails")}
-        sx={{
-          textTransform: "none",
-          backgroundColor: "rgba(255,255,255,0.1)",
-          "&:hover": {
-            backgroundColor: "rgba(255,255,255,0.2)",
-          },
-          borderRadius: 3,
-          px: 2,
-        }}
-      >
-        සාමාජික තොරතුරු
-      </Button>
-      <Button
-        color="inherit"
-        onClick={() => navigate("/loan/active-loans")}
-        sx={{
-          textTransform: "none",
-          backgroundColor: "rgba(255,255,255,0.1)",
-          "&:hover": {
-            backgroundColor: "rgba(255,255,255,0.2)",
-          },
-          borderRadius: 3,
-          px: 2,
-        }}
-      >
-        ක්‍රියාකාරී ණය
-      </Button>
-      <Button
-        color="inherit"
-        onClick={() => navigate("/reports/meetingAttendance")}
-        sx={{
-          textTransform: "none",
-          backgroundColor: "rgba(255,255,255,0.1)",
-          "&:hover": {
-            backgroundColor: "rgba(255,255,255,0.2)",
-          },
-          borderRadius: 3,
-          px: 2,
-        }}
-      >
-        මහා සභාව පැමිණීම
-      </Button>
-      <Button
-        color="inherit"
-        onClick={() => navigate("/account/monthly-report")}
-        sx={{
-          textTransform: "none",
-          backgroundColor: "rgba(255,255,255,0.1)",
-          "&:hover": {
-            backgroundColor: "rgba(255,255,255,0.2)",
-          },
-          borderRadius: 3,
-          px: 2,
-        }}
-      >
-        මාසික ආදායම්/වියදම් වාර්තාව
-      </Button>
+      {CHAIRMAN_MENU_CATEGORIES.map((category) => (
+        <React.Fragment key={category.key}>
+          <Button
+            color="inherit"
+            variant="outlined"
+            onClick={(event) => handleOpen(category.key, event)}
+            sx={buttonSx}
+          >
+            {category.label}
+          </Button>
+          <Menu
+            anchorEl={anchorState.key === category.key ? anchorState.el : null}
+            open={anchorState.key === category.key && Boolean(anchorState.el)}
+            onClose={handleClose}
+            PaperProps={{ sx: menuPaperSx }}
+          >
+            {category.items.map((item) => (
+              <React.Fragment key={item.path}>
+                {item.dividerBefore && <Divider sx={{ my: 1 }} />}
+                <MenuItem onClick={() => handleNavigate(item.path)}>
+                  {item.label}
+                </MenuItem>
+              </React.Fragment>
+            ))}
+          </Menu>
+        </React.Fragment>
+      ))}
+
       <Divider
         orientation="vertical"
         flexItem

@@ -72,6 +72,7 @@ const getStatusColor = (status) => STATUS_META[status]?.color || "default"
 export default function AllMembersList() {
   const [roles, setRoles] = useState([])
   const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const isViceSecretary = roles.includes("vice-secretary")
 
   const [members, setMembers] = useState([])
   const [summary, setSummary] = useState({})
@@ -90,7 +91,7 @@ export default function AllMembersList() {
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || !roles.includes("vice-secretary")) {
+    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("chairman"))) {
       navigate("/login/user-login")
     }
   }
@@ -124,7 +125,7 @@ export default function AllMembersList() {
   }
 
   useEffect(() => {
-    if (isAuthenticated && roles.includes("vice-secretary")) {
+    if (isAuthenticated && (roles.includes("vice-secretary") || roles.includes("chairman"))) {
       fetchAllMembers()
     }
   }, [isAuthenticated, roles])
@@ -313,7 +314,7 @@ export default function AllMembersList() {
           setSelectedMember(null)
         }}
         member={selectedMember}
-        onEdit={handleUpdateMember}
+        onEdit={isViceSecretary ? handleUpdateMember : undefined}
       />
 
       <Snackbar
@@ -556,15 +557,17 @@ export default function AllMembersList() {
                                 <VisibilityIcon fontSize="small" />
                               </IconButton>
                             </Tooltip>
-                            <Tooltip title="සංස්කරණය කරන්න">
-                              <IconButton
-                                size="small"
-                                color="success"
-                                onClick={() => handleUpdateMember(member.member_id)}
-                              >
-                                <EditIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
+                            {isViceSecretary && (
+                              <Tooltip title="සංස්කරණය කරන්න">
+                                <IconButton
+                                  size="small"
+                                  color="success"
+                                  onClick={() => handleUpdateMember(member.member_id)}
+                                >
+                                  <EditIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            )}
                           </Box>
                         </TableCell>
                       </TableRow>

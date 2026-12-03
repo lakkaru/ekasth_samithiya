@@ -13,10 +13,10 @@ const {
 } = require("../controllers/commonWorkController");
 
 // Get all common works with filtering and pagination
-router.get("/", authMiddleware(['vice-secretary', 'treasurer', 'auditor']), getAllCommonWorks);
+router.get("/", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getAllCommonWorks);
 
 // Get common work statistics
-router.get("/stats", authMiddleware(['vice-secretary', 'treasurer', 'auditor']), getCommonWorkStats);
+router.get("/stats", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getCommonWorkStats);
 
 // Get common work by date
 router.get("/date", authMiddleware(['vice-secretary']), getCommonWorkByDate);
@@ -25,7 +25,7 @@ router.get("/date", authMiddleware(['vice-secretary']), getCommonWorkByDate);
 router.get("/:workId", authMiddleware(['vice-secretary']), getCommonWorkById);
 
 // Get fine amount for a common work from member documents
-router.get("/fineAmount/:workId", authMiddleware(['vice-secretary', 'treasurer', 'auditor']), getCommonWorkFineAmount);
+router.get("/fineAmount/:workId", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getCommonWorkFineAmount);
 
 // Save/update common work attendance
 router.post("/attendance", authMiddleware(['vice-secretary']), saveCommonWorkAttendance);

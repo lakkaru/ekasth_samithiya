@@ -65,6 +65,8 @@ export default function MonthlyReport() {
   const [startDate, setStartDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
   const [endDate, setEndDate] = useState(new Date())
 
+  const isTreasurer = roles.includes("treasurer")
+
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
@@ -74,18 +76,18 @@ export default function MonthlyReport() {
       // User is authenticated but doesn't have permission - show error instead of redirecting
       showNotification("ඔබට මෙම පිටුව බැලීමට අවසර නැත. භාණ්ඩාගාරික, ගණකාධිකාරී හෝ සභාපතිවරුන්ට පමණක් මෙම තොරතුරු ප්‍රවේශ විය හැක.", "error")
     }
-    // Set auditors and chairman to view saved reports by default
-    if (roles.includes("auditor") || roles.includes("chairman")) {
+    // Set auditors and chairman to view saved reports by default (when not treasurer)
+    if (!roles.includes("treasurer") && (roles.includes("auditor") || roles.includes("chairman"))) {
       setViewMode('saved')
     }
   }
 
-  // Fetch saved reports when roles change and user is auditor
+  // Fetch saved reports when roles change and user is auditor or chairman
   useEffect(() => {
-    if (roles.includes("auditor") && viewMode === 'saved') {
+    if (isAuthenticated && (roles.includes("auditor") || roles.includes("chairman")) && !roles.includes("treasurer") && viewMode === 'saved') {
       fetchSavedReports()
     }
-  }, [roles, viewMode])
+  }, [isAuthenticated, roles, viewMode])
 
   const showNotification = (message, severity = 'info') => {
     setNotification({
@@ -104,7 +106,7 @@ export default function MonthlyReport() {
 
   // Fetch saved reports when switching to saved mode
   const fetchSavedReports = async () => {
-    if (!isAuthenticated || (!roles.includes("treasurer") && !roles.includes("auditor"))) return
+    if (!isAuthenticated || (!roles.includes("treasurer") && !roles.includes("auditor") && !roles.includes("chairman"))) return
     
     setLoadingSavedReports(true)
     try {
@@ -671,22 +673,24 @@ export default function MonthlyReport() {
                         සාරාංශය මුද්‍රණය
                       </Button>
                     </Grid2>
-                    <Grid2 size={{ xs: 12, sm: 6, md: 2 }}>
-                      <Button
-                        variant="contained"
-                        color="success"
-                        startIcon={<SaveIcon />}
-                        onClick={handleSaveBalance}
-                        disabled={!reportData}
-                        sx={{ 
-                          height: "56px", 
-                          width: "100%",
-                          textTransform: "none" 
-                        }}
-                      >
-                        ශේෂය සුරකින්න
-                      </Button>
-                    </Grid2>
+                    {isTreasurer && (
+                      <Grid2 size={{ xs: 12, sm: 6, md: 2 }}>
+                        <Button
+                          variant="contained"
+                          color="success"
+                          startIcon={<SaveIcon />}
+                          onClick={handleSaveBalance}
+                          disabled={!reportData}
+                          sx={{ 
+                            height: "56px", 
+                            width: "100%",
+                            textTransform: "none" 
+                          }}
+                        >
+                          ශේෂය සුරකින්න
+                        </Button>
+                      </Grid2>
+                    )}
                   </Grid2>
                 ) : (
                   <Grid2 container spacing={2} sx={{ marginBottom: "30px" }}>

@@ -1,7 +1,8 @@
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
 const Member = require("../models/Member");
-const { AdminUser } = require("../models/Admin");
+const { Admin, AdminUser } = require("../models/Admin");
+const { resolveMemberRolesWithAdmin } = require("../utils/officerRoleHelper");
 
 //login member or admin
 exports.login = async (req, res) => {
@@ -33,7 +34,8 @@ exports.login = async (req, res) => {
         if (isMatch) {
           user = member;
           userType = "member";
-          roles = member.roles || ["member"];
+          const admin = await Admin.findOne({}).lean();
+          roles = resolveMemberRolesWithAdmin(member, admin);
         }
       }
     }

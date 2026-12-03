@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { Admin, AdminUser } = require('../models/Admin');
 const Member = require('../models/Member');
+const { syncMemberOfficerRolesFromAdmin } = require('../utils/officerRoleHelper');
 
 // Get admin structure
 router.get('/admin-structure', async (req, res) => {
@@ -135,7 +136,8 @@ router.put('/assign-role', async (req, res) => {
     }
 
     await admin.save();
-    
+    await syncMemberOfficerRolesFromAdmin(admin, Member);
+
     res.json({ 
       success: true, 
       message: 'Roles updated in Admin collection', 

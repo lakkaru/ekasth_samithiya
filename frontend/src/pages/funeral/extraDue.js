@@ -158,6 +158,8 @@ export default function ExtraDue() {
     { id: "delete", label: "ක්‍රියාව", minWidth: 150 },
   ]
 
+  const canEditExtraDue = roles.includes("vice-secretary") || roles.includes("treasurer")
+
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
@@ -166,7 +168,8 @@ export default function ExtraDue() {
       !(
         roles.includes("vice-secretary") ||
         roles.includes("treasurer") ||
-        roles.includes("auditor")
+        roles.includes("auditor") ||
+        roles.includes("chairman")
       )
     ) {
       navigate("/login/user-login")
@@ -293,7 +296,7 @@ export default function ExtraDue() {
         setDataArray(
           addedDues.map(addedDue => ({
             ...addedDue,
-            delete: !roles.includes("auditor") ? (
+            delete: canEditExtraDue ? (
               <Button
                 variant="contained"
                 color="error"
@@ -315,7 +318,7 @@ export default function ExtraDue() {
       .catch(err =>
         console.error("Error loading extraDue members for funeral:", err)
       )
-  }, [selectedFuneralId, updateTrigger, availableFunerals])
+  }, [selectedFuneralId, updateTrigger, availableFunerals, canEditExtraDue])
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
@@ -480,8 +483,8 @@ export default function ExtraDue() {
 
           {/* Member info display removed — selection is via available funerals */}
         </Paper>
-        {/* Add Extra Due Section - Hidden for auditors since they should only view data */}
-        {selectedFuneralId && !roles.includes("auditor") && (
+        {/* Add Extra Due Section - Hidden for read-only roles (auditor, chairman) */}
+        {selectedFuneralId && canEditExtraDue && (
           <Paper
             elevation={4}
             sx={{

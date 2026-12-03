@@ -36,6 +36,7 @@ export default function SearchByArea() {
   //un authorized access preventing
   const [roles, setRoles] = useState([])
   const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const isViceSecretary = roles.includes("vice-secretary")
 
   const [alert, setAlert] = useState({ open: false, message: "", severity: "success" })
   const [loading, setLoading] = useState(false)
@@ -52,7 +53,7 @@ export default function SearchByArea() {
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || !roles.includes("vice-secretary")) {
+    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("chairman"))) {
       navigate("/login/user-login")
     }
   }
@@ -203,32 +204,36 @@ export default function SearchByArea() {
             <VisibilityIcon fontSize="small" />
           </IconButton>
         </Tooltip>
-        <Tooltip title="සංස්කරණය කරන්න">
-          <IconButton
-            size="small"
-            onClick={(e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              handleUpdateMember(memberId)
-            }}
-            color="success"
-          >
-            <EditIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-        <Tooltip title="මකන්න">
-          <IconButton
-            size="small"
-            onClick={(e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              handleDeleteMember(memberId, memberName)
-            }}
-            color="error"
-          >
-            <DeleteIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
+        {isViceSecretary && (
+          <>
+            <Tooltip title="සංස්කරණය කරන්න">
+              <IconButton
+                size="small"
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  handleUpdateMember(memberId)
+                }}
+                color="success"
+              >
+                <EditIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <Tooltip title="මකන්න">
+              <IconButton
+                size="small"
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  handleDeleteMember(memberId, memberName)
+                }}
+                color="error"
+              >
+                <DeleteIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </>
+        )}
       </Box>
     )
   }
@@ -259,16 +264,18 @@ export default function SearchByArea() {
         open={detailDialogOpen}
         onClose={handleCloseDetailDialog}
         member={selectedMember}
-        onEdit={handleUpdateMember}
-        onDelete={handleDeleteMember}
+        onEdit={isViceSecretary ? handleUpdateMember : undefined}
+        onDelete={isViceSecretary ? handleDeleteMember : undefined}
       />
       
-      <DeleteConfirmDialog
-        open={deleteDialogOpen}
-        onClose={() => setDeleteDialogOpen(false)}
-        member={selectedMember}
-        onConfirm={handleDeleteConfirm}
-      />
+      {isViceSecretary && (
+        <DeleteConfirmDialog
+          open={deleteDialogOpen}
+          onClose={() => setDeleteDialogOpen(false)}
+          member={selectedMember}
+          onConfirm={handleDeleteConfirm}
+        />
+      )}
       
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
       <section>

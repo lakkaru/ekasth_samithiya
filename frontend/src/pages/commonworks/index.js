@@ -79,10 +79,12 @@ export default function CommonWorksIndex() {
     { value: "other", label: "වෙනත්" }
   ]
 
+  const isViceSecretary = roles.includes("vice-secretary")
+
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor"))) {
+    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman"))) {
       navigate("/login/user-login")
     }
   }
@@ -167,14 +169,15 @@ export default function CommonWorksIndex() {
           <Typography variant="h4" component="h1">
             සාමූහික වැඩ කටයුතු
           </Typography>
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => navigate("/commonworks/attendance")}
-            disabled={!roles.includes("vice-secretary")}
-          >
-            නව වැඩ එකතු කරන්න
-          </Button>
+          {isViceSecretary && (
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => navigate("/commonworks/attendance")}
+            >
+              නව වැඩ එකතු කරන්න
+            </Button>
+          )}
         </Box>
 
         {error && (
@@ -277,7 +280,7 @@ export default function CommonWorksIndex() {
                 <TableCell>වර්ගය</TableCell>
                 <TableCell>ස්ථානය</TableCell>
                 <TableCell>පැමිණීම්</TableCell>
-                <TableCell>ක්‍රියාවන්</TableCell>
+                {isViceSecretary && <TableCell>ක්‍රියාවන්</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -319,29 +322,29 @@ export default function CommonWorksIndex() {
                         </Typography>
                       </Box>
                     </TableCell>
-                    <TableCell>
-                      <Box sx={{ display: "flex", gap: 1 }}>
-                        <IconButton
-                          size="small"
-                          onClick={() => navigate(`/commonworks/attendance?date=${dayjs(work.date).format('YYYY-MM-DD')}`)}
-                          disabled={!roles.includes("vice-secretary")}
-                        >
-                          <EditIcon />
-                        </IconButton>
-                        <IconButton
-                          size="small"
-                          color="error"
-                          onClick={() => setDeleteDialog({
-                            open: true,
-                            workId: work._id,
-                            workTitle: work.title
-                          })}
-                          disabled={!roles.includes("vice-secretary")}
-                        >
-                          <DeleteIcon />
-                        </IconButton>
-                      </Box>
-                    </TableCell>
+                    {isViceSecretary && (
+                      <TableCell>
+                        <Box sx={{ display: "flex", gap: 1 }}>
+                          <IconButton
+                            size="small"
+                            onClick={() => navigate(`/commonworks/attendance?date=${dayjs(work.date).format('YYYY-MM-DD')}`)}
+                          >
+                            <EditIcon />
+                          </IconButton>
+                          <IconButton
+                            size="small"
+                            color="error"
+                            onClick={() => setDeleteDialog({
+                              open: true,
+                              workId: work._id,
+                              workTitle: work.title
+                            })}
+                          >
+                            <DeleteIcon />
+                          </IconButton>
+                        </Box>
+                      </TableCell>
+                    )}
                   </TableRow>
                 )
               })}

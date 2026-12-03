@@ -149,7 +149,7 @@ export default function FullDetails() {
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    const allowedRoles = ["vice-secretary", "treasurer", "loan-treasurer", "auditor"]
+    const allowedRoles = ["vice-secretary", "treasurer", "loan-treasurer", "auditor", "chairman"]
     if (!isAuthenticated || !roles.some(role => allowedRoles.includes(role))) {
       navigate("/login/user-login")
     }

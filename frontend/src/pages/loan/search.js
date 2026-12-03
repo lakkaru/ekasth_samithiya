@@ -335,7 +335,10 @@ export default function Search() {
     setRoles(roles)
     if (
       !isAuthenticated ||
-      (!roles.includes("loan-treasurer") && !roles.includes("treasurer") && !roles.includes("auditor"))
+      (!roles.includes("loan-treasurer") &&
+        !roles.includes("treasurer") &&
+        !roles.includes("auditor") &&
+        !roles.includes("chairman"))
     ) {
       navigate("/login/user-login")
     }

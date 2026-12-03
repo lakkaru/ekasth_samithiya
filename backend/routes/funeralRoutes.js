@@ -11,12 +11,12 @@ router.put("/updateFuneralAssignments/:funeral_id",  authMiddleware(['vice-secre
 router.get("/getFuneralId",  authMiddleware(['vice-secretary']), getFuneralByDeceasedId);
 router.post("/deleteFuneralByDeceasedId", authMiddleware(['vice-secretary']), deleteFuneralByDeceasedId);
 router.post("/funeralAbsents",  authMiddleware(['vice-secretary']), updateFuneralAbsents);
-router.get("/getFuneralFines/:funeral_id",  authMiddleware(['vice-secretary', 'treasurer', 'auditor']), getFuneralFines);
+router.get("/getFuneralFines/:funeral_id",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralFines);
 router.post("/updateMemberExtraDueFines",  authMiddleware(['vice-secretary', 'treasurer']), updateMemberExtraDueFines);
-router.get("/getFuneralExDueMembersByDeceasedId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor']), getFuneralExDueMembersByDeceasedId);
-router.get("/getAvailableFunerals",  authMiddleware(['vice-secretary', 'treasurer', 'auditor']), getAvailableFunerals);
-router.get("/getFuneralById/:funeralId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor']), getFuneralById);
+router.get("/getFuneralExDueMembersByDeceasedId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralExDueMembersByDeceasedId);
+router.get("/getAvailableFunerals",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getAvailableFunerals);
+router.get("/getFuneralById/:funeralId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralById);
 router.post("/updateWorkAttendance",  authMiddleware(['vice-secretary', 'treasurer', 'auditor']), updateWorkAttendance);
-router.get("/workFineAmounts/:funeralId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor']), getFuneralWorkFineAmounts);
+router.get("/workFineAmounts/:funeralId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralWorkFineAmounts);
 
 module.exports = router;

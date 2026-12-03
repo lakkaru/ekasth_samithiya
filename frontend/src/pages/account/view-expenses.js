@@ -55,10 +55,12 @@ export default function ViewExpenses() {
   // View details dialog
   const [viewDialog, setViewDialog] = useState({ open: false, expense: null })
 
+  const isTreasurer = roles.includes("treasurer")
+
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || (!roles.includes("treasurer") && !roles.includes("auditor"))) {
+    if (!isAuthenticated || (!roles.includes("treasurer") && !roles.includes("auditor") && !roles.includes("chairman"))) {
       navigate("/login/user-login")
     }
   }
@@ -178,7 +180,7 @@ export default function ViewExpenses() {
 
   // Load expenses on component mount
   useEffect(() => {
-    if (isAuthenticated && roles.includes("treasurer")) {
+    if (isAuthenticated && (roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman"))) {
       fetchExpenses()
     }
   }, [isAuthenticated, roles])
@@ -319,8 +321,8 @@ export default function ViewExpenses() {
                           >
                             <ViewIcon />
                           </IconButton>
-                          {/* Hide edit/delete buttons for auditors */}
-                          {!roles.includes("auditor") && (
+                          {/* Hide edit/delete buttons for read-only roles (auditor, chairman) */}
+                          {isTreasurer && (
                             <>
                               <IconButton
                                 onClick={() => navigate(`/account/edit-expense?id=${expense._id}`)}

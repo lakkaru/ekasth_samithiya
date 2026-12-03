@@ -31,6 +31,7 @@ export default function SearchByName() {
   //un authorized access preventing
   const [roles, setRoles] = useState([])
   const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const isViceSecretary = roles.includes("vice-secretary")
 
   const [alert, setAlert] = useState({ open: false, message: "", severity: "success" })
   const [loading, setLoading] = useState(false)
@@ -47,7 +48,7 @@ export default function SearchByName() {
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || !roles.includes("vice-secretary")) {
+    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("chairman"))) {
       navigate("/login/user-login")
     }
   }
@@ -130,24 +131,28 @@ export default function SearchByName() {
           <Visibility fontSize="small" />
         </IconButton>
       </Tooltip>
-      <Tooltip title="සංස්කරණය කරන්න">
-        <IconButton
-          size="small"
-          onClick={() => handleUpdateMember(memberId)}
-          color="success"
-        >
-          <Edit fontSize="small" />
-        </IconButton>
-      </Tooltip>
-      <Tooltip title="මකන්න">
-        <IconButton
-          size="small"
-          onClick={() => handleDeleteMember(memberId, memberName)}
-          color="error"
-        >
-          <Delete fontSize="small" />
-        </IconButton>
-      </Tooltip>
+      {isViceSecretary && (
+        <>
+          <Tooltip title="සංස්කරණය කරන්න">
+            <IconButton
+              size="small"
+              onClick={() => handleUpdateMember(memberId)}
+              color="success"
+            >
+              <Edit fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="මකන්න">
+            <IconButton
+              size="small"
+              onClick={() => handleDeleteMember(memberId, memberName)}
+              color="error"
+            >
+              <Delete fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </>
+      )}
     </Box>
   )
 
@@ -261,16 +266,18 @@ export default function SearchByName() {
         open={detailDialogOpen}
         onClose={handleCloseDetailDialog}
         member={selectedMember}
-        onEdit={handleUpdateMember}
-        onDelete={handleDeleteMember}
+        onEdit={isViceSecretary ? handleUpdateMember : undefined}
+        onDelete={isViceSecretary ? handleDeleteMember : undefined}
       />
       
-      <DeleteConfirmDialog
-        open={deleteDialogOpen}
-        onClose={() => setDeleteDialogOpen(false)}
-        member={selectedMember}
-        onConfirm={handleDeleteConfirm}
-      />
+      {isViceSecretary && (
+        <DeleteConfirmDialog
+          open={deleteDialogOpen}
+          onClose={() => setDeleteDialogOpen(false)}
+          member={selectedMember}
+          onConfirm={handleDeleteConfirm}
+        />
+      )}
       
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
       <section>

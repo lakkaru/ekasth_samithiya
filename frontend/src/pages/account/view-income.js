@@ -57,14 +57,16 @@ export default function ViewIncome() {
   // View details dialog
   const [viewDialog, setViewDialog] = useState({ open: false, income: null })
 
+  const isTreasurer = roles.includes("treasurer")
+
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
     if (!isAuthenticated) {
       navigate("/login/user-login")
-    } else if (!roles.includes("treasurer") && !roles.includes("auditor")) {
+    } else if (!roles.includes("treasurer") && !roles.includes("auditor") && !roles.includes("chairman")) {
       // User is authenticated but doesn't have permission - show error instead of redirecting
-      showAlert("ඔබට මෙම පිටුව බැලීමට අවසර නැත. භාණ්ඩාගාරික හෝ ගණකාධිකාරීවරුන්ට පමණක් මෙම තොරතුරු ප්‍රවේශ විය හැක.", "error")
+      showAlert("ඔබට මෙම පිටුව බැලීමට අවසර නැත. භාණ්ඩාගාරික, ගණකාධිකාරී හෝ සභාපතිවරුන්ට පමණක් මෙම තොරතුරු ප්‍රවේශ විය හැක.", "error")
     }
   }
 
@@ -176,7 +178,7 @@ export default function ViewIncome() {
 
   // Load incomes on component mount
   useEffect(() => {
-    if (isAuthenticated && roles.includes("treasurer")) {
+    if (isAuthenticated && (roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman"))) {
       fetchIncomes()
     }
   }, [isAuthenticated, roles])
@@ -193,7 +195,7 @@ export default function ViewIncome() {
   }
 
   // Check if user has permission to view income records
-  if (!roles.includes("treasurer") && !roles.includes("auditor")) {
+  if (!roles.includes("treasurer") && !roles.includes("auditor") && !roles.includes("chairman")) {
     return (
       <Layout>
         <AuthComponent onAuthStateChange={handleAuthStateChange} />
@@ -203,7 +205,7 @@ export default function ViewIncome() {
               ප්‍රවේශ අවසරයක් නැත
             </Typography>
             <Typography variant="body1" sx={{ marginBottom: "20px" }}>
-              ආදායම් වාර්තා බැලීමට ඔබට අවසර නැත. මෙම තොරතුරු භාණ්ඩාගාරික හෝ ගණකාධිකාරීවරුන්ට පමණක් ප්‍රවේශ විය හැක.
+              ආදායම් වාර්තා බැලීමට ඔබට අවසර නැත. මෙම තොරතුරු භාණ්ඩාගාරික, ගණකාධිකාරී හෝ සභාපතිවරුන්ට පමණක් ප්‍රවේශ විය හැක.
             </Typography>
             <Button 
               variant="contained" 
@@ -385,9 +387,8 @@ export default function ViewIncome() {
                           >
                             <ViewIcon />
                           </IconButton>
-                          {/* Only show edit and delete buttons for regular income entries, not membership/fine payments or summaries */}
-                          {/* Hide edit/delete buttons for auditors */}
-                          {!roles.includes("auditor") && income.category !== 'සාමාජික ගාස්තු' && income.category !== 'දඩ මුදල්' && income.type !== 'membership-summary' && income.type !== 'fine-summary' && (
+                          {/* Only show edit and delete buttons for regular income entries, and only for treasurer */}
+                          {isTreasurer && income.category !== 'සාමාජික ගාස්තු' && income.category !== 'දඩ මුදල්' && income.type !== 'membership-summary' && income.type !== 'fine-summary' && (
                             <>
                               <IconButton
                                 onClick={() => navigate(`/account/edit-income?id=${income._id}`)}

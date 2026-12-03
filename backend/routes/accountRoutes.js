@@ -6,7 +6,7 @@ const { addIncome, getIncomes, getIncomeById, updateIncome, deleteIncome, getInc
 const authMiddleware = require("../middleware/authMiddleware");
 
 // Get receipts by date
-router.get("/receipts", authMiddleware(['treasurer', 'auditor']), getReceiptsByDate);
+router.get("/receipts", authMiddleware(['treasurer', 'auditor', 'chairman']), getReceiptsByDate);
 
 // Create new receipt
 router.post("/receipts", authMiddleware(['treasurer']), createReceipts);
@@ -19,16 +19,16 @@ router.delete("/receipts/:id/:memberId", authMiddleware(['treasurer']), deleteRe
 router.post("/expense", authMiddleware(["treasurer"]), addExpense);
 
 // Get expenses with pagination and filtering
-router.get("/expenses", authMiddleware(["treasurer", "auditor"]), getExpenses);
+router.get("/expenses", authMiddleware(["treasurer", "auditor", "chairman"]), getExpenses);
 
 // Get all expenses without pagination (for reports and views)
-router.get("/expenses/all", authMiddleware(["treasurer", "auditor"]), getAllExpenses);
+router.get("/expenses/all", authMiddleware(["treasurer", "auditor", "chairman"]), getAllExpenses);
 
 // Get expense summary by category
-router.get("/expense-summary", authMiddleware(["treasurer", "auditor"]), getExpenseSummary);
+router.get("/expense-summary", authMiddleware(["treasurer", "auditor", "chairman"]), getExpenseSummary);
 
 // Get a single expense by ID
-router.get("/expense/:id", authMiddleware(["treasurer", "auditor"]), getExpenseById);
+router.get("/expense/:id", authMiddleware(["treasurer", "auditor", "chairman"]), getExpenseById);
 
 // Update an expense
 router.put("/expense/:id", authMiddleware(["treasurer"]), updateExpense);
@@ -41,13 +41,13 @@ router.delete("/expense/:id", authMiddleware(["treasurer"]), deleteExpense);
 router.post("/income", authMiddleware(["treasurer"]), addIncome);
 
 // Get incomes with pagination and filtering
-router.get("/incomes", authMiddleware(["treasurer", "auditor"]), getIncomes);
+router.get("/incomes", authMiddleware(["treasurer", "auditor", "chairman"]), getIncomes);
 
 // Get income statistics
-router.get("/income-stats", authMiddleware(["treasurer", "auditor"]), getIncomeStats);
+router.get("/income-stats", authMiddleware(["treasurer", "auditor", "chairman"]), getIncomeStats);
 
 // Get a single income by ID
-router.get("/income/:id", authMiddleware(["treasurer", "auditor"]), getIncomeById);
+router.get("/income/:id", authMiddleware(["treasurer", "auditor", "chairman"]), getIncomeById);
 
 // Update an income
 router.put("/income/:id", authMiddleware(["treasurer"]), updateIncome);
