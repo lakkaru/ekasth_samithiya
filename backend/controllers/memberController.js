@@ -133,7 +133,6 @@ function computeYearlyCarryForward({
       paidFreeByYear.set(yr, Number(entry?.amount || 0));
     }
   });
-  const has2024Activity = Boolean(paymentsByYear["2024"] || finesByYear["2024"]);
   const parsedJoined = joinedDate ? new Date(joinedDate) : null;
   const hasValidJoinedDate = Boolean(parsedJoined && !Number.isNaN(parsedJoined.getTime()));
   const joinYear = hasValidJoinedDate ? parsedJoined.getFullYear() : null;
@@ -145,6 +144,8 @@ function computeYearlyCarryForward({
     hasValidJoinedDate &&
     (opening2024Due !== 0 ||
       existingActivityYears.some((y) => Number(y) < joinYear));
+  const isPostSystemNewMember =
+    hasValidJoinedDate && joinYear >= 2025 && !hasPriorActivityBeforeJoin;
 
   const yearKeySet = new Set([
     ...Object.keys(paymentsByYear || {}),
@@ -157,8 +158,9 @@ function computeYearlyCarryForward({
   if (opening2024Due !== 0) {
     yearKeySet.add("2024");
   }
-  if (hasValidJoinedDate && joinYear >= 2025 && !hasPriorActivityBeforeJoin && joinYear <= currentYear) {
-    for (let y = joinYear; y <= currentYear; y++) {
+  const ledgerStartYear = isPostSystemNewMember ? joinYear : 2024;
+  if (ledgerStartYear <= currentYear) {
+    for (let y = ledgerStartYear; y <= currentYear; y++) {
       yearKeySet.add(String(y));
     }
   }
@@ -184,11 +186,9 @@ function computeYearlyCarryForward({
       joinedDate,
       hasPriorActivityBeforeJoin,
     });
-    // Only charge 2024 expected membership if the member has 2024 ledger activity;
-    // members imported later already carry any prior balance inside due2023.
     const expectedBase = isPaidFreeYear
       ? paidFreeByYear.get(yi)
-      : isExemptFromMembership || (yi === 2024 && !has2024Activity)
+      : isExemptFromMembership
       ? 0
       : yearMemberRate * monthsElapsed;
 
@@ -1836,8 +1836,8 @@ exports.getMemberAllInfoById = async (req, res) => {
       ...Object.keys(finesByYear),
       String(currentYear),
     ]);
-    if (opening2024Due !== 0) {
-      yearKeySet.add("2024");
+    for (let y = 2024; y <= currentYear; y++) {
+      yearKeySet.add(String(y));
     }
     if (member.joined_date) {
       const parsedJoined = new Date(member.joined_date);
@@ -3654,6 +3654,9 @@ exports.getAllMembersDue = async (req, res) => {
 
         const paymentsByMemberId = new Map();
         const yearSet = new Set([currentYear, 2024]);
+        for (let y = 2024; y <= currentYear; y++) {
+            yearSet.add(y);
+        }
 
         const getYearStr = (dateVal) => new Date(dateVal).toISOString().split('T')[0].split('-')[0];
 
