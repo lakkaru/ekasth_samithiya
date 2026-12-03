@@ -81,7 +81,15 @@ export default function NewLoan() {
   const [guarantor2, setGuarantor2] = useState("")
 
   const [blacklistedMembers, setBlacklistedMembers] = useState([])
-  const [blacklistRules, setBlacklistRules] = useState({ maxDurationMonths: 10, banMonths: 12 })
+  const [blacklistRules, setBlacklistRules] = useState({
+    monthlyInterestRate: 3,
+    penaltyInterestRate: 3,
+    maxDurationMonths: 10,
+    banMonths: 12,
+    borrowerSuspendMonths: 3,
+    guarantorSuspendMonths: 6,
+    maxGuaranteesPerMember: 2,
+  })
   const [blacklistLoading, setBlacklistLoading] = useState(false)
 
   const [alert, setAlert] = useState({ open: false, severity: "", message: "" }) // Alert state
@@ -508,9 +516,9 @@ export default function NewLoan() {
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
       <Box sx={{ 
-        maxWidth: 1200, 
+        maxWidth: 1400, 
         mx: 'auto', 
-        p: 3,
+        p: { xs: 2, md: 3 },
         background: 'linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%)',
         minHeight: '100vh'
       }}>
@@ -551,6 +559,78 @@ export default function NewLoan() {
             </Box>
           </Box>
         </Paper>
+
+        {/* Loan Interest Rates & Rules Summary */}
+        <Card elevation={2} sx={{ mb: 3, borderRadius: 3 }}>
+          <CardContent sx={{ p: 3 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2 }}>
+              <Avatar sx={{ bgcolor: '#2e7d32', width: 36, height: 36 }}>
+                <MoneyIcon fontSize="small" />
+              </Avatar>
+              <Typography variant="h6" sx={{ fontWeight: 'bold', color: '#2e7d32' }}>
+                ණය පොලී සහ කොන්දේසි (Loan Interest & Rules)
+              </Typography>
+            </Box>
+            <Grid2 container spacing={2}>
+              <Grid2 xs={12} sm={6} md={3}>
+                <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: '#e8f5e9', height: '100%' }}>
+                  <Typography variant="caption" color="textSecondary" sx={{ fontWeight: 'bold' }}>
+                    මාසික පොලී අනුපාතය
+                  </Typography>
+                  <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#2e7d32', my: 0.5 }}>
+                    {blacklistRules.monthlyInterestRate}%
+                  </Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    ඉතිරි ණය මුදලට මාසිකව අය කෙරේ
+                  </Typography>
+                </Paper>
+              </Grid2>
+              <Grid2 xs={12} sm={6} md={3}>
+                <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: '#fff3e0', height: '100%' }}>
+                  <Typography variant="caption" color="textSecondary" sx={{ fontWeight: 'bold' }}>
+                    දඩ පොලී අනුපාතය
+                  </Typography>
+                  <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#e65100', my: 0.5 }}>
+                    {blacklistRules.penaltyInterestRate}%
+                  </Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    මාස {blacklistRules.maxDurationMonths} ඉක්මවූ පසු අමතරව අය කෙරේ
+                  </Typography>
+                </Paper>
+              </Grid2>
+              <Grid2 xs={12} sm={6} md={3}>
+                <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: '#f3e5f5', height: '100%' }}>
+                  <Typography variant="caption" color="textSecondary" sx={{ fontWeight: 'bold' }}>
+                    ණය කාලය සහ තහනම
+                  </Typography>
+                  <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#7b1fa2', my: 0.5 }}>
+                    මාස {blacklistRules.maxDurationMonths}
+                  </Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    ඉක්මවූ විට අවසන් කළ පසු{' '}
+                    {blacklistRules.banMonths % 12 === 0
+                      ? `වසර ${blacklistRules.banMonths / 12}`
+                      : `මාස ${blacklistRules.banMonths}`}{' '}
+                    අසාදු ලේඛනගත වේ
+                  </Typography>
+                </Paper>
+              </Grid2>
+              <Grid2 xs={12} sm={6} md={3}>
+                <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: '#ffebee', height: '100%' }}>
+                  <Typography variant="caption" color="textSecondary" sx={{ fontWeight: 'bold' }}>
+                    සාමාජිකත්ව අත්හිටුවීම
+                  </Typography>
+                  <Typography variant="h5" sx={{ fontWeight: 'bold', color: '#c62828', my: 0.5 }}>
+                    මාස {blacklistRules.borrowerSuspendMonths}+ / {blacklistRules.guarantorSuspendMonths}+
+                  </Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    පොලිය නොගෙවූ විට ණයකරු / ඇපකරුවන් (උපරිම ඇප: {blacklistRules.maxGuaranteesPerMember})
+                  </Typography>
+                </Paper>
+              </Grid2>
+            </Grid2>
+          </CardContent>
+        </Card>
 
         {/* Member Search Section */}
         <Card elevation={2} sx={{ mb: 3, borderRadius: 3 }}>
@@ -1003,6 +1083,57 @@ export default function NewLoan() {
                     />
                   </Grid2>
                 </Grid2>
+
+                {Number(loanAmount) > 0 && (() => {
+                  const amt = Number(loanAmount)
+                  const monthlyPrincipal = Math.round(amt / (blacklistRules.maxDurationMonths || 10))
+                  const firstMonthInterest = Math.round(amt * ((blacklistRules.monthlyInterestRate ?? 3) / 100))
+                  const firstMonthTotal = monthlyPrincipal + firstMonthInterest
+                  const combinedOverdueRate = Number(
+                    ((blacklistRules.monthlyInterestRate ?? 3) + (blacklistRules.penaltyInterestRate ?? 3)).toFixed(2)
+                  )
+                  return (
+                    <Paper elevation={0} sx={{ mt: 3, p: 2, borderRadius: 2, bgcolor: '#fff8e1', border: '1px solid #ffe082' }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 'bold', color: '#e65100', mb: 1.5 }}>
+                        ඇස්තමේන්තුගත පොලී විස්තර
+                      </Typography>
+                      <Grid2 container spacing={2}>
+                        <Grid2 xs={12} sm={6} md={3}>
+                          <Typography variant="caption" color="textSecondary">
+                            මාසික මූලික වාරිකය ({blacklistRules.maxDurationMonths} මාස)
+                          </Typography>
+                          <Typography variant="body1" sx={{ fontWeight: 'bold' }}>
+                            {formatCurrency(monthlyPrincipal)}
+                          </Typography>
+                        </Grid2>
+                        <Grid2 xs={12} sm={6} md={3}>
+                          <Typography variant="caption" color="textSecondary">
+                            පළමු මාසයේ පොලිය ({blacklistRules.monthlyInterestRate}%)
+                          </Typography>
+                          <Typography variant="body1" sx={{ fontWeight: 'bold', color: '#e65100' }}>
+                            {formatCurrency(firstMonthInterest)}
+                          </Typography>
+                        </Grid2>
+                        <Grid2 xs={12} sm={6} md={3}>
+                          <Typography variant="caption" color="textSecondary">
+                            පළමු මාසයේ මුළු ඇස්තමේන්තු වාරිකය
+                          </Typography>
+                          <Typography variant="body1" sx={{ fontWeight: 'bold', color: '#2e7d32' }}>
+                            {formatCurrency(firstMonthTotal)}
+                          </Typography>
+                        </Grid2>
+                        <Grid2 xs={12} sm={6} md={3}>
+                          <Typography variant="caption" color="textSecondary">
+                            කාලය (මාස {blacklistRules.maxDurationMonths}) ඉක්මවූ පසු දඩ පොලිය
+                          </Typography>
+                          <Typography variant="body2" sx={{ fontWeight: 'bold', color: '#c62828' }}>
+                            {blacklistRules.monthlyInterestRate}% + {blacklistRules.penaltyInterestRate}% (මුළු {combinedOverdueRate}%)
+                          </Typography>
+                        </Grid2>
+                      </Grid2>
+                    </Paper>
+                  )
+                })()}
 
                 <Divider sx={{ my: 3 }} />
                 

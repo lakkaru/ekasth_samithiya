@@ -39,7 +39,7 @@ export default function WelcomeMessage({memberName = "සාමාජික", me
         elevation={2}
         sx={{
           width: "100%",
-          maxWidth: "1024px",
+          maxWidth: "var(--size-content)",
           margin: "0 auto",
           padding: "8px 16px",
           background: 'linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%)',

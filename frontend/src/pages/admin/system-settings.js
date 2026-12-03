@@ -487,7 +487,7 @@ export default function SystemSettings() {
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
-      <Box sx={{ p: 3, maxWidth: 1200, mx: "auto" }}>
+      <Box sx={{ p: 3, maxWidth: 1400, mx: "auto" }}>
         <Typography variant="h4" component="h1" gutterBottom sx={{ mb: 4, textAlign: "center" }}>
           පද්ධති සැකසුම් කළමනාකරණය
         </Typography>

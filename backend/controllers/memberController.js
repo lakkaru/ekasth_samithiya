@@ -2034,6 +2034,8 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
         borrowerSuspendMonths: membershipRuleSettings.loanSuspendBorrowerMonths,
         guarantorSuspendMonths: membershipRuleSettings.loanSuspendGuarantorMonths,
         maxGuaranteesPerMember: membershipRuleSettings.loanMaxGuaranteesPerMember,
+        monthlyInterestRate: membershipRuleSettings.loanMonthlyInterestRate,
+        penaltyInterestRate: membershipRuleSettings.loanPenaltyInterestRate,
       },
     };
 
@@ -2495,10 +2497,13 @@ exports.blacklistDueLoanMembers = async (req, res) => {
     return res.status(200).json({
       success: true,
       rules: {
+        monthlyInterestRate: rules.loanMonthlyInterestRate,
+        penaltyInterestRate: rules.loanPenaltyInterestRate,
         maxDurationMonths: rules.loanMaxDurationMonths,
         banMonths: rules.loanOverdueBanMonths,
         borrowerSuspendMonths: rules.loanSuspendBorrowerMonths,
         guarantorSuspendMonths: rules.loanSuspendGuarantorMonths,
+        maxGuaranteesPerMember: rules.loanMaxGuaranteesPerMember,
       },
       blacklistedMembers,
     });

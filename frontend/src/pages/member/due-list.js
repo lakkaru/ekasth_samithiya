@@ -330,7 +330,7 @@ export default function DueList() {
 
                 <Box
                     sx={{
-                        maxWidth: "1280px",
+                        maxWidth: "1400px",
                         margin: "20px auto",
                         padding: "20px",
                     }}

@@ -184,7 +184,7 @@ const Header = ({ siteTitle }) => {
         <Box
           sx={{
             flexGrow: 1,
-            maxWidth: "1024px",
+            maxWidth: "var(--size-content)",
             margin: "0 auto",
             width: "100%",
           }}

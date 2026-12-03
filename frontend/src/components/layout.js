@@ -28,9 +28,10 @@ const Layout = ({ children }) => {
       <Header siteTitle={data.site.siteMetadata?.title || `Title`} />
       <Box
         sx={{
-          px: { xs: 'var(--size-gutter)' ,sm: '0px' },
-          py:'var(--size-gutter)',
+          px: { xs: 'var(--size-gutter)', sm: '16px', md: '24px' },
+          py: 'var(--size-gutter)',
           margin: `0 auto`,
+          width: '100%',
           maxWidth: `var(--size-content)`,
         }}
       >

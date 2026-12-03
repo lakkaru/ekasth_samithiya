@@ -254,7 +254,7 @@ export default function LoanPaymentsReport() {
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
       <section style={{ padding: "0", margin: "0 auto", width: "100%" }} className="no-print">
-        <Box sx={{ maxWidth: 1200, mx: "auto", py: 4 }}>
+        <Box sx={{ maxWidth: 1400, mx: "auto", py: 4 }}>
           {/* Modern Header */}
           <Paper elevation={4} sx={{ p: 4, borderRadius: 4, mb: 4, background: 'linear-gradient(135deg, #e0eafc 0%, #cfdef3 100%)' }}>
             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2, mb: 2 }}>
