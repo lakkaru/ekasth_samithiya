@@ -99,7 +99,18 @@ async function buildBalanceText(member) {
   const prevYear = currentYear - 1;
   // Calculate up to LAST month (e.g. if Feb, charge for 1 month: Jan)
   // getMonth() is 0-indexed (Jan=0, Feb=1), so it effectively gives the count of full past months
-  const monthsToCharge = new Date().getMonth();
+  const currentMonth = new Date().getMonth();
+  let monthsToCharge = currentMonth;
+  if (member.joined_date && Number(member.due2023 || 0) === 0) {
+    const joined = new Date(member.joined_date);
+    if (!Number.isNaN(joined.getTime()) && joined.getFullYear() >= 2025) {
+      if (currentYear < joined.getFullYear()) {
+        monthsToCharge = 0;
+      } else if (currentYear === joined.getFullYear()) {
+        monthsToCharge = Math.max(0, currentMonth - joined.getMonth());
+      }
+    }
+  }
   const startOfYear = new Date(currentYear, 0, 1);
 
   let membershipCharge = 300 * monthsToCharge;
