@@ -431,15 +431,38 @@ const MemberHomePage = () => {
                   <CardContent sx={{ padding: "20px" }}>
                     {memberData.loanDetailsAsGuarantor.map((loan, key) => {
                       const currentDate = new Date()
-                      const lastIntPaymentDate = loan.lastIntPaymentDate
-                        ? new Date(loan.lastIntPaymentDate)
+                      const loanStartObj = loan.loanDate ? new Date(loan.loanDate) : null
+                      let paidThroughDate = loanStartObj
+                        ? new Date(loanStartObj.getFullYear(), loanStartObj.getMonth(), loanStartObj.getDate())
                         : null
 
+                      if (paidThroughDate && loan.lastIntPaymentDate) {
+                        const lastIntObj = new Date(loan.lastIntPaymentDate)
+                        if (!Number.isNaN(lastIntObj.getTime())) {
+                          let paidMonths =
+                            (lastIntObj.getFullYear() - paidThroughDate.getFullYear()) * 12 +
+                            (lastIntObj.getMonth() - paidThroughDate.getMonth())
+                          if (lastIntObj.getDate() - paidThroughDate.getDate() > 0) {
+                            paidMonths += 1
+                          }
+                          paidMonths = Math.max(0, paidMonths)
+                          const rawMonthIndex = paidThroughDate.getMonth() + paidMonths
+                          const targetYear = paidThroughDate.getFullYear() + Math.floor(rawMonthIndex / 12)
+                          const targetMonth = ((rawMonthIndex % 12) + 12) % 12
+                          const lastDay = new Date(targetYear, targetMonth + 1, 0).getDate()
+                          paidThroughDate = new Date(targetYear, targetMonth, Math.min(paidThroughDate.getDate(), lastDay))
+                        }
+                      }
+
                       let unpaidMonths = 0
-                      if (lastIntPaymentDate) {
-                        const yearDiff = currentDate.getFullYear() - lastIntPaymentDate.getFullYear()
-                        const monthDiff = currentDate.getMonth() - lastIntPaymentDate.getMonth()
-                        unpaidMonths = yearDiff * 12 + monthDiff
+                      if (paidThroughDate) {
+                        unpaidMonths =
+                          (currentDate.getFullYear() - paidThroughDate.getFullYear()) * 12 +
+                          (currentDate.getMonth() - paidThroughDate.getMonth())
+                        if (currentDate.getDate() < paidThroughDate.getDate()) {
+                          unpaidMonths -= 1
+                        }
+                        unpaidMonths = Math.max(0, unpaidMonths)
                       }
 
                       return (

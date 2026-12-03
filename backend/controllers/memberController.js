@@ -629,7 +629,7 @@ async function memberLoanInfo(member_Id) {
       const plain = gLoan.toObject ? gLoan.toObject() : gLoan;
       return {
         ...plain,
-        unpaidInterestMonths: gIntCalc?.interestUnpaidMonths || 0,
+        unpaidInterestMonths: gIntCalc?.overdueUnpaidMonths ?? 0,
       };
     })
   );
@@ -1003,7 +1003,8 @@ exports.getMyLoan = async (req, res) => {
       );
       const loanSuspension = evaluateLoanSuspension({
         loan: loan.toObject ? loan.toObject() : loan,
-        unpaidInterestMonths: calculatedInterest?.interestUnpaidMonths || 0,
+        unpaidInterestMonths: calculatedInterest?.overdueUnpaidMonths ?? 0,
+        lastInterestPaymentDate: lastIntPaymentDate?.date || null,
         rules,
       });
       // Send the grouped payments in the response
@@ -1917,7 +1918,7 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
     const borrowerLoanForStanding = loanInfo?.loan
       ? {
           loanNumber: loanInfo.loan.loanNumber,
-          unpaidMonths: loanInfo.calculatedInterest?.interestUnpaidMonths || 0,
+          unpaidMonths: loanInfo.calculatedInterest?.overdueUnpaidMonths ?? 0,
         }
       : null;
     const guarantorOverdueLoans = (loanInfo?.asGuarantor || []).map((gLoan) => ({
@@ -3907,7 +3908,7 @@ exports.getAllMembersDue = async (req, res) => {
                     lastIntDate,
                     now
                 );
-                const unpaidMonths = calc?.interestUnpaidMonths || 0;
+                const unpaidMonths = calc?.overdueUnpaidMonths ?? 0;
                 const borrowerKey = loan.memberId?._id
                     ? String(loan.memberId._id)
                     : String(loan.memberId);

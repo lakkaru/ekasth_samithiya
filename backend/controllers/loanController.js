@@ -159,6 +159,8 @@ exports.getActiveLoans = async (req, res) => {
         const loanSuspension = evaluateLoanSuspension({
           loan: plainLoan,
           unpaidInterestMonths: unpaidDuration,
+          lastInterestPaymentDate: lastInterestPayment?.date || null,
+          asOfDate: now,
           rules,
         });
 
@@ -392,6 +394,7 @@ exports.getLoanOfMember = async (req, res) => {
       ? evaluateLoanSuspension({
           loan: activeLoan.toObject ? activeLoan.toObject() : activeLoan,
           unpaidInterestMonths,
+          lastInterestPaymentDate: lastIntPaymentDate?.date || null,
           rules,
         })
       : null;

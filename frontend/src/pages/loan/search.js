@@ -541,6 +541,29 @@ export default function Search() {
                   .join(", ")}
               </Typography>
             )}
+            {loanSuspension.borrowerSuspended && !loanSuspension.guarantorsSuspended && loanSuspension.daysUntilGuarantorSuspend != null && (
+              <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 600 }}>
+                ඇපකරුවන්ගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවීමට තව දින {loanSuspension.daysUntilGuarantorSuspend} කි (දිනය: {formatLoanDate(loanSuspension.guarantorSuspendDate)})
+              </Typography>
+            )}
+          </Alert>
+        )}
+
+        {/* Suspension Remaining Days Countdown (shown once unpaid months reaches 2+ and before borrower suspension) */}
+        {!loading &&
+          member &&
+          loan &&
+          loanSuspension &&
+          !loanSuspension.borrowerSuspended &&
+          (loanSuspension.unpaidInterestMonths || 0) >= Math.max(1, (loanSuspension.borrowerThresholdMonths || 3) - 1) &&
+          loanSuspension.daysUntilBorrowerSuspend != null && (
+          <Alert
+            severity="warning"
+            sx={{ borderRadius: 2, mb: 3 }}
+          >
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              ණයකරුගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවීමට ඉතිරි කාලය: දින {loanSuspension.daysUntilBorrowerSuspend} ({formatLoanDate(loanSuspension.borrowerSuspendDate)})
+            </Typography>
           </Alert>
         )}
 
@@ -721,6 +744,21 @@ export default function Search() {
                             {loan?.guarantor2Id.mobile}
                           </Typography>
                         </Box>
+                        {loanSuspension?.borrowerSuspended && !loanSuspension?.guarantorsSuspended && loanSuspension?.daysUntilGuarantorSuspend != null && (
+                          <>
+                            <Divider sx={{ my: 1.5 }} />
+                            <Typography
+                              variant="caption"
+                              display="block"
+                              sx={{
+                                color: "#d32f2f",
+                                fontWeight: 700,
+                              }}
+                            >
+                              ඇපකරුවන්ගේ සාමාජිකත්වය අත්හිටුවීමට: දින {loanSuspension.daysUntilGuarantorSuspend} ({formatLoanDate(loanSuspension.guarantorSuspendDate)})
+                            </Typography>
+                          </>
+                        )}
                       </Paper>
                     </Grid2>
                   </Grid2>

@@ -83,9 +83,11 @@ export default function MemberLoan() {
     totalMonths = years * 12 + months + 1 // +1 to include current month
     if (totalMonths < 1) totalMonths = 1
   }
-  // Unpaid months: from last payment date to now (inclusive), or from loan date if no payments
+  // Unpaid months: completed full months since last interest payment (or loan date)
   let unpaidMonths = 0
-  if (loanDate) {
+  if (loanSuspension?.unpaidInterestMonths !== undefined) {
+    unpaidMonths = Number(loanSuspension.unpaidInterestMonths) || 0
+  } else if (loanDate) {
     let fromDate = loanDate
     if (earlyPayments.length > 0) {
       const lastPayment = earlyPayments[earlyPayments.length - 1]
@@ -94,12 +96,13 @@ export default function MemberLoan() {
       }
     }
     const now = new Date()
-    let years = now.getFullYear() - fromDate.getFullYear()
-    // console.log("years:", years)
-    let months = now.getMonth() - fromDate.getMonth()
-    // console.log("months:", months)
-    unpaidMonths = years * 12 + months // +1 to include current month
-    if (unpaidMonths < 1) unpaidMonths = 1
+    let months =
+      (now.getFullYear() - fromDate.getFullYear()) * 12 +
+      (now.getMonth() - fromDate.getMonth())
+    if (now.getDate() < fromDate.getDate()) {
+      months -= 1
+    }
+    unpaidMonths = Math.max(0, months)
   }
 
   // console.log("unpaidMonths:", unpaidMonths)
@@ -252,6 +255,27 @@ export default function MemberLoan() {
                 {loanSuspension.guarantorsSuspended
                   ? `ණය පොලිය මාස ${loanSuspension.unpaidInterestMonths} ක් නොගෙවීම නිසා ඔබගේ සහ ඇපකරුවන්ගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත (සීමාව: මාස ${loanSuspension.guarantorThresholdMonths}+).`
                   : `ණය පොලිය මාස ${loanSuspension.unpaidInterestMonths} ක් නොගෙවීම නිසා ඔබගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවා ඇත (සීමාව: මාස ${loanSuspension.borrowerThresholdMonths}+).`}
+              </Typography>
+              {loanSuspension.borrowerSuspended && !loanSuspension.guarantorsSuspended && loanSuspension.daysUntilGuarantorSuspend != null && (
+                <Typography variant="body2" sx={{ mt: 0.5 }}>
+                  ඇපකරුවන්ගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවීමට තව දින {loanSuspension.daysUntilGuarantorSuspend} කි ({formatLoanDate(loanSuspension.guarantorSuspendDate)}).
+                </Typography>
+              )}
+            </Alert>
+          )}
+          {!loading &&
+            !error &&
+            loan &&
+            loanSuspension &&
+            !loanSuspension.borrowerSuspended &&
+            (loanSuspension.unpaidInterestMonths || 0) >= Math.max(1, (loanSuspension.borrowerThresholdMonths || 3) - 1) &&
+            loanSuspension.daysUntilBorrowerSuspend != null && (
+            <Alert
+              severity="warning"
+              sx={{ mb: 3 }}
+            >
+              <Typography variant="body2" fontWeight="bold">
+                ඔබගේ සාමාජිකත්වය තාවකාලිකව අත්හිටුවීමට ඉතිරි කාලය: දින {loanSuspension.daysUntilBorrowerSuspend} ({formatLoanDate(loanSuspension.borrowerSuspendDate)})
               </Typography>
             </Alert>
           )}

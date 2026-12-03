@@ -452,6 +452,34 @@ export default function ActiveLoans() {
                                     ඇපකරුවන්ගේද සාමාජිකත්වය අත්හිටුවා ඇත: {suspendedGuarantorList}
                                   </Typography>
                                 )}
+                                {!borrowerSuspended &&
+                                  (loan.loanSuspension?.unpaidInterestMonths ?? loan.unpaidDuration ?? 0) >= Math.max(1, (loan.loanSuspension?.borrowerThresholdMonths || 3) - 1) &&
+                                  loan.loanSuspension?.daysUntilBorrowerSuspend != null && (
+                                  <Typography
+                                    variant="caption"
+                                    display="block"
+                                    sx={{
+                                      mt: 0.25,
+                                      color: '#ed6c02',
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    සාමාජිකත්වය අත්හිටුවීමට: දින {loan.loanSuspension.daysUntilBorrowerSuspend} ({formatLoanDate(loan.loanSuspension.borrowerSuspendDate)})
+                                  </Typography>
+                                )}
+                                {borrowerSuspended && !guarantorsSuspended && loan.loanSuspension?.daysUntilGuarantorSuspend != null && (
+                                  <Typography
+                                    variant="caption"
+                                    display="block"
+                                    sx={{
+                                      mt: 0.15,
+                                      color: '#d32f2f',
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    ඇපකරුවන් අත්හිටුවීමට: දින {loan.loanSuspension.daysUntilGuarantorSuspend} ({formatLoanDate(loan.loanSuspension.guarantorSuspendDate)})
+                                  </Typography>
+                                )}
                               </Box>
                             </Box>
                           </TableCell>

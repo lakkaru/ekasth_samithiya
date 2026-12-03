@@ -834,46 +834,74 @@ const evaluateMembershipStanding = ({
   };
 };
 
-// Compute unpaid interest months using the same calendar + day-of-month rollover
-// rule as interestCalculation so all loan and due views report matching counts.
+// Compute the billing cycle end date ("paid-through" date) covered by the last interest payment.
+// When no payment has been made yet, the anchor is loanDate itself.
+const computeLoanPaidThroughDate = (
+  loanDate,
+  lastInterestPaymentDate = null
+) => {
+  if (!loanDate) return null;
+  const loanDateObj = new Date(loanDate);
+  if (Number.isNaN(loanDateObj.getTime())) return null;
+
+  const loanStart = new Date(
+    loanDateObj.getFullYear(),
+    loanDateObj.getMonth(),
+    loanDateObj.getDate()
+  );
+
+  if (!lastInterestPaymentDate) {
+    return loanStart;
+  }
+
+  const lastIntPayDateObj = new Date(lastInterestPaymentDate);
+  if (Number.isNaN(lastIntPayDateObj.getTime())) {
+    return loanStart;
+  }
+
+  let lastPaymentMonths =
+    (lastIntPayDateObj.getFullYear() - loanStart.getFullYear()) * 12 +
+    (lastIntPayDateObj.getMonth() - loanStart.getMonth());
+  if (lastIntPayDateObj.getDate() - loanStart.getDate() > 0) {
+    lastPaymentMonths += 1;
+  }
+  lastPaymentMonths = Math.max(0, lastPaymentMonths);
+
+  return addCalendarMonths(loanStart, lastPaymentMonths);
+};
+
+// Compute completed full calendar months unpaid since the paid-through billing cycle date
+// (or loanDate when no interest payment exists yet) for suspension / overdue tracking.
 const computeLoanUnpaidInterestMonths = (
   loanDate,
   lastInterestPaymentDate = null,
   asOfDate = new Date()
 ) => {
-  if (!loanDate) return 0;
-  const loanDateObj = new Date(loanDate);
-  const lastIntPayDateObj = new Date(lastInterestPaymentDate || loanDate);
-  const currentDate = new Date(asOfDate);
-  if (
-    Number.isNaN(loanDateObj.getTime()) ||
-    Number.isNaN(lastIntPayDateObj.getTime()) ||
-    Number.isNaN(currentDate.getTime())
-  ) {
-    return 0;
-  }
-
-  let totalMonths =
-    (currentDate.getFullYear() - loanDateObj.getFullYear()) * 12 +
-    (currentDate.getMonth() - loanDateObj.getMonth());
-  if (currentDate.getDate() - loanDateObj.getDate() > 0) {
-    totalMonths += 1;
-  }
-
-  let lastPaymentMonths =
-    (lastIntPayDateObj.getFullYear() - loanDateObj.getFullYear()) * 12 +
-    (lastIntPayDateObj.getMonth() - loanDateObj.getMonth());
-  if (lastIntPayDateObj.getDate() - loanDateObj.getDate() > 0) {
-    lastPaymentMonths += 1;
-  }
-
-  return Math.max(totalMonths - lastPaymentMonths, 0);
+  const paidThroughDate = computeLoanPaidThroughDate(
+    loanDate,
+    lastInterestPaymentDate
+  );
+  if (!paidThroughDate) return 0;
+  return computeElapsedMonths(paidThroughDate, asOfDate);
 };
 
-// Evaluate loan temporary suspension flags for borrower and guarantors.
+// Compute DST-safe difference in local calendar days (to - from).
+const diffCalendarDays = (fromDate, toDate) => {
+  if (!fromDate || !toDate) return null;
+  const from = new Date(fromDate);
+  const to = new Date(toDate);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return null;
+  const utcFrom = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
+  const utcTo = Date.UTC(to.getFullYear(), to.getMonth(), to.getDate());
+  return Math.round((utcTo - utcFrom) / 86400000);
+};
+
+// Evaluate loan temporary suspension flags and remaining day countdowns for borrower and guarantors.
 const evaluateLoanSuspension = ({
   loan,
   unpaidInterestMonths = 0,
+  lastInterestPaymentDate = null,
+  asOfDate = new Date(),
   rules = null,
 }) => {
   const borrowerThresholdMonths =
@@ -910,12 +938,47 @@ const evaluateLoanSuspension = ({
     });
   }
 
+  const paidThroughDate = computeLoanPaidThroughDate(
+    loan?.loanDate,
+    lastInterestPaymentDate
+  );
+  const borrowerSuspendDate = paidThroughDate
+    ? addCalendarMonths(paidThroughDate, borrowerThresholdMonths)
+    : null;
+  const guarantorSuspendDate = paidThroughDate
+    ? addCalendarMonths(paidThroughDate, guarantorThresholdMonths)
+    : null;
+
+  const rawBorrowerDays = borrowerSuspendDate
+    ? diffCalendarDays(asOfDate, borrowerSuspendDate)
+    : null;
+  const rawGuarantorDays = guarantorSuspendDate
+    ? diffCalendarDays(asOfDate, guarantorSuspendDate)
+    : null;
+
+  const daysUntilBorrowerSuspend = borrowerSuspended
+    ? 0
+    : rawBorrowerDays !== null
+    ? Math.max(0, rawBorrowerDays)
+    : null;
+  const daysUntilGuarantorSuspend = guarantorsSuspended
+    ? 0
+    : rawGuarantorDays !== null
+    ? Math.max(0, rawGuarantorDays)
+    : null;
+
   return {
     unpaidInterestMonths: months,
     borrowerSuspended,
     guarantorsSuspended,
     borrowerThresholdMonths,
     guarantorThresholdMonths,
+    lastInterestPaymentDate: lastInterestPaymentDate || null,
+    paidThroughDate,
+    borrowerSuspendDate,
+    guarantorSuspendDate,
+    daysUntilBorrowerSuspend,
+    daysUntilGuarantorSuspend,
     affectedMembers,
   };
 };
@@ -1100,7 +1163,7 @@ const calculateLoanInterest = ({
   loanSettings = null,
 }) => {
   if (!loanDate || !loanAmount || !remainingAmount || !paymentDate) {
-    return { int: 0, penInt: 0, installment: 0, interestUnpaidMonths: 0 };
+    return { int: 0, penInt: 0, installment: 0, interestUnpaidMonths: 0, overdueUnpaidMonths: 0 };
   }
 
   const loanDateObj = new Date(loanDate);
@@ -1149,6 +1212,11 @@ const calculateLoanInterest = ({
   }
 
   const interestUnpaidMonths = Math.max(totalMonths - lastPaymentMonths, 0);
+  const overdueUnpaidMonths = computeLoanUnpaidInterestMonths(
+    loanDate,
+    lastIntPaymentDate,
+    paymentDate
+  );
   let penaltyMonths = 0;
   if (totalMonths > loanPeriodMonths) {
     const dueMonths = totalMonths - loanPeriodMonths;
@@ -1163,6 +1231,7 @@ const calculateLoanInterest = ({
     penInt: Math.round(penaltyInterest),
     installment: Math.round(loanInstallment + interest + penaltyInterest),
     interestUnpaidMonths,
+    overdueUnpaidMonths,
   };
 };
 
@@ -1189,6 +1258,7 @@ module.exports = {
   getLoanSettings,
   getMembershipRuleSettings,
   evaluateMembershipStanding,
+  computeLoanPaidThroughDate,
   computeLoanUnpaidInterestMonths,
   computeLoanDurationMonths,
   addCalendarMonths,
