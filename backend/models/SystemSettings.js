@@ -14,7 +14,7 @@ const SystemSettingsSchema = new mongoose.Schema(
     },
     settingType: {
       type: String,
-      enum: ['financial', 'fine', 'exemption', 'general'],
+      enum: ['financial', 'fine', 'exemption', 'joining_fee', 'general'],
       required: true
     },
     description: {

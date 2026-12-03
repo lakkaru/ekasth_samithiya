@@ -16,7 +16,13 @@ const Funeral = require("../models/Funeral");
 const Meeting = require("../models/Meeting");
 const CommonWork = require("../models/CommonWork");
 const SystemSettings = require("../models/SystemSettings");
-const { getExemptionSettings, getExemptOfficerData, isMemberExempt } = require("../utils/settingsHelper");
+const {
+  getExemptionSettings,
+  getExemptOfficerData,
+  isMemberExempt,
+  getJoiningFeeSettings,
+  calculateJoiningFee,
+} = require("../utils/settingsHelper");
 
 const normalizeOptionalNic = nic => {
   if (nic === null || nic === undefined) return undefined;
@@ -2113,7 +2119,10 @@ exports.createMember = async (req, res) => {
       birthday,
       siblingsCount,
       status,
-      dependents
+      dependents,
+      membershipCategory,
+      joiningReferenceDate,
+      joiningExtraMonths,
     } = req.body;
 
     // Validate required fields
@@ -2121,6 +2130,41 @@ exports.createMember = async (req, res) => {
       return res.status(400).json({
         error: "Member ID and Name are required fields"
       });
+    }
+
+    // Validate & compute joining fee when membershipCategory is specified
+    const validCategories = ["category-1", "category-2", "category-3"];
+    let joiningMeta = {};
+    if (membershipCategory) {
+      if (!validCategories.includes(membershipCategory)) {
+        return res.status(400).json({
+          error: "වලංගු නොවන නව සාමාජිකත්ව කාණ්ඩයකි"
+        });
+      }
+      if ((membershipCategory === "category-2" || membershipCategory === "category-3") && !joiningReferenceDate) {
+        return res.status(400).json({
+          error: "කාණ්ඩය 02 හෝ 03 සඳහා අදාළ ආරම්භක දිනය ඇතුලත් කළ යුතුය"
+        });
+      }
+      const joiningFeeSettings = await getJoiningFeeSettings();
+      const feeCalc = calculateJoiningFee({
+        category: membershipCategory,
+        referenceDate: joiningReferenceDate || null,
+        extraMonthsOverride: joiningExtraMonths,
+        joiningFeeSettings,
+      });
+      if (!feeCalc.eligible) {
+        return res.status(400).json({
+          error: feeCalc.ineligibleReason || "මෙම කාණ්ඩය යටතේ සාමාජිකත්වය ලබා ගත නොහැක"
+        });
+      }
+      joiningMeta = {
+        membershipCategory,
+        joiningFee: feeCalc.totalFee,
+        joiningReferenceDate: joiningReferenceDate ? new Date(joiningReferenceDate) : undefined,
+        joiningExtraMonths: feeCalc.extraMonths,
+        benefitEligibleDate: feeCalc.benefitEligibleDate,
+      };
     }
 
     // Check if member ID already exists
@@ -2186,6 +2230,7 @@ exports.createMember = async (req, res) => {
       birthday: birthday ? new Date(birthday) : undefined,
       siblingsCount: siblingsCount || 0,
       status: status || "regular",
+      ...joiningMeta,
       roles: ["member"], // Default role
       due2023: 0, // Default previous due
       meetingAbsents: 0, // Default meeting absents
@@ -2204,6 +2249,9 @@ exports.createMember = async (req, res) => {
         name: savedMember.name,
         area: savedMember.area,
         status: savedMember.status,
+        membershipCategory: savedMember.membershipCategory,
+        joiningFee: savedMember.joiningFee,
+        benefitEligibleDate: savedMember.benefitEligibleDate,
         joined_date: savedMember.joined_date,
         dependentsCount: dependentIds.length,
       },

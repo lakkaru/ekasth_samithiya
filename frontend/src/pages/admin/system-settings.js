@@ -35,6 +35,7 @@ import {
   AttachMoney as MoneyIcon,
   Gavel as FineIcon,
   PersonOff as ExemptionIcon,
+  PersonAdd as JoiningFeeIcon,
   ExpandMore as ExpandMoreIcon
 } from "@mui/icons-material"
 import Layout from "../../components/layout"
@@ -46,6 +47,13 @@ import {
   EXEMPTION_STATUS_LABELS,
   clearExemptionSettingsCache,
 } from "../../utils/exemptionSettings"
+import {
+  DEFAULT_JOINING_FEE_SETTINGS,
+  JOINING_FEE_FIELD_LABELS,
+  JOINING_FEE_SETTING_ORDER,
+  clearJoiningFeeSettingsCache,
+  formatJoiningFeeSettingSummary,
+} from "../../utils/joiningFeeSettings"
 import loadable from "@loadable/component"
 
 const AuthComponent = loadable(() =>
@@ -137,6 +145,14 @@ export default function SystemSettings() {
         v === 'area-admin-helpers' ? ['area-admin', 'area-helper'] : [v]
       )
       setEditValue(Array.from(new Set(normalized)))
+    } else if (setting.settingType === 'joining_fee') {
+      const defaults = DEFAULT_JOINING_FEE_SETTINGS[setting.settingName] || {}
+      const val = setting.settingValue && typeof setting.settingValue === 'object' ? setting.settingValue : {}
+      const next = {}
+      Object.keys(defaults).forEach((k) => {
+        next[k] = val[k] !== undefined && val[k] !== null ? String(val[k]) : String(defaults[k])
+      })
+      setEditValue(next)
     } else {
       setEditValue(setting.settingValue.toString())
     }
@@ -153,9 +169,20 @@ export default function SystemSettings() {
     })
   }
 
+  const handleJoiningFeeFieldChange = (fieldKey, rawVal) => {
+    setEditValue((prev) => ({
+      ...(prev && typeof prev === 'object' ? prev : {}),
+      [fieldKey]: rawVal,
+    }))
+  }
+
   const handleSaveEdit = async () => {
     if (!currentSetting) return
-    if (currentSetting.settingType !== 'exemption' && (editValue === "" || editValue === null || editValue === undefined)) {
+    if (
+      currentSetting.settingType !== 'exemption' &&
+      currentSetting.settingType !== 'joining_fee' &&
+      (editValue === "" || editValue === null || editValue === undefined)
+    ) {
       setError("සැකසුම් අගය අවශ්‍ය වේ")
       return
     }
@@ -174,6 +201,19 @@ export default function SystemSettings() {
         }
       } else if (currentSetting.settingType === 'exemption') {
         value = Array.isArray(editValue) ? editValue : []
+      } else if (currentSetting.settingType === 'joining_fee') {
+        const defaults = DEFAULT_JOINING_FEE_SETTINGS[currentSetting.settingName] || {}
+        const parsedObj = {}
+        for (const k of Object.keys(defaults)) {
+          const rawField = editValue?.[k]
+          const num = rawField === "" || rawField === null || rawField === undefined ? NaN : Number(rawField)
+          if (!Number.isFinite(num) || num < 0) {
+            setError("සියලුම ක්ෂේත්‍ර සඳහා 0 හෝ ඊට වැඩි වලංගු සංඛ්‍යා ඇතුළත් කරන්න")
+            return
+          }
+          parsedObj[k] = num
+        }
+        value = parsedObj
       }
 
       const response = await api.put(`${baseUrl}/system-settings/${currentSetting.settingName}`, {
@@ -182,6 +222,7 @@ export default function SystemSettings() {
       })
 
       clearExemptionSettingsCache()
+      clearJoiningFeeSettingsCache()
       setSuccess(response.data.message)
       setEditDialog(false)
       fetchSettings() // Refresh the list
@@ -234,7 +275,19 @@ export default function SystemSettings() {
     })
   }
 
-  const formatValue = (value, type) => {
+  const activeMonthlyMembershipRate = (() => {
+    const yearKey = `MONTHLY_MEMBERSHIP_RATE_${new Date().getFullYear()}`
+    const yearDoc = settings.find((s) => s.settingName === yearKey)
+    if (yearDoc && (!yearDoc.effectiveFrom || new Date() >= new Date(yearDoc.effectiveFrom))) {
+      const n = Number(yearDoc.settingValue)
+      if (Number.isFinite(n) && n > 0) return n
+    }
+    const baseDoc = settings.find((s) => s.settingName === 'MONTHLY_MEMBERSHIP_RATE')
+    const baseVal = Number(baseDoc?.settingValue)
+    return Number.isFinite(baseVal) && baseVal > 0 ? baseVal : 300
+  })()
+
+  const formatValue = (value, type, settingName = '') => {
     if (type === 'financial' || type === 'fine') {
       return `රු. ${parseFloat(value).toLocaleString()}`
     }
@@ -242,6 +295,12 @@ export default function SystemSettings() {
       const arr = Array.isArray(value) ? value : []
       if (arr.length === 0) return 'කිසිදු තත්ත්වයක් නිදහස් නැත'
       return arr.map((s) => EXEMPTION_STATUS_LABELS[s] || s).join(', ')
+    }
+    if (type === 'joining_fee') {
+      if (!value || typeof value !== 'object') return ''
+      const summaryLines = formatJoiningFeeSettingSummary(settingName, value, activeMonthlyMembershipRate)
+      if (summaryLines.length > 0) return summaryLines.join(' | ')
+      return JSON.stringify(value)
     }
     return value?.toString?.() ?? ''
   }
@@ -254,6 +313,8 @@ export default function SystemSettings() {
         return <FineIcon color="warning" />
       case 'exemption':
         return <ExemptionIcon color="secondary" />
+      case 'joining_fee':
+        return <JoiningFeeIcon color="info" />
       default:
         return <SettingsIcon color="action" />
     }
@@ -267,6 +328,8 @@ export default function SystemSettings() {
         return 'warning'
       case 'exemption':
         return 'secondary'
+      case 'joining_fee':
+        return 'info'
       default:
         return 'default'
     }
@@ -281,6 +344,9 @@ export default function SystemSettings() {
     'FUNERAL_ATTENDANCE_EXEMPT_STATUSES',
     'COLLECTION_EXEMPT_STATUSES',
     'EXTRA_DONATION_EXEMPT_STATUSES',
+    'NEW_MEMBERSHIP_CATEGORY_1',
+    'NEW_MEMBERSHIP_CATEGORY_2',
+    'NEW_MEMBERSHIP_CATEGORY_3',
   ]
   const hasMissingDefaultSettings = expectedSettingNames.some(
     (name) => !settings.some((s) => s.settingName === name)
@@ -308,6 +374,13 @@ export default function SystemSettings() {
     groupedSettings.exemption.sort((a, b) => {
       const idxA = EXEMPTION_DISPLAY_ORDER.indexOf(a.settingName)
       const idxB = EXEMPTION_DISPLAY_ORDER.indexOf(b.settingName)
+      return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB)
+    })
+  }
+  if (groupedSettings.joining_fee) {
+    groupedSettings.joining_fee.sort((a, b) => {
+      const idxA = JOINING_FEE_SETTING_ORDER.indexOf(a.settingName)
+      const idxB = JOINING_FEE_SETTING_ORDER.indexOf(b.settingName)
       return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB)
     })
   }
@@ -376,7 +449,7 @@ export default function SystemSettings() {
         {/* Settings by Type (Collapsible Sections) */}
         {Object.entries(groupedSettings)
           .sort(([a], [b]) => {
-            const order = ['financial', 'exemption', 'fine', 'general']
+            const order = ['financial', 'exemption', 'fine', 'joining_fee', 'general']
             const ia = order.indexOf(a)
             const ib = order.indexOf(b)
             return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib)
@@ -389,7 +462,8 @@ export default function SystemSettings() {
                 <Typography variant="h6" sx={{ ml: 1, flexGrow: 1 }}>
                   {type === 'financial' ? 'මූල්‍ය සැකසුම්' : 
                    type === 'fine' ? 'දඩ සැකසුම්' :
-                   type === 'exemption' ? 'සාමාජික තත්ත්ව නිදහස් කිරීම්' : 'සාමාන්‍ය සැකසුම්'}
+                   type === 'exemption' ? 'සාමාජික තත්ත්ව නිදහස් කිරීම්' :
+                   type === 'joining_fee' ? 'නව සාමාජිකත්ව ඇතුලත් වීමේ ගාස්තු' : 'සාමාන්‍ය සැකසුම්'}
                 </Typography>
                 <Chip
                   label={`${typeSettings.length}`}
@@ -439,9 +513,21 @@ export default function SystemSettings() {
                               </Typography>
                             )}
                           </Box>
+                        ) : setting.settingType === 'joining_fee' ? (
+                          <Box sx={{ mb: 2, p: 1.5, backgroundColor: '#e3f2fd', borderRadius: 1 }}>
+                            {formatJoiningFeeSettingSummary(
+                              setting.settingName,
+                              setting.settingValue,
+                              activeMonthlyMembershipRate
+                            ).map((line, i) => (
+                              <Typography key={i} variant="body2" sx={{ color: '#0d47a1', fontWeight: 500, mb: 0.4 }}>
+                                • {line}
+                              </Typography>
+                            ))}
+                          </Box>
                         ) : (
                           <Typography variant="h5" color="primary" sx={{ mb: 2 }}>
-                            {formatValue(setting.settingValue, setting.settingType)}
+                            {formatValue(setting.settingValue, setting.settingType, setting.settingName)}
                           </Typography>
                         )}
                         
@@ -456,7 +542,7 @@ export default function SystemSettings() {
                               <strong>අවසන් වෙනස:</strong>
                             </Typography>
                             <Typography variant="body2" color="text.secondary">
-                              {formatValue(setting.updateHistory[setting.updateHistory.length - 1].previousValue, setting.settingType)} → {formatValue(setting.updateHistory[setting.updateHistory.length - 1].newValue, setting.settingType)}
+                              {formatValue(setting.updateHistory[setting.updateHistory.length - 1].previousValue, setting.settingType, setting.settingName)} → {formatValue(setting.updateHistory[setting.updateHistory.length - 1].newValue, setting.settingType, setting.settingName)}
                             </Typography>
                             {setting.updateHistory[setting.updateHistory.length - 1].updateReason && (
                               <Typography variant="body2" color="text.secondary">
@@ -512,7 +598,7 @@ export default function SystemSettings() {
                   <strong>{currentSetting.description}</strong>
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  වර්තමාන අගය: {formatValue(currentSetting.settingValue, currentSetting.settingType)}
+                  වර්තමාන අගය: {formatValue(currentSetting.settingValue, currentSetting.settingType, currentSetting.settingName)}
                 </Typography>
                 
                 {currentSetting.settingType === 'exemption' ? (
@@ -531,6 +617,27 @@ export default function SystemSettings() {
                               />
                             }
                             label={opt.label}
+                          />
+                        </Grid>
+                      ))}
+                    </Grid>
+                  </Box>
+                ) : currentSetting.settingType === 'joining_fee' ? (
+                  <Box sx={{ mb: 2 }}>
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+                      වර්තමාන මාසික සාමාජික ගාස්තුව: රු. {activeMonthlyMembershipRate.toLocaleString()} (වාර්ෂික: රු. {(activeMonthlyMembershipRate * 12).toLocaleString()})
+                    </Typography>
+                    <Grid container spacing={1.5}>
+                      {(JOINING_FEE_FIELD_LABELS[currentSetting.settingName] || []).map((field) => (
+                        <Grid item xs={12} sm={6} key={field.key}>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            type="number"
+                            label={field.label}
+                            inputProps={{ min: 0 }}
+                            value={editValue?.[field.key] ?? ''}
+                            onChange={(e) => handleJoiningFeeFieldChange(field.key, e.target.value)}
                           />
                         </Grid>
                       ))}
@@ -566,7 +673,12 @@ export default function SystemSettings() {
             <Button 
               onClick={handleSaveEdit} 
               variant="contained"
-              disabled={saving || (currentSetting?.settingType !== 'exemption' && !editValue)}
+              disabled={
+                saving ||
+                (currentSetting?.settingType !== 'exemption' &&
+                  currentSetting?.settingType !== 'joining_fee' &&
+                  (editValue === '' || editValue === null || editValue === undefined))
+              }
             >
               {saving ? <CircularProgress size={20} /> : "සුරකින්න"}
             </Button>
@@ -583,7 +695,7 @@ export default function SystemSettings() {
                   {historySetting.description}
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                  වර්තමාන අගය: {formatValue(historySetting.settingValue, historySetting.settingType)}
+                  වර්තමාන අගය: {formatValue(historySetting.settingValue, historySetting.settingType, historySetting.settingName)}
                 </Typography>
                 
                 {historySetting.updateHistory && historySetting.updateHistory.length > 0 ? (
@@ -601,8 +713,8 @@ export default function SystemSettings() {
                         {historySetting.updateHistory.map((history, index) => (
                           <TableRow key={index}>
                             <TableCell>{formatDate(history.updateDate)}</TableCell>
-                            <TableCell>{formatValue(history.previousValue, historySetting.settingType)}</TableCell>
-                            <TableCell>{formatValue(history.newValue, historySetting.settingType)}</TableCell>
+                            <TableCell>{formatValue(history.previousValue, historySetting.settingType, historySetting.settingName)}</TableCell>
+                            <TableCell>{formatValue(history.newValue, historySetting.settingType, historySetting.settingName)}</TableCell>
                             <TableCell>{history.updateReason || '-'}</TableCell>
                           </TableRow>
                         ))}

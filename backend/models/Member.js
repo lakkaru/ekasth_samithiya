@@ -88,6 +88,24 @@ const MemberSchema = new Schema(
       type: String,
       default: "regular", // regular or other statuses like 'inactive', etc.
     },
+    membershipCategory: {
+      type: String,
+      enum: ["category-1", "category-2", "category-3"],
+    },
+    joiningFee: {
+      type: Number,
+      default: 0,
+    },
+    joiningReferenceDate: {
+      type: Date,
+    },
+    joiningExtraMonths: {
+      type: Number,
+      default: 0,
+    },
+    benefitEligibleDate: {
+      type: Date,
+    },
     due2023: {
       type: Number,
       default: 0,

@@ -3,8 +3,11 @@ const { AdminUser } = require("../models/Admin");
 const {
   ALLOWED_EXEMPTION_STATUSES,
   DEFAULT_EXEMPTION_SETTINGS,
+  DEFAULT_JOINING_FEE_SETTINGS,
+  normalizeJoiningFeeConfig,
   clearSettingCache,
   getExemptionSettings: fetchCachedExemptionSettings,
+  getJoiningFeeSettings: fetchCachedJoiningFeeSettings,
 } = require("../utils/settingsHelper");
 
 // Helper function to get AdminUser ObjectId from JWT member_id
@@ -97,6 +100,26 @@ exports.updateSetting = async (req, res) => {
         });
       }
       normalizedValue = Array.from(new Set(settingValue));
+    } else if (existingSetting.settingType === 'joining_fee') {
+      const defaults = DEFAULT_JOINING_FEE_SETTINGS[settingName];
+      if (!settingValue || typeof settingValue !== 'object' || Array.isArray(settingValue) || !defaults) {
+        return res.status(400).json({
+          success: false,
+          message: "වලංගු නොවන ඇතුලත් වීමේ ගාස්තු සැකසුමකි",
+        });
+      }
+      const keys = Object.keys(defaults);
+      const valid = keys.every((k) => {
+        const num = Number(settingValue[k]);
+        return Number.isFinite(num) && num >= 0;
+      });
+      if (!valid) {
+        return res.status(400).json({
+          success: false,
+          message: "සියලුම ගුණක සහ මාස ගණන් 0 හෝ ඊට වැඩි වලංගු සංඛ්‍යා විය යුතුය",
+        });
+      }
+      normalizedValue = normalizeJoiningFeeConfig(settingName, settingValue);
     }
 
     // Update the setting
@@ -243,6 +266,27 @@ exports.initializeDefaultSettings = async (req, res) => {
         settingType: 'exemption',
         description: 'අතිරේක ආධාර ගෙවීමෙන් නිදහස් සාමාජික තත්ත්ව',
         updatedBy: userId
+      },
+      {
+        settingName: 'NEW_MEMBERSHIP_CATEGORY_1',
+        settingValue: DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_1,
+        settingType: 'joining_fee',
+        description: 'නව සාමාජිකත්ව කාණ්ඩය 01 (සාමාන්‍ය නව සාමාජිකත්වය)',
+        updatedBy: userId
+      },
+      {
+        settingName: 'NEW_MEMBERSHIP_CATEGORY_2',
+        settingValue: DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_2,
+        settingType: 'joining_fee',
+        description: 'නව සාමාජිකත්ව කාණ්ඩය 02 (සාමාජික පවුල් නාමලේඛනයෙන් විවාහ වී ඉල්ලුම් කිරීම)',
+        updatedBy: userId
+      },
+      {
+        settingName: 'NEW_MEMBERSHIP_CATEGORY_3',
+        settingValue: DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_3,
+        settingType: 'joining_fee',
+        description: 'නව සාමාජිකත්ව කාණ්ඩය 03 (පිට ප්‍රදේශයකින් පැමිණ පදිංචි වීම)',
+        updatedBy: userId
       }
     ];
     
@@ -279,7 +323,7 @@ exports.initializeDefaultSettings = async (req, res) => {
 exports.getSettingsByType = async (req, res) => {
   try {
     const { type } = req.params;
-    const validTypes = ['financial', 'fine', 'exemption', 'general'];
+    const validTypes = ['financial', 'fine', 'exemption', 'joining_fee', 'general'];
     
     if (!validTypes.includes(type)) {
       return res.status(400).json({ 
@@ -368,6 +412,23 @@ exports.getExemptionSettings = async (req, res) => {
     res.status(500).json({
       success: false,
       message: "නිදහස් කිරීම් සැකසුම් ලබා ගැනීමේදී දෝෂයක් ඇති විය"
+    });
+  }
+};
+
+// Get new-membership joining fee settings + current rates (accessible to all authenticated users)
+exports.getJoiningFeeSettings = async (req, res) => {
+  try {
+    const joiningFeeSettings = await fetchCachedJoiningFeeSettings();
+    res.status(200).json({
+      success: true,
+      joiningFeeSettings,
+    });
+  } catch (error) {
+    console.error("Error getting joining fee settings:", error);
+    res.status(500).json({
+      success: false,
+      message: "ඇතුලත් වීමේ ගාස්තු සැකසුම් ලබා ගැනීමේදී දෝෂයක් ඇති විය",
     });
   }
 };

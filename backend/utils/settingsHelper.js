@@ -82,6 +82,32 @@ const DEFAULT_EXEMPTION_SETTINGS = {
   ],
 };
 
+const DEFAULT_JOINING_FEE_SETTINGS = {
+  NEW_MEMBERSHIP_CATEGORY_1: {
+    annualMultiplier: 10,
+    benefitWaitingMonths: 3,
+  },
+  NEW_MEMBERSHIP_CATEGORY_2: {
+    baseMonthlyMultiplier: 10,
+    gracePeriodMonths: 3,
+    lateMonthlyMultiplier: 5,
+    maxEligibilityMonths: 12,
+    benefitWaitingMonths: 0,
+  },
+  NEW_MEMBERSHIP_CATEGORY_3: {
+    baseAnnualMultiplier: 10,
+    gracePeriodMonths: 3,
+    lateMonthlyMultiplier: 5,
+    benefitWaitingMonths: 3,
+  },
+};
+
+const JOINING_FEE_SETTING_MAP = {
+  'category-1': 'NEW_MEMBERSHIP_CATEGORY_1',
+  'category-2': 'NEW_MEMBERSHIP_CATEGORY_2',
+  'category-3': 'NEW_MEMBERSHIP_CATEGORY_3',
+};
+
 // Get setting value with caching
 const getSettingValue = async (settingName, fallbackEnvVar = null, defaultValue = null) => {
   try {
@@ -288,15 +314,206 @@ const isMemberExempt = (member, exemptKeys = [], exemptOfficerData = null) => {
   return false;
 };
 
+// Normalize joining fee category config object against defaults
+const normalizeJoiningFeeConfig = (settingName, rawVal) => {
+  const defaults = DEFAULT_JOINING_FEE_SETTINGS[settingName];
+  if (!defaults) return rawVal;
+  const source = rawVal && typeof rawVal === 'object' && !Array.isArray(rawVal) ? rawVal : {};
+  const out = {};
+  Object.keys(defaults).forEach((key) => {
+    const parsed = Number(source[key]);
+    out[key] = Number.isFinite(parsed) && parsed >= 0 ? parsed : defaults[key];
+  });
+  return out;
+};
+
+// Resolve current active monthly membership rate (year-specific if effective, else MONTHLY_MEMBERSHIP_RATE)
+const getActiveMonthlyMembershipRate = async () => {
+  const currentYear = new Date().getFullYear();
+  const yearSpecific = await SystemSettings.getSettingValue(`MONTHLY_MEMBERSHIP_RATE_${currentYear}`, null);
+  if (yearSpecific !== null && Number.isFinite(Number(yearSpecific))) {
+    return Number(yearSpecific);
+  }
+  const baseRate = await getSettingValue('MONTHLY_MEMBERSHIP_RATE', 'MONTHLY_MEMBERSHIP_RATE', 300);
+  const parsed = Number(baseRate);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 300;
+};
+
+// Get configurable joining fee settings + active monthly/annual rates
+const getJoiningFeeSettings = async () => {
+  try {
+    const [monthlyMembershipRate, cat1Raw, cat2Raw, cat3Raw] = await Promise.all([
+      getActiveMonthlyMembershipRate(),
+      getSettingValue('NEW_MEMBERSHIP_CATEGORY_1', null, DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_1),
+      getSettingValue('NEW_MEMBERSHIP_CATEGORY_2', null, DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_2),
+      getSettingValue('NEW_MEMBERSHIP_CATEGORY_3', null, DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_3),
+    ]);
+
+    return {
+      monthlyMembershipRate,
+      annualMembershipRate: monthlyMembershipRate * 12,
+      categories: {
+        'category-1': normalizeJoiningFeeConfig('NEW_MEMBERSHIP_CATEGORY_1', cat1Raw),
+        'category-2': normalizeJoiningFeeConfig('NEW_MEMBERSHIP_CATEGORY_2', cat2Raw),
+        'category-3': normalizeJoiningFeeConfig('NEW_MEMBERSHIP_CATEGORY_3', cat3Raw),
+      },
+    };
+  } catch (error) {
+    return {
+      monthlyMembershipRate: 300,
+      annualMembershipRate: 3600,
+      categories: {
+        'category-1': { ...DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_1 },
+        'category-2': { ...DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_2 },
+        'category-3': { ...DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_3 },
+      },
+    };
+  }
+};
+
+const computeElapsedMonths = (referenceDate, asOfDate = new Date()) => {
+  if (!referenceDate) return 0;
+  const ref = new Date(referenceDate);
+  const asOf = new Date(asOfDate);
+  if (Number.isNaN(ref.getTime()) || Number.isNaN(asOf.getTime())) return 0;
+  const refDay = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
+  const asOfDay = new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate());
+  if (asOfDay < refDay) return 0;
+  let months =
+    (asOfDay.getFullYear() - refDay.getFullYear()) * 12 +
+    (asOfDay.getMonth() - refDay.getMonth());
+  if (asOfDay.getDate() < refDay.getDate()) {
+    months -= 1;
+  }
+  return Math.max(0, months);
+};
+
+// Pure calculator for new member joining fee & benefit eligibility
+const calculateJoiningFee = ({
+  category = 'category-1',
+  referenceDate = null,
+  extraMonthsOverride = undefined,
+  joiningFeeSettings = null,
+  asOfDate = new Date(),
+}) => {
+  const settings = joiningFeeSettings || {
+    monthlyMembershipRate: 300,
+    annualMembershipRate: 3600,
+    categories: {
+      'category-1': { ...DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_1 },
+      'category-2': { ...DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_2 },
+      'category-3': { ...DEFAULT_JOINING_FEE_SETTINGS.NEW_MEMBERSHIP_CATEGORY_3 },
+    },
+  };
+
+  const monthlyRate = Number(settings.monthlyMembershipRate) || 300;
+  const annualRate = Number(settings.annualMembershipRate) || monthlyRate * 12;
+  const cfg = settings.categories?.[category] || settings.categories?.['category-1'];
+  const asOf = new Date(asOfDate);
+  const asOfDay = new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate());
+
+  const waitingMonths = Number(cfg?.benefitWaitingMonths || 0);
+  const benefitEligibleDate = new Date(
+    asOfDay.getFullYear(),
+    asOfDay.getMonth() + waitingMonths,
+    asOfDay.getDate()
+  );
+
+  if (category === 'category-1') {
+    const baseFee = annualRate * Number(cfg.annualMultiplier || 0);
+    return {
+      category,
+      eligible: true,
+      ineligibleReason: null,
+      elapsedMonths: 0,
+      extraMonths: 0,
+      baseFee,
+      lateFee: 0,
+      totalFee: baseFee,
+      benefitWaitingMonths: waitingMonths,
+      benefitEligibleDate,
+    };
+  }
+
+  const elapsedMonths = computeElapsedMonths(referenceDate, asOfDay);
+  const grace = Number(cfg.gracePeriodMonths || 0);
+  const derivedExtraMonths = Math.max(0, elapsedMonths - grace);
+  const parsedOverride =
+    extraMonthsOverride !== undefined &&
+    extraMonthsOverride !== null &&
+    extraMonthsOverride !== ''
+      ? Number(extraMonthsOverride)
+      : NaN;
+  const extraMonths =
+    Number.isFinite(parsedOverride) && parsedOverride >= 0
+      ? Math.floor(parsedOverride)
+      : derivedExtraMonths;
+
+  let eligible = true;
+  let ineligibleReason = null;
+
+  if (category === 'category-2') {
+    const maxMonths = Number(cfg.maxEligibilityMonths || 12);
+    if (referenceDate) {
+      const ref = new Date(referenceDate);
+      if (!Number.isNaN(ref.getTime())) {
+        const limitDate = new Date(ref.getFullYear(), ref.getMonth() + maxMonths, ref.getDate());
+        if (asOfDay > limitDate) {
+          eligible = false;
+          ineligibleReason = `විවාහ වූ දිනයේ සිට මාස ${maxMonths} කට (වසරකට) වැඩි කාලයක් ගතවී ඇති බැවින් කාණ්ඩය 02 යටතේ අයදුම් කළ නොහැක. කරුණාකර කාණ්ඩය 01 භාවිතා කරන්න.`;
+        }
+      }
+    }
+
+    const baseFee = monthlyRate * Number(cfg.baseMonthlyMultiplier || 0);
+    const lateMonthlyFee = monthlyRate * Number(cfg.lateMonthlyMultiplier || 0);
+    const lateFee = extraMonths * lateMonthlyFee;
+    return {
+      category,
+      eligible,
+      ineligibleReason,
+      elapsedMonths,
+      extraMonths,
+      baseFee,
+      lateFee,
+      totalFee: baseFee + lateFee,
+      benefitWaitingMonths: waitingMonths,
+      benefitEligibleDate,
+    };
+  }
+
+  // category-3
+  const baseFee = annualRate * Number(cfg.baseAnnualMultiplier || 0);
+  const lateMonthlyFee = monthlyRate * Number(cfg.lateMonthlyMultiplier || 0);
+  const lateFee = extraMonths * lateMonthlyFee;
+  return {
+    category,
+    eligible,
+    ineligibleReason,
+    elapsedMonths,
+    extraMonths,
+    baseFee,
+    lateFee,
+    totalFee: baseFee + lateFee,
+    benefitWaitingMonths: waitingMonths,
+    benefitEligibleDate,
+  };
+};
+
 module.exports = {
   OFFICER_ADMIN_FIELD_MAP,
   ALLOWED_EXEMPTION_STATUSES,
   DEFAULT_EXEMPTION_SETTINGS,
+  DEFAULT_JOINING_FEE_SETTINGS,
+  JOINING_FEE_SETTING_MAP,
+  normalizeJoiningFeeConfig,
   getSettingValue,
   clearSettingCache,
   getFinancialSettings,
   getFineSettings,
   getExemptionSettings,
   getExemptOfficerData,
-  isMemberExempt
+  isMemberExempt,
+  getJoiningFeeSettings,
+  calculateJoiningFee,
 };
