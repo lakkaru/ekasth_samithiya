@@ -292,48 +292,61 @@ export default function FullDetails() {
       member.groupedPayments?.[year]?.expectedMembershipPayment ??
       ((yearCarry.monthlyBaseRate ?? member.groupedPayments?.[year]?.monthlyBaseRate ?? member.membershipRate ?? 0) * monthsForYear)
 
-    const byDate = new Map()
-
-    const ensureEntry = (dateKey) => {
-      if (!byDate.has(dateKey)) {
-        byDate.set(dateKey, {
-          date: dateKey,
-          fineReasons: [],
-          memAmount: 0,
-          fineCharged: 0,
-          fineAmount: 0,
-        })
-      }
-      return byDate.get(dateKey)
-    }
+    const entries = []
 
     rawFines.forEach((f) => {
       const normalizedDate = String(f.date || "").replace(/-/g, "/")
-      const entry = ensureEntry(normalizedDate)
-      if (f.fineType) entry.fineReasons.push(f.fineType.trim())
-      entry.fineCharged += Number(f.fineAmount || 0)
+      entries.push({
+        date: normalizedDate,
+        sortOrder: 1,
+        reason: (f.fineType || "").trim() || "දඩ අයකිරීම",
+        memAmount: 0,
+        fineCharged: Number(f.fineAmount || 0),
+        fineAmount: 0,
+      })
     })
 
     rawPayments.forEach((p) => {
       const normalizedDate = String(p.date || "").replace(/-/g, "/")
-      const entry = ensureEntry(normalizedDate)
-      entry.memAmount += Number(p.memAmount || 0)
-      entry.fineAmount += Number(p.fineAmount || 0)
+      const memAmt = Number(p.memAmount || 0)
+      const fineAmt = Number(p.fineAmount || 0)
+      if (memAmt > 0) {
+        entries.push({
+          date: normalizedDate,
+          sortOrder: 2,
+          reason: yearCarry.isPaidFreeYear
+            ? "සාමාජික මුදල් ගෙවීම (මුදල් ගෙවීම මගින් නිදහස්)"
+            : "සාමාජික මුදල් ගෙවීම",
+          memAmount: memAmt,
+          fineCharged: 0,
+          fineAmount: 0,
+        })
+      }
+      if (fineAmt > 0) {
+        entries.push({
+          date: normalizedDate,
+          sortOrder: 3,
+          reason: "දඩ/හිඟ ගෙවීම",
+          memAmount: 0,
+          fineCharged: 0,
+          fineAmount: fineAmt,
+        })
+      }
     })
 
     let totalMem = 0
     let totalFineCharged = 0
     let totalFinePaid = 0
 
-    const rows = Array.from(byDate.values())
-      .sort((a, b) => a.date.localeCompare(b.date))
+    const rows = entries
+      .sort((a, b) => a.date.localeCompare(b.date) || a.sortOrder - b.sortOrder)
       .map((item) => {
         totalMem += item.memAmount
         totalFineCharged += item.fineCharged
         totalFinePaid += item.fineAmount
         return {
           date: item.date,
-          fineType: item.fineReasons.length > 0 ? item.fineReasons.join(" / ") : "-",
+          fineType: item.reason,
           memAmount: item.memAmount,
           fineCharged: item.fineCharged > 0 ? (
             <Box sx={{ color: "#d32f2f", fontWeight: 700 }}>{item.fineCharged}</Box>
@@ -648,7 +661,7 @@ export default function FullDetails() {
 
         const yearColumns = [
           { id: "date", label: "දිනය", minWidth: 95, align: "center" },
-          { id: "fineType", label: "දඩ කාරණය", minWidth: 160, align: "left" },
+          { id: "fineType", label: "කාරණය", minWidth: 160, align: "left" },
           {
             id: "memAmount",
             label: renderMembershipHeader(expectedForYear, openingMem),
