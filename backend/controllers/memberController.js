@@ -70,7 +70,7 @@ async function getMembershipDetails(identifier, { byObjectId = false } = {}) {
   const member = await Member.findOne(query)
     .populate("dependents", "name relationship dateOfDeath") // Populate dependents with necessary fields
     .select(
-      "_id member_id name mobile whatsApp dateOfDeath dependents area status paidFreeYears roles siblingsCount due2023 deactivated_at joined_date meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
+      "_id member_id name mobile whatsApp dateOfDeath dependents area status paidFreeYears roles siblingsCount due2023 deactivated_at joined_date membershipTransferredDate transferHistory meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
     );
 
   if (!member) {
@@ -2746,12 +2746,21 @@ exports.getMemberForUpdate = async (req, res) => {
 exports.transferMembershipToDependent = async (req, res) => {
   try {
     const { member_id } = req.params;
-    const { dependent_id, relationshipUpdates = [] } = req.body;
+    const { dependent_id, relationshipUpdates = [], transferDate } = req.body;
 
     if (!member_id || !dependent_id) {
       return res.status(400).json({
         error: "Member ID and dependent ID are required"
       });
+    }
+
+    let effectiveTransferDate = new Date();
+    if (transferDate !== undefined && transferDate !== null && String(transferDate).trim() !== "") {
+      const parsedTransferDate = new Date(transferDate);
+      if (Number.isNaN(parsedTransferDate.getTime())) {
+        return res.status(400).json({ error: "Invalid transfer date" });
+      }
+      effectiveTransferDate = parsedTransferDate;
     }
 
     const member = await Member.findOne({ member_id });
@@ -2823,12 +2832,23 @@ exports.transferMembershipToDependent = async (req, res) => {
       remainingDependents.push(savedFormerMember._id);
     }
 
+    const previousMemberName = member.name;
     member.name = dependent.name;
     member.birthday = dependent.birthday;
     member.nic = normalizeOptionalNic(dependent.nic);
     member.dateOfDeath = null;
     member.dependents = remainingDependents;
     member.siblingsCount = 0;
+    member.membershipTransferredDate = effectiveTransferDate;
+    member.transferHistory = [
+      ...(Array.isArray(member.transferHistory) ? member.transferHistory : []),
+      {
+        transferredDate: effectiveTransferDate,
+        fromName: previousMemberName,
+        toName: dependent.name,
+        recordedAt: new Date(),
+      },
+    ];
 
     await member.save();
     await Dependant.findByIdAndDelete(dependent_id);

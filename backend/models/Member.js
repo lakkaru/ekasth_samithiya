@@ -70,6 +70,18 @@ const MemberSchema = new Schema(
       type: Date,
       default: Date.now, // Default to the current date
     },
+    membershipTransferredDate: {
+      type: Date,
+      default: null,
+    },
+    transferHistory: [
+      {
+        transferredDate: { type: Date, required: true, default: Date.now },
+        fromName: { type: String, trim: true },
+        toName: { type: String, trim: true },
+        recordedAt: { type: Date, default: Date.now },
+      },
+    ],
     dateOfDeath: {
       type: Date,
     },

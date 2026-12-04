@@ -655,6 +655,24 @@ export default function FullDetails() {
                   <strong>WhatsApp:</strong> {formatPhoneNumber(member.memberDetails.whatsApp)}
                 </Typography>
               </Grid>
+              {member.memberDetails.membershipTransferredDate && (() => {
+                const history = Array.isArray(member.memberDetails.transferHistory)
+                  ? member.memberDetails.transferHistory
+                  : []
+                const latestTransfer = history[history.length - 1]
+                const namesLabel = latestTransfer
+                  ? [latestTransfer.fromName, latestTransfer.toName].filter(Boolean).join(" → ")
+                  : ""
+                return (
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary">
+                      <strong>සාමාජිකත්වය මාරු කළ දිනය:</strong>{" "}
+                      {formatLoanDate(member.memberDetails.membershipTransferredDate)}
+                      {namesLabel ? ` (${namesLabel})` : ""}
+                    </Typography>
+                  </Grid>
+                )
+              })()}
             </Grid>
           </>
         )}

@@ -222,6 +222,27 @@ export default function MemberDetailView({ open, onClose, memberId, member: memb
                   {member.joined_date ? dayjs(member.joined_date).format("YYYY-MM-DD") : "-"}
                 </Typography>
               </Grid2>
+
+              {member.membershipTransferredDate && (
+                <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <Typography variant="body2" color="text.secondary">සාමාජිකත්වය මාරු කළ දිනය</Typography>
+                  <Typography variant="body1">
+                    {dayjs(member.membershipTransferredDate).format("YYYY-MM-DD")}
+                  </Typography>
+                </Grid2>
+              )}
+
+              {Array.isArray(member.transferHistory) && member.transferHistory.length > 0 && (
+                <Grid2 size={12}>
+                  <Typography variant="body2" color="text.secondary">සාමාජිකත්ව මාරු ඉතිහාසය</Typography>
+                  {member.transferHistory.map((entry, idx) => (
+                    <Typography key={entry._id || idx} variant="body2">
+                      • {[entry.fromName, entry.toName].filter(Boolean).join(" → ")} —{" "}
+                      {entry.transferredDate ? dayjs(entry.transferredDate).format("YYYY-MM-DD") : "-"}
+                    </Typography>
+                  ))}
+                </Grid2>
+              )}
               
               <Grid2 size={12}>
                 <Typography variant="body2" color="text.secondary">
