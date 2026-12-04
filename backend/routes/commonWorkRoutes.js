@@ -19,10 +19,10 @@ router.get("/", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chair
 router.get("/stats", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getCommonWorkStats);
 
 // Get common work by date
-router.get("/date", authMiddleware(['vice-secretary']), getCommonWorkByDate);
+router.get("/date", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getCommonWorkByDate);
 
 // Get common work by ID
-router.get("/:workId", authMiddleware(['vice-secretary']), getCommonWorkById);
+router.get("/:workId", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getCommonWorkById);
 
 // Get fine amount for a common work from member documents
 router.get("/fineAmount/:workId", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getCommonWorkFineAmount);

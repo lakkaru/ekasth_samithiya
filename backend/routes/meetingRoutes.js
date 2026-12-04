@@ -5,8 +5,8 @@ const authMiddleware = require("../middleware/authMiddleware");
 const {getAttendance, saveAttendance, getMeetingByDate, getMeetingFines} = require("../controllers/attendanceController");
 
 
-router.get("/attendance",  authMiddleware(['vice-secretary', 'chairman']), getAttendance);
-router.get("/attendance/date",  authMiddleware(['vice-secretary']), getMeetingByDate);
+router.get("/attendance",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getAttendance);
+router.get("/attendance/date",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getMeetingByDate);
 router.get("/fines/:meeting_id",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getMeetingFines);
 router.post("/absents",  authMiddleware(['vice-secretary']), saveAttendance);
 

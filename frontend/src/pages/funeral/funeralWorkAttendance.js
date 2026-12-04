@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useRef } from "react"
 import {
   Box,
   Button,
@@ -37,8 +37,10 @@ export default function FuneralWorkAttendance() {
   const [selectedFuneralId, setSelectedFuneralId] = useState("")
   const [selectedFuneral, setSelectedFuneral] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [fetchingFuneral, setFetchingFuneral] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
+  const requestSeqRef = useRef(0)
 
   // Fine amounts from database
   const [fineAmounts, setFineAmounts] = useState({
@@ -56,18 +58,20 @@ export default function FuneralWorkAttendance() {
   const [originalCemeteryWorkAbsents, setOriginalCemeteryWorkAbsents] = useState([])
   const [hasChanges, setHasChanges] = useState(false)
 
+  const isViceSecretary = roles.includes("vice-secretary")
+
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     console.log("Auth state change:", { isAuthenticated, roles })
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor"))) {
+    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman"))) {
       console.log("Access denied: not authenticated or insufficient roles")
       navigate("/login/user-login")
     }
   }
 
   useEffect(() => {
-    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor"))) {
+    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman"))) {
       console.log("Waiting for authentication...")
       return
     }
@@ -110,12 +114,25 @@ export default function FuneralWorkAttendance() {
     }
   }
 
+  const clearFuneralWorkDetails = () => {
+    setSelectedFuneral(null)
+    setCemeteryAttendance({})
+    setFuneralAttendance({})
+    setFuneralWorkAbsents([])
+    setCemeteryWorkAbsents([])
+    setOriginalFuneralWorkAbsents([])
+    setOriginalCemeteryWorkAbsents([])
+    setHasChanges(false)
+  }
+
   const fetchFuneralDetails = async (funeralId) => {
+    const reqId = ++requestSeqRef.current
     try {
-      setLoading(true)
+      setFetchingFuneral(true)
       setError("")
       console.log("Fetching funeral details for ID:", funeralId)
       const response = await api.get(`${baseUrl}/funeral/getFuneralById/${funeralId}`)
+      if (reqId !== requestSeqRef.current) return
       console.log("Funeral details response:", response.data)
       const funeral = response.data.funeral
       setSelectedFuneral(funeral)
@@ -123,6 +140,7 @@ export default function FuneralWorkAttendance() {
       // Fetch actual fine amounts for this funeral from member documents
       try {
         const fineResponse = await api.get(`${baseUrl}/funeral/workFineAmounts/${funeralId}`)
+        if (reqId !== requestSeqRef.current) return
         console.log("Fine amounts response:", fineResponse.data)
         if (fineResponse.data.success && fineResponse.data.fineAmounts) {
           setFineAmounts(prev => ({
@@ -160,6 +178,7 @@ export default function FuneralWorkAttendance() {
       setHasChanges(false)
       
     } catch (error) {
+      if (reqId !== requestSeqRef.current) return
       console.error("Error fetching funeral details:", error)
       if (error.response?.status === 404) {
         setError("අවමංගල්‍ය උත්සවය සොයා ගත නොහැක")
@@ -172,30 +191,28 @@ export default function FuneralWorkAttendance() {
         setError("අවමංගල්‍ය තොරතුරු ලබා ගැනීමේදී දෝෂයක් ඇති විය: " + (error.message || "නොදන්නා දෝෂයක්"))
       }
     } finally {
-      setLoading(false)
+      if (reqId === requestSeqRef.current) {
+        setFetchingFuneral(false)
+      }
     }
   }
 
   const handleFuneralChange = (event) => {
     const funeralId = event.target.value
     setSelectedFuneralId(funeralId)
+    clearFuneralWorkDetails()
+    setError("")
+    setSuccess("")
     if (funeralId) {
       fetchFuneralDetails(funeralId)
     } else {
-      setSelectedFuneral(null)
-      setCemeteryAttendance({})
-      setFuneralAttendance({})
-      setFuneralWorkAbsents([])
-      setCemeteryWorkAbsents([])
-      setOriginalFuneralWorkAbsents([])
-      setOriginalCemeteryWorkAbsents([])
-      setHasChanges(false)
+      requestSeqRef.current++
+      setFetchingFuneral(false)
     }
-    setError("")
-    setSuccess("")
   }
 
   const handleCemeteryAttendanceChange = (memberId, isPresent) => {
+    if (!isViceSecretary) return
     setCemeteryAttendance(prev => ({
       ...prev,
       [memberId]: isPresent
@@ -209,12 +226,13 @@ export default function FuneralWorkAttendance() {
     setCemeteryWorkAbsents(newAbsents)
     
     // Check if there are changes
-    const funeralChanged = JSON.stringify(funeralWorkAbsents.sort()) !== JSON.stringify(originalFuneralWorkAbsents.sort())
-    const cemeteryChanged = JSON.stringify(newAbsents.sort()) !== JSON.stringify(originalCemeteryWorkAbsents.sort())
+    const funeralChanged = JSON.stringify([...funeralWorkAbsents].sort()) !== JSON.stringify([...originalFuneralWorkAbsents].sort())
+    const cemeteryChanged = JSON.stringify([...newAbsents].sort()) !== JSON.stringify([...originalCemeteryWorkAbsents].sort())
     setHasChanges(funeralChanged || cemeteryChanged)
   }
 
   const handleFuneralAttendanceChange = (memberId, isPresent) => {
+    if (!isViceSecretary) return
     setFuneralAttendance(prev => ({
       ...prev,
       [memberId]: isPresent
@@ -228,8 +246,8 @@ export default function FuneralWorkAttendance() {
     setFuneralWorkAbsents(newAbsents)
     
     // Check if there are changes
-    const funeralChanged = JSON.stringify(newAbsents.sort()) !== JSON.stringify(originalFuneralWorkAbsents.sort())
-    const cemeteryChanged = JSON.stringify(cemeteryWorkAbsents.sort()) !== JSON.stringify(originalCemeteryWorkAbsents.sort())
+    const funeralChanged = JSON.stringify([...newAbsents].sort()) !== JSON.stringify([...originalFuneralWorkAbsents].sort())
+    const cemeteryChanged = JSON.stringify([...cemeteryWorkAbsents].sort()) !== JSON.stringify([...originalCemeteryWorkAbsents].sort())
     setHasChanges(funeralChanged || cemeteryChanged)
   }
 
@@ -371,7 +389,19 @@ export default function FuneralWorkAttendance() {
           </CardContent>
         </Card>
 
-        {selectedFuneral && (
+        {/* Loading State */}
+        {fetchingFuneral && (
+          <Card sx={{ mb: 3 }}>
+            <CardContent sx={{ display: "flex", flexDirection: "column", alignItems: "center", py: 5, gap: 2 }}>
+              <CircularProgress />
+              <Typography color="text.secondary">
+                අවමංගල්‍ය තොරතුරු ලබා ගනිමින් පවතී...
+              </Typography>
+            </CardContent>
+          </Card>
+        )}
+
+        {!fetchingFuneral && selectedFuneral && (
           <>
             {/* Funeral Details */}
             <Card sx={{ mb: 3 }}>
@@ -412,6 +442,7 @@ export default function FuneralWorkAttendance() {
                               checked={cemeteryAttendance[member.member_id] || false}
                               onChange={(e) => handleCemeteryAttendanceChange(member.member_id, e.target.checked)}
                               color="primary"
+                              disabled={!isViceSecretary || loading}
                             />
                           }
                           label={
@@ -451,6 +482,7 @@ export default function FuneralWorkAttendance() {
                               checked={funeralAttendance[member.member_id] || false}
                               onChange={(e) => handleFuneralAttendanceChange(member.member_id, e.target.checked)}
                               color="primary"
+                              disabled={!isViceSecretary || loading}
                             />
                           }
                           label={
@@ -530,27 +562,29 @@ export default function FuneralWorkAttendance() {
             </Card>
 
             {/* Save Button */}
-            <Box sx={{ textAlign: "center" }}>
-              <Button
-                variant="contained"
-                color="primary"
-                size="large"
-                onClick={handleSaveAttendance}
-                disabled={loading || !hasChanges}
-                sx={{ 
-                  px: 4, 
-                  py: 1.5,
-                  opacity: (!hasChanges && !loading) ? 0.6 : 1
-                }}
-              >
-                {loading ? <CircularProgress size={24} color="inherit" /> : "පැමිණීම සුරකින්න"}
-              </Button>
-              {!hasChanges && !loading && (
-                <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
-                  වෙනස්කම් කිරීමෙන් පසුව සුරකින්න
-                </Typography>
-              )}
-            </Box>
+            {isViceSecretary && (
+              <Box sx={{ textAlign: "center" }}>
+                <Button
+                  variant="contained"
+                  color="primary"
+                  size="large"
+                  onClick={handleSaveAttendance}
+                  disabled={loading || !hasChanges}
+                  sx={{ 
+                    px: 4, 
+                    py: 1.5,
+                    opacity: (!hasChanges && !loading) ? 0.6 : 1
+                  }}
+                >
+                  {loading ? <CircularProgress size={24} color="inherit" /> : "පැමිණීම සුරකින්න"}
+                </Button>
+                {!hasChanges && !loading && (
+                  <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
+                    වෙනස්කම් කිරීමෙන් පසුව සුරකින්න
+                  </Typography>
+                )}
+              </Box>
+            )}
           </>
         )}
       </Box>

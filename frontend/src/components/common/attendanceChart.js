@@ -1,5 +1,19 @@
-import React, { useState, useEffect } from "react"
-import { Box, Typography, Button, Checkbox, Paper, Grid2, Alert, CircularProgress } from "@mui/material"
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
+import {
+  Box,
+  Typography,
+  Button,
+  Checkbox,
+  Paper,
+  Grid2,
+  Alert,
+  CircularProgress,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  ListSubheader,
+} from "@mui/material"
 
 import dayjs from "dayjs"
 import Axios from "axios"
@@ -20,20 +34,59 @@ export default function AttendanceChart({
   chartName,
   saveAttendance,
   onMeetingDataChange,
+  onMeetingLoadingStart,
   finedMembers = [],
   onMemberIdsLoaded,
   importedAttendance = null,
+  readOnly = false,
 }) {
   const COLUMN_SIZE = 28 // 28 members per printing column
   const [memberIds, setMemberIds] = useState([])
   const [attendance, setAttendance] = useState([])
   const [selectedDate, setSelectedDate] = useState(dayjs()) // Initialize with today's date
+  const [meetingDates, setMeetingDates] = useState([])
   const [memberIdMap, setMemberIdMap] = useState({}) // Map for quick lookup
   const [existingMeeting, setExistingMeeting] = useState(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [isFetching, setIsFetching] = useState(false)
+  const [loadingMembers, setLoadingMembers] = useState(true)
   const [message, setMessage] = useState({ type: '', text: '' })
   const [finedMemberIds, setFinedMemberIds] = useState(new Set())
   const [reconciledMismatchIds, setReconciledMismatchIds] = useState(new Set())
+  const requestSeqRef = useRef(0)
+
+  const fetchMeetingDates = useCallback((selectLatest = false) => {
+    api
+      .get(`${baseUrl}/meeting/attendance`)
+      .then(response => {
+        const records = response.data?.attendanceRecords || []
+        const sorted = records
+          .map(m => dayjs(m.date).format("YYYY-MM-DD"))
+          .filter(Boolean)
+          .sort((a, b) => (a < b ? 1 : -1))
+        const uniqueDates = Array.from(new Set(sorted))
+        setMeetingDates(uniqueDates)
+        if (selectLatest && uniqueDates.length > 0) {
+          setSelectedDate(dayjs(uniqueDates[0]))
+        }
+      })
+      .catch(() => {})
+  }, [])
+
+  // Fetch marked meeting dates so users can quickly select any recorded meeting
+  useEffect(() => {
+    fetchMeetingDates(readOnly)
+  }, [fetchMeetingDates, readOnly])
+
+  const groupedMeetingDates = useMemo(() => {
+    const groups = meetingDates.reduce((acc, dateStr) => {
+      const year = dateStr.slice(0, 4)
+      if (!acc[year]) acc[year] = []
+      acc[year].push(dateStr)
+      return acc
+    }, {})
+    return Object.entries(groups).sort((a, b) => Number(b[0]) - Number(a[0]))
+  }, [meetingDates])
 
   // Fetch member IDs for meeting attendance
   useEffect(() => {
@@ -54,6 +107,9 @@ export default function AttendanceChart({
       })
       .catch(error => {
         setMessage({ type: 'error', text: 'Failed to load member data' })
+      })
+      .finally(() => {
+        setLoadingMembers(false)
       })
   }, [])
 
@@ -83,12 +139,22 @@ export default function AttendanceChart({
     }
   }, [selectedDate, memberIds])
 
-  const fetchMeetingByDate = async (date) => {
-    setIsLoading(true)
-    setMessage({ type: '', text: '' })
+  const fetchMeetingByDate = async (date, { silentRefresh = false } = {}) => {
+    const reqId = ++requestSeqRef.current
+    if (!silentRefresh) {
+      setIsFetching(true)
+      setExistingMeeting(null)
+      setAttendance(memberIds.map(() => false))
+      setReconciledMismatchIds(new Set())
+      setMessage({ type: '', text: '' })
+      if (onMeetingLoadingStart) {
+        onMeetingLoadingStart()
+      }
+    }
     
     try {
       const response = await api.get(`${baseUrl}/meeting/attendance/date?date=${date}`)
+      if (reqId !== requestSeqRef.current) return
       const meetingData = response.data.meeting
       
       if (meetingData) {
@@ -111,14 +177,17 @@ export default function AttendanceChart({
       
       // Notify parent component about meeting data change
       if (onMeetingDataChange) {
-        onMeetingDataChange(meetingData, dayjs(date))
+        await onMeetingDataChange(meetingData, dayjs(date))
       }
     } catch (error) {
+      if (reqId !== requestSeqRef.current) return
       setExistingMeeting(null)
       setAttendance(memberIds.map(() => false))
       setMessage({ type: 'error', text: 'Failed to load meeting data' })
     } finally {
-      setIsLoading(false)
+      if (reqId === requestSeqRef.current) {
+        setIsFetching(false)
+      }
     }
   }
 
@@ -127,6 +196,7 @@ export default function AttendanceChart({
 
   // Toggle individual checkbox
   const handleToggle = index => {
+    if (readOnly) return
     const updatedAttendance = [...attendance]
     updatedAttendance[index] = !updatedAttendance[index]
     setAttendance(updatedAttendance)
@@ -192,8 +262,9 @@ export default function AttendanceChart({
         text: `Meeting attendance ${actionText} successfully!` 
       })
       
-      // Refresh the meeting data to show updated state
-      await fetchMeetingByDate(selectedDate.format("YYYY-MM-DD"))
+      // Refresh the meeting data and marked dates list to show updated state
+      await fetchMeetingByDate(selectedDate.format("YYYY-MM-DD"), { silentRefresh: true })
+      fetchMeetingDates(false)
       
     } catch (error) {
       setMessage({ type: 'error', text: 'Failed to save attendance' })
@@ -260,21 +331,62 @@ export default function AttendanceChart({
       <Box
         sx={{
           display: "flex",
-          alignItems: "end",
+          alignItems: "center",
           justifyContent: "center",
-          gap: 4,
+          gap: 3,
+          flexWrap: "wrap",
+          mb: 2,
         }}
       >
-        <Typography variant="h5" align="center" gutterBottom>
+        <Typography variant="h5" align="center">
           {chartName}
         </Typography>
-        <BasicDatePicker
-          selectedDate={selectedDate}
-          setSelectedDate={handleDateChange}
-        />
+        {meetingDates.length > 0 && (
+          <FormControl size="small" sx={{ minWidth: 210 }}>
+            <InputLabel id="marked-meeting-date-label">පසුගිය මහා සභා දිනය</InputLabel>
+            <Select
+              labelId="marked-meeting-date-label"
+              label="පසුගිය මහා සභා දිනය"
+              value={
+                selectedDate && meetingDates.includes(selectedDate.format("YYYY-MM-DD"))
+                  ? selectedDate.format("YYYY-MM-DD")
+                  : ""
+              }
+              onChange={(e) => {
+                if (e.target.value) handleDateChange(dayjs(e.target.value))
+              }}
+            >
+              {groupedMeetingDates.flatMap(([year, dates]) => [
+                <ListSubheader key={`year-${year}`} sx={{ fontWeight: "bold", lineHeight: "32px" }}>
+                  {year}
+                </ListSubheader>,
+                ...dates.map((d) => (
+                  <MenuItem key={d} value={d} sx={{ pl: 3 }}>
+                    {d}
+                  </MenuItem>
+                )),
+              ])}
+            </Select>
+          </FormControl>
+        )}
+        {!readOnly && (
+          <BasicDatePicker
+            selectedDate={selectedDate}
+            setSelectedDate={handleDateChange}
+          />
+        )}
       </Box>
 
-      {/* Status Messages */}
+      {loadingMembers || isFetching ? (
+        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", py: 6, gap: 2 }}>
+          <CircularProgress />
+          <Typography color="text.secondary">
+            පැමිණීම් තොරතුරු ලබා ගනිමින් පවතී...
+          </Typography>
+        </Box>
+      ) : (
+        <>
+          {/* Status Messages */}
       {message.text && (
         <Box sx={{ marginBottom: 2 }}>
           <Alert severity={message.type} onClose={() => setMessage({ type: '', text: '' })}>
@@ -287,7 +399,9 @@ export default function AttendanceChart({
       {existingMeeting && (
         <Box sx={{ marginBottom: 2, textAlign: 'center' }}>
           <Typography variant="body1" color="primary">
-            Editing existing meeting from {dayjs(existingMeeting.date).format('YYYY-MM-DD')}
+            {readOnly
+              ? `මහා සභා පැමිණීමේ වාර්තාව: ${dayjs(existingMeeting.date).format('YYYY-MM-DD')}`
+              : `Editing existing meeting from ${dayjs(existingMeeting.date).format('YYYY-MM-DD')}`}
           </Typography>
         </Box>
       )}
@@ -330,25 +444,27 @@ export default function AttendanceChart({
       </Box>
 
       {/* Buttons to check/uncheck all */}
-      <Box sx={{ display: "flex", justifyContent: "center", marginBottom: 2 }}>
-        <Button
-          onClick={handleCheckAll}
-          variant="contained"
-          color="primary"
-          sx={{ marginRight: 2 }}
-          disabled={isLoading}
-        >
-          Check All
-        </Button>
-        <Button 
-          onClick={handleUncheckAll} 
-          variant="outlined" 
-          color="secondary"
-          disabled={isLoading}
-        >
-          Uncheck All
-        </Button>
-      </Box>
+      {!readOnly && (
+        <Box sx={{ display: "flex", justifyContent: "center", marginBottom: 2 }}>
+          <Button
+            onClick={handleCheckAll}
+            variant="contained"
+            color="primary"
+            sx={{ marginRight: 2 }}
+            disabled={isLoading}
+          >
+            Check All
+          </Button>
+          <Button 
+            onClick={handleUncheckAll} 
+            variant="outlined" 
+            color="secondary"
+            disabled={isLoading}
+          >
+            Uncheck All
+          </Button>
+        </Box>
+      )}
 
       {/* Render groups matching 28-member printing columns */}
       {columnChunks.map(chunk => (
@@ -421,28 +537,30 @@ export default function AttendanceChart({
               )}
 
               {/* Quick toggle controls for column */}
-              <Box sx={{ display: 'flex', gap: 0.5, mt: 1, width: '100%' }}>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color="primary"
-                  onClick={() => handleCheckColumn(chunk.startId, chunk.endId)}
-                  disabled={isLoading}
-                  sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0, fontWeight: 700 }}
-                >
-                  Check
-                </Button>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color="secondary"
-                  onClick={() => handleUncheckColumn(chunk.startId, chunk.endId)}
-                  disabled={isLoading}
-                  sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0 }}
-                >
-                  Uncheck
-                </Button>
-              </Box>
+              {!readOnly && (
+                <Box sx={{ display: 'flex', gap: 0.5, mt: 1, width: '100%' }}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="primary"
+                    onClick={() => handleCheckColumn(chunk.startId, chunk.endId)}
+                    disabled={isLoading}
+                    sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0, fontWeight: 700 }}
+                  >
+                    Check
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="secondary"
+                    onClick={() => handleUncheckColumn(chunk.startId, chunk.endId)}
+                    disabled={isLoading}
+                    sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0 }}
+                  >
+                    Uncheck
+                  </Button>
+                </Box>
+              )}
             </Box>
 
             {/* Member Cells Grid (28 cells per block) */}
@@ -486,7 +604,7 @@ export default function AttendanceChart({
                         </Typography>
                         <Checkbox
                           checked={cell.isChecked}
-                          disabled={!cell.isEnabled || isLoading}
+                          disabled={!cell.isEnabled || isLoading || readOnly}
                           onChange={() => handleToggle(memberIds.indexOf(cell.id))}
                           size="small"
                           color="primary"
@@ -503,23 +621,27 @@ export default function AttendanceChart({
       ))}
 
       {/* Submit Button */}
-      <Box sx={{ display: "flex", justifyContent: "center", marginTop: 2 }}>
-        <Button 
-          onClick={handleSubmit} 
-          variant="contained" 
-          color="success"
-          disabled={isLoading}
-        >
-          {isLoading ? (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              Processing...
-              <CircularProgress size={16} sx={{ color: 'white' }} />
-            </Box>
-          ) : (
-            existingMeeting ? 'Update Attendance' : 'Submit Attendance'
-          )}
-        </Button>
-      </Box>
+      {!readOnly && (
+        <Box sx={{ display: "flex", justifyContent: "center", marginTop: 2 }}>
+          <Button 
+            onClick={handleSubmit} 
+            variant="contained" 
+            color="success"
+            disabled={isLoading}
+          >
+            {isLoading ? (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                Processing...
+                <CircularProgress size={16} sx={{ color: 'white' }} />
+              </Box>
+            ) : (
+              existingMeeting ? 'Update Attendance' : 'Submit Attendance'
+            )}
+          </Button>
+        </Box>
+      )}
+        </>
+      )}
     </Box>
   )
 }

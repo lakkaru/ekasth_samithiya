@@ -16,7 +16,7 @@ router.post("/updateMemberExtraDueFines",  authMiddleware(['vice-secretary', 'tr
 router.get("/getFuneralExDueMembersByDeceasedId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralExDueMembersByDeceasedId);
 router.get("/getAvailableFunerals",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getAvailableFunerals);
 router.get("/getFuneralById/:funeralId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralById);
-router.post("/updateWorkAttendance",  authMiddleware(['vice-secretary', 'treasurer', 'auditor']), updateWorkAttendance);
+router.post("/updateWorkAttendance",  authMiddleware(['vice-secretary']), updateWorkAttendance);
 router.get("/workFineAmounts/:funeralId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralWorkFineAmounts);
 
 module.exports = router;

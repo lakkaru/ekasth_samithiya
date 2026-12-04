@@ -1,6 +1,6 @@
 import React from "react"
 import { Box, Typography, Button, Divider, Accordion, AccordionSummary, AccordionDetails } from "@mui/material"
-import { Payment as PaymentIcon, MonetizationOn as MonetizationOnIcon, Person as PersonIcon, ExpandMore as ExpandMoreIcon } from "@mui/icons-material"
+import { Payment as PaymentIcon, MonetizationOn as MonetizationOnIcon, Person as PersonIcon, ExpandMore as ExpandMoreIcon, Groups as GroupsIcon } from "@mui/icons-material"
 
 export default function TreasurerMobileMenu({ isTreasurer, onMenuItemClick }) {
   if (!isTreasurer) return null
@@ -300,6 +300,66 @@ export default function TreasurerMobileMenu({ isTreasurer, onMenuItemClick }) {
           >
             • ද්‍රව්‍ය ආධාර හිඟ
           </Button>
+        </AccordionDetails>
+      </Accordion>
+
+      {/* Read-only Attendance Accordion */}
+      <Accordion
+        sx={{
+          mb: 2,
+          backgroundColor: 'rgba(0, 150, 136, 0.1)',
+          '&:before': { display: 'none' },
+          borderRadius: 2,
+          overflow: 'hidden',
+          boxShadow: 'none',
+        }}
+      >
+        <AccordionSummary
+          expandIcon={<ExpandMoreIcon sx={{ color: '#00897b' }} />}
+          sx={{
+            backgroundColor: 'rgba(0, 150, 136, 0.15)',
+            borderRadius: 2,
+            '&:hover': {
+              backgroundColor: 'rgba(0, 150, 136, 0.25)',
+            },
+            minHeight: 56,
+            '& .MuiAccordionSummary-content': {
+              alignItems: 'center',
+            }
+          }}
+        >
+          <GroupsIcon sx={{ mr: 2, color: '#00897b' }} />
+          <Typography sx={{ fontWeight: 'bold', color: '#333' }}>
+            පැමිණීම
+          </Typography>
+        </AccordionSummary>
+        <AccordionDetails sx={{ p: 0, pl: 2 }}>
+          {[
+            { label: "• අවමංගල්‍ය උත්සව පැමිණීම", path: "/funeral/funeralAttendance" },
+            { label: "• සුසන භූමි / අවමංගල්‍ය කටයුතු පැමිණීම", path: "/funeral/funeralWorkAttendance" },
+            { label: "• මහා සභා පැමිණීම (දඩ විස්තර)", path: "/meeting/Attendance" },
+            { label: "• සාමූහික වැඩ පැමිණීම", path: "/commonworks/attendance" },
+            { label: "• මහා සභා පැමිණීම් වාර්තාව (සියල්ල)", path: "/reports/meetingAttendance" },
+          ].map((item) => (
+            <Button
+              key={item.path}
+              color="inherit"
+              onClick={() => onMenuItemClick(item.path)}
+              sx={{
+                textTransform: "none",
+                width: "100%",
+                justifyContent: 'flex-start',
+                backgroundColor: 'rgba(0, 150, 136, 0.02)',
+                '&:hover': { backgroundColor: 'rgba(0, 150, 136, 0.05)' },
+                borderRadius: 1,
+                py: 1,
+                mb: 0.5,
+                color: '#555'
+              }}
+            >
+              {item.label}
+            </Button>
+          ))}
         </AccordionDetails>
       </Accordion>
 

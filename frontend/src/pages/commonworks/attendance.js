@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useMemo, useRef } from "react"
 import {
   Box,
   Button,
@@ -6,6 +6,7 @@ import {
   Typography,
   Select,
   MenuItem,
+  ListSubheader,
   Alert,
   Card,
   CardContent,
@@ -51,10 +52,13 @@ export default function CommonWorkAttendance() {
 
   // UI states
   const [loading, setLoading] = useState(false)
+  const [fetchingWork, setFetchingWork] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
   const [hasChanges, setHasChanges] = useState(false)
   const [isFormValid, setIsFormValid] = useState(false)
+  const requestSeqRef = useRef(0)
+  const skipNextDateLoadRef = useRef(false)
 
   // Fine settings
   const [fineSettings, setFineSettings] = useState({
@@ -79,29 +83,42 @@ export default function CommonWorkAttendance() {
     loadFineSettings()
   }, [])
 
+  const isViceSecretary = roles.includes("vice-secretary")
+
   // Fetch recent works when authenticated
   useEffect(() => {
     if (isAuthenticated) {
-      fetchRecentWorks()
+      fetchRecentWorks(!isViceSecretary)
     }
-  }, [isAuthenticated])
+  }, [isAuthenticated, isViceSecretary])
 
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || !roles.includes("vice-secretary")) {
+    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman"))) {
       navigate("/login/user-login")
     }
+  }
+
+  const clearWorkDetails = () => {
+    setCurrentWork(null)
+    setTitle("")
+    setRemarks("")
+    setOriginalAbsents([])
+    setHasChanges(false)
   }
 
   // Load a work by id
   const loadWorkById = async (id) => {
     if (!id) return
-    setLoading(true)
+    const reqId = ++requestSeqRef.current
+    clearWorkDetails()
     setError("")
     setSuccess("")
+    setFetchingWork(true)
     try {
       const response = await api.get(`${baseUrl}/commonwork/${id}`)
+      if (reqId !== requestSeqRef.current) return
       const workData = response.data.commonWork
       if (workData) {
         setCurrentWork(workData)
@@ -112,8 +129,9 @@ export default function CommonWorkAttendance() {
         setHasChanges(false)
 
         // Fetch actual fine amount from member documents
-          try {
+        try {
           const fineResponse = await api.get(`${baseUrl}/commonwork/fineAmount/${workData._id}`)
+          if (reqId !== requestSeqRef.current) return
           if (fineResponse.data.success && fineResponse.data.fineAmount) {
             setFineSettings(prev => ({
               ...prev,
@@ -124,28 +142,58 @@ export default function CommonWorkAttendance() {
           console.error("Error fetching fine amount by id, using current settings:", fineError)
         }
 
-        // update selectedDate to the work's date for consistency
-        if (workData.date) setSelectedDate(dayjs(workData.date))
+        // Update selectedDate to match the work's date without triggering a duplicate date fetch
+        if (workData.date) {
+          skipNextDateLoadRef.current = true
+          setSelectedDate(dayjs(workData.date))
+        }
       }
     } catch (error) {
+      if (reqId !== requestSeqRef.current) return
       setError("පවතින වැඩ තොරතුරු ලබා ගැනීමේදී දෝෂයක් ඇති විය")
     } finally {
-      setLoading(false)
+      if (reqId === requestSeqRef.current) {
+        setFetchingWork(false)
+      }
     }
   }
 
-  // Fetch recent common works for dropdown
-  const fetchRecentWorks = async () => {
+  // Fetch common works for dropdown
+  const fetchRecentWorks = async (selectLatestIfReadOnly = false) => {
     try {
       setLoadingRecentWorks(true)
-      const res = await api.get(`${baseUrl}/commonwork?limit=20`)
-      setRecentWorks(res.data.commonWorks || [])
+      const res = await api.get(`${baseUrl}/commonwork?limit=500`)
+      const works = res.data.commonWorks || []
+      setRecentWorks(works)
+      if (selectLatestIfReadOnly && works.length > 0) {
+        const hasDateParam =
+          typeof window !== "undefined" &&
+          Boolean(new URLSearchParams(window.location.search).get("date"))
+        if (!hasDateParam && works[0].date && dayjs(works[0].date).isValid()) {
+          setSelectedDate(dayjs(works[0].date))
+        }
+      }
     } catch (err) {
       console.error('Error loading recent common works', err)
     } finally {
       setLoadingRecentWorks(false)
     }
   }
+
+  const groupedRecentWorks = useMemo(() => {
+    const sorted = [...recentWorks].sort(
+      (a, b) => dayjs(b.date).valueOf() - dayjs(a.date).valueOf()
+    )
+    const groups = sorted.reduce((acc, work) => {
+      const year = dayjs(work.date).isValid()
+        ? dayjs(work.date).format("YYYY")
+        : "Other"
+      if (!acc[year]) acc[year] = []
+      acc[year].push(work)
+      return acc
+    }, {})
+    return Object.entries(groups).sort((a, b) => Number(b[0]) - Number(a[0]))
+  }, [recentWorks])
 
   useEffect(() => {
     // Check URL parameters for date
@@ -161,17 +209,31 @@ export default function CommonWorkAttendance() {
   // Load existing work data when date changes
   useEffect(() => {
     if (selectedDate && isAuthenticated) {
+      if (skipNextDateLoadRef.current) {
+        skipNextDateLoadRef.current = false
+        return
+      }
       loadExistingWorkByDate(selectedDate.format("YYYY-MM-DD"))
     }
   }, [selectedDate, isAuthenticated])
 
-  const loadExistingWorkByDate = async (date) => {
-    setLoading(true)
+  const loadExistingWorkByDate = async (date, { preserveSuccess = false, silentRefresh = false } = {}) => {
+    const reqId = ++requestSeqRef.current
+    if (silentRefresh) {
+      setLoading(true)
+    } else {
+      clearWorkDetails()
+      setWorkId("")
+      setFetchingWork(true)
+    }
     setError("")
-    setSuccess("")
+    if (!preserveSuccess) {
+      setSuccess("")
+    }
     
     try {
       const response = await api.get(`${baseUrl}/commonwork/date?date=${date}`)
+      if (reqId !== requestSeqRef.current) return
       const workData = response.data.commonWork
       
       if (workData) {
@@ -186,6 +248,7 @@ export default function CommonWorkAttendance() {
         // Fetch actual fine amount from member documents
         try {
           const fineResponse = await api.get(`${baseUrl}/commonwork/fineAmount/${workData._id}`)
+          if (reqId !== requestSeqRef.current) return
           console.log("Fine amount response:", fineResponse.data)
           if (fineResponse.data.success && fineResponse.data.fineAmount) {
             setFineSettings(prev => ({
@@ -199,32 +262,38 @@ export default function CommonWorkAttendance() {
           // Keep existing fine amount from settings if fetch fails
         }
         
-        setSuccess(`${dayjs(workData.date).format('YYYY-MM-DD')} දිනයට පවතින සාමූහික වැඩ තොරතුරු ලබා ගන්නා ලදී`)
       } else {
         // No existing work, reset form
-        resetForm()
-        setSuccess("")
+        clearWorkDetails()
+        setWorkId("")
+        setError("")
+        if (!preserveSuccess) setSuccess("")
       }
     } catch (error) {
+      if (reqId !== requestSeqRef.current) return
+      clearWorkDetails()
+      setWorkId("")
       setError("පවතින වැඩ තොරතුරු ලබා ගැනීමේදී දෝෂයක් ඇති විය")
-      resetForm()
     } finally {
-      setLoading(false)
+      if (reqId === requestSeqRef.current) {
+        if (silentRefresh) {
+          setLoading(false)
+        } else {
+          setFetchingWork(false)
+        }
+      }
     }
   }
 
   const resetForm = () => {
-    setCurrentWork(null)
+    clearWorkDetails()
     setWorkId("")
-    setTitle("")
-    setRemarks("")
-    setOriginalAbsents([])
-    setHasChanges(false)
     setError("")
     setSuccess("")
   }
 
   const saveAttendance = async ({ absentMemberIds }) => {
+    if (!isViceSecretary) return
     if (!isFormValid) {
       setError("කරුණාකර අවශ්‍ය ක්ෂේත්‍ර පුරවන්න")
       return
@@ -274,8 +343,9 @@ export default function CommonWorkAttendance() {
       setOriginalAbsents([...absentMemberIds])
       setHasChanges(false)
       
-      // Reload the work data to get updated information
-      await loadExistingWorkByDate(selectedDate.format("YYYY-MM-DD"))
+      // Reload the work data to get updated information and refresh dropdown
+      await loadExistingWorkByDate(selectedDate.format("YYYY-MM-DD"), { preserveSuccess: true, silentRefresh: true })
+      fetchRecentWorks(false)
       
       // Scroll to top to show success message
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -324,8 +394,8 @@ export default function CommonWorkAttendance() {
 
         {/* Date Selection */}
         <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <Box sx={{ display: "flex", alignItems: "center", gap: 2, mb: 3, flexWrap: 'wrap' }}>
+          <CardContent sx={{ py: 2, "&:last-child": { pb: 2 } }}>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: 'wrap' }}>
               <Typography variant="h6">දිනය තෝරන්න:</Typography>
               <FormControl sx={{ minWidth: 320 }} size="small">
                 <InputLabel id="recent-works-label">පසුගිය සාමූහික වැඩ</InputLabel>
@@ -336,25 +406,44 @@ export default function CommonWorkAttendance() {
                   onChange={(e) => {
                     const id = e.target.value
                     setWorkId(id)
-                    if (id) loadWorkById(id)
-                    else setCurrentWork(null)
+                    if (id) {
+                      loadWorkById(id)
+                    } else {
+                      requestSeqRef.current++
+                      setFetchingWork(false)
+                      clearWorkDetails()
+                      setError("")
+                      setSuccess("")
+                    }
                   }}
                 >
                   <MenuItem value="">-- තෝරන්න --</MenuItem>
                   {loadingRecentWorks ? (
                     <MenuItem disabled>Loading...</MenuItem>
                   ) : (
-                    recentWorks.map(w => (
-                      <MenuItem key={w._id} value={w._id}>{`${dayjs(w.date).format('YYYY-MM-DD')} — ${w.title || 'No title'}`}</MenuItem>
-                    ))
+                    groupedRecentWorks.flatMap(([year, works]) => [
+                      <ListSubheader
+                        key={`year-${year}`}
+                        sx={{ fontWeight: "bold", lineHeight: "32px" }}
+                      >
+                        {year}
+                      </ListSubheader>,
+                      ...works.map((w) => (
+                        <MenuItem key={w._id} value={w._id} sx={{ pl: 3 }}>
+                          {`${dayjs(w.date).format("YYYY-MM-DD")} — ${w.title || "No title"}`}
+                        </MenuItem>
+                      )),
+                    ])
                   )}
                 </Select>
               </FormControl>
 
-              <BasicDatePicker
-                selectedDate={selectedDate}
-                setSelectedDate={handleDateChange}
-              />
+              {isViceSecretary && (
+                <BasicDatePicker
+                  selectedDate={selectedDate}
+                  setSelectedDate={handleDateChange}
+                />
+              )}
               {/* <Button 
                 variant="outlined" 
                 onClick={resetToToday}
@@ -363,52 +452,60 @@ export default function CommonWorkAttendance() {
                 අද
               </Button> */}
             </Box>
-
-            {currentWork && (
-              <Alert severity="info" sx={{ mb: 2 }}>
-                මෙම දිනයට පවතින සාමූහික වැඩ කටයුත්තක් සංස්කරණය කරමින්
-              </Alert>
-            )}
           </CardContent>
         </Card>
+
+        {/* Loading State */}
+        {fetchingWork && (
+          <Card sx={{ mb: 3 }}>
+            <CardContent sx={{ display: "flex", flexDirection: "column", alignItems: "center", py: 5, gap: 2 }}>
+              <CircularProgress />
+              <Typography color="text.secondary">
+                සාමූහික වැඩ තොරතුරු ලබා ගනිමින් පවතී...
+              </Typography>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Work Details Form */}
-        <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <Typography variant="h6" gutterBottom>
-              සාමූහික වැඩ තොරතුරු
-            </Typography>
-            
-            <Grid container spacing={3}>
-              <Grid item xs={12} md={6}>
-                <TextField
-                  fullWidth
-                  label="වැඩ මාතෘකාව *"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  disabled={loading}
-                  error={title.trim() === ""}
-                  helperText={title.trim() === "" ? "මාතෘකාව අවශ්‍යයි" : ""}
-                />
-              </Grid>
+        {!fetchingWork && isViceSecretary && (
+          <Card sx={{ mb: 3 }}>
+            <CardContent>
+              <Typography variant="h6" gutterBottom>
+                සාමූහික වැඩ තොරතුරු
+              </Typography>
               
-              <Grid item xs={12}>
-                <TextField
-                  fullWidth
-                  multiline
-                  rows={2}
-                  label="විශේෂ සටහන්"
-                  value={remarks}
-                  onChange={(e) => setRemarks(e.target.value)}
-                  disabled={loading}
-                />
+              <Grid container spacing={3}>
+                <Grid item xs={12} md={6}>
+                  <TextField
+                    fullWidth
+                    label="වැඩ මාතෘකාව *"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    disabled={loading}
+                    error={title.trim() === ""}
+                    helperText={title.trim() === "" ? "මාතෘකාව අවශ්‍යයි" : ""}
+                  />
+                </Grid>
+                
+                <Grid item xs={12}>
+                  <TextField
+                    fullWidth
+                    multiline
+                    rows={2}
+                    label="විශේෂ සටහන්"
+                    value={remarks}
+                    onChange={(e) => setRemarks(e.target.value)}
+                    disabled={loading}
+                  />
+                </Grid>
               </Grid>
-            </Grid>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Work Statistics */}
-        {currentWork && (
+        {!fetchingWork && currentWork && (
           <Card sx={{ mb: 3 }}>
             <CardContent>
               <Typography variant="h6" gutterBottom>
@@ -458,7 +555,7 @@ export default function CommonWorkAttendance() {
                     borderRadius: 1,
                     bgcolor: '#ffebee'
                   }}>
-                    {currentWork.absents
+                    {[...currentWork.absents]
                       .sort((a, b) => a - b)
                       .map(memberId => (
                         <Chip
@@ -478,24 +575,29 @@ export default function CommonWorkAttendance() {
         )}
 
         {/* Attendance Chart */}
-        {isFormValid && (
+        {!fetchingWork && (isViceSecretary ? isFormValid : Boolean(currentWork)) && (
           <CommonWorkAttChart
             chartName={`${title || 'සාමූහික වැඩ'} - පැමිණීම`}
             saveAttendance={saveAttendance}
             initialAbsents={originalAbsents}
             loading={loading}
+            readOnly={!isViceSecretary}
           />
         )}
 
-        {/* Show form validation message */}
-        {!isFormValid && (
+        {/* Show form validation or selection message */}
+        {!fetchingWork && (isViceSecretary ? !isFormValid : !currentWork) && (
           <Card sx={{ mt: 3, textAlign: 'center', py: 4 }}>
             <CardContent>
               <Typography variant="h6" color="text.secondary" gutterBottom>
-                සාමූහික වැඩ පැමිණීම සටහන් කිරීම සඳහා
+                {isViceSecretary
+                  ? "සාමූහික වැඩ පැමිණීම සටහන් කිරීම සඳහා"
+                  : "සාමූහික වැඩ පැමිණීම සහ දඩ විස්තර බැලීම සඳහා"}
               </Typography>
               <Typography color="text.secondary">
-                කරුණාකර වැඩ මාතෘකාව ඇතුළත් කරන්න
+                {isViceSecretary
+                  ? "කරුණාකර වැඩ මාතෘකාව ඇතුළත් කරන්න"
+                  : "ඉහත \"පසුගිය සාමූහික වැඩ\" ලැයිස්තුවෙන් වැඩක් තෝරන්න"}
               </Typography>
             </CardContent>
           </Card>

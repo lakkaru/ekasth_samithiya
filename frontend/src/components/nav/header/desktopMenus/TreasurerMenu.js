@@ -14,6 +14,7 @@ const TreasurerMenu = ({ isTreasurer }) => {
   const [expenseAnchorEl, setExpenseAnchorEl] = useState(null)
   const [reportAnchorEl, setReportAnchorEl] = useState(null)
   const [funeralAnchorEl, setFuneralAnchorEl] = useState(null)
+  const [attendanceAnchorEl, setAttendanceAnchorEl] = useState(null)
   const [memberInfoAnchorEl, setMemberInfoAnchorEl] = useState(null)
 
   const handleMoneyMenuOpen = event => setMoneyAnchorEl(event.currentTarget)
@@ -26,6 +27,8 @@ const TreasurerMenu = ({ isTreasurer }) => {
   const handleReportMenuClose = () => setReportAnchorEl(null)
   const handleFuneralMenuOpen = event => setFuneralAnchorEl(event.currentTarget)
   const handleFuneralMenuClose = () => setFuneralAnchorEl(null)
+  const handleAttendanceMenuOpen = event => setAttendanceAnchorEl(event.currentTarget)
+  const handleAttendanceMenuClose = () => setAttendanceAnchorEl(null)
   const handleMemberInfoMenuOpen = event => setMemberInfoAnchorEl(event.currentTarget)
   const handleMemberInfoMenuClose = () => setMemberInfoAnchorEl(null)
 
@@ -264,6 +267,69 @@ const TreasurerMenu = ({ isTreasurer }) => {
           }}
         >
           ද්‍රව්‍ය ආධාර හිඟ
+        </MenuItem>
+      </Menu>
+
+      <Button
+        color="inherit"
+        onClick={handleAttendanceMenuOpen}
+        sx={{
+          textTransform: "none",
+          backgroundColor: "rgba(255,255,255,0.1)",
+          "&:hover": {
+            backgroundColor: "rgba(255,255,255,0.2)",
+          },
+        }}
+      >
+        පැමිණීම
+      </Button>
+      <Menu
+        anchorEl={attendanceAnchorEl}
+        open={Boolean(attendanceAnchorEl)}
+        onClose={handleAttendanceMenuClose}
+        PaperProps={{
+          sx: {
+            mt: 1,
+            borderRadius: 2,
+            boxShadow: "0 8px 25px rgba(0,0,0,0.15)",
+            minWidth: 260,
+            "& .MuiMenuItem-root": {
+              py: 1.5,
+              px: 2,
+              borderRadius: 1,
+              mx: 1,
+              my: 0.5,
+              "&:hover": {
+                backgroundColor: "rgba(102, 126, 234, 0.1)",
+              },
+            },
+          },
+        }}
+      >
+        {[
+          { label: "අවමංගල්‍ය උත්සව පැමිණීම", path: "/funeral/funeralAttendance" },
+          { label: "සුසන භූමි / අවමංගල්‍ය කටයුතු පැමිණීම", path: "/funeral/funeralWorkAttendance" },
+          { label: "මහා සභා පැමිණීම (දඩ විස්තර)", path: "/meeting/Attendance" },
+          { label: "සාමූහික වැඩ පැමිණීම", path: "/commonworks/attendance" },
+        ].map((item) => (
+          <MenuItem
+            key={item.path}
+            onClick={() => {
+              navigate(item.path)
+              handleAttendanceMenuClose()
+            }}
+          >
+            {item.label}
+          </MenuItem>
+        ))}
+        <Divider sx={{ my: 1 }} />
+        <MenuItem
+          onClick={() => {
+            navigate("/reports/meetingAttendance")
+            handleAttendanceMenuClose()
+          }}
+        >
+          මහා සභා පැමිණීම් වාර්තාව (සියල්ල)
         </MenuItem>
       </Menu>
 

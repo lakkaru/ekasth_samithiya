@@ -48,6 +48,7 @@ export default function FuneralAttChart({
   finedMembers = [],
   onMembersLoaded,
   importedAttendance = null,
+  readOnly = false,
 }) {
   const [memberIds, setMemberIds] = useState([])
   const [membersWithStatus, setMembersWithStatus] = useState([])
@@ -262,6 +263,7 @@ export default function FuneralAttChart({
 
   // Toggle individual checkbox
   const handleToggle = index => {
+    if (readOnly) return
     const updatedAttendance = [...attendance]
     updatedAttendance[index] = !updatedAttendance[index]
     setAttendance(updatedAttendance)
@@ -449,28 +451,30 @@ export default function FuneralAttChart({
       </Box>
 
       {/* Buttons to check/uncheck all and edit column ranges */}
-      <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 2, marginBottom: 2, flexWrap: "wrap" }}>
-        <Button
-          onClick={handleCheckAll}
-          variant="contained"
-          color="primary"
-          disabled={loading}
-        >
-          Check All
-        </Button>
-        <Button onClick={handleUncheckAll} variant="outlined" color="secondary" disabled={loading}>
-          Uncheck All
-        </Button>
-        <Button
-          onClick={openRangeDialog}
-          variant="outlined"
-          color="info"
-          startIcon={<SettingsIcon />}
-          sx={{ fontWeight: 600 }}
-        >
-          තීරු සීමා වෙනස් කරන්න (Edit Ranges)
-        </Button>
-      </Box>
+      {!readOnly && (
+        <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 2, marginBottom: 2, flexWrap: "wrap" }}>
+          <Button
+            onClick={handleCheckAll}
+            variant="contained"
+            color="primary"
+            disabled={loading}
+          >
+            Check All
+          </Button>
+          <Button onClick={handleUncheckAll} variant="outlined" color="secondary" disabled={loading}>
+            Uncheck All
+          </Button>
+          <Button
+            onClick={openRangeDialog}
+            variant="outlined"
+            color="info"
+            startIcon={<SettingsIcon />}
+            sx={{ fontWeight: 600 }}
+          >
+            තීරු සීමා වෙනස් කරන්න (Edit Ranges)
+          </Button>
+        </Box>
+      )}
 
       {/* Render groups matching fine-tuned funeral printing columns */}
       {columnChunks.map(chunk => (
@@ -515,9 +519,11 @@ export default function FuneralAttChart({
                 <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#1565c0', textAlign: 'center' }}>
                   තීරුව {chunk.colIndex} ({chunk.startId} - {chunk.endId})
                 </Typography>
-                <IconButton size="small" onClick={openRangeDialog} title="Edit Range Numbers" sx={{ p: 0.3, color: '#1976d2' }}>
-                  <EditIcon sx={{ fontSize: 16 }} />
-                </IconButton>
+                {!readOnly && (
+                  <IconButton size="small" onClick={openRangeDialog} title="Edit Range Numbers" sx={{ p: 0.3, color: '#1976d2' }}>
+                    <EditIcon sx={{ fontSize: 16 }} />
+                  </IconButton>
+                )}
               </Box>
               <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.72rem', mb: 0.5 }}>
                 Page {chunk.pageIndex} - Column {chunk.pageColIndex}
@@ -549,28 +555,30 @@ export default function FuneralAttChart({
               )}
 
               {/* Quick toggle controls for column */}
-              <Box sx={{ display: 'flex', gap: 0.5, mt: 1, width: '100%' }}>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color="primary"
-                  onClick={() => handleCheckColumn(chunk.startId, chunk.endId)}
-                  disabled={loading}
-                  sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0, fontWeight: 700 }}
-                >
-                  Check
-                </Button>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color="secondary"
-                  onClick={() => handleUncheckColumn(chunk.startId, chunk.endId)}
-                  disabled={loading}
-                  sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0 }}
-                >
-                  Uncheck
-                </Button>
-              </Box>
+              {!readOnly && (
+                <Box sx={{ display: 'flex', gap: 0.5, mt: 1, width: '100%' }}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="primary"
+                    onClick={() => handleCheckColumn(chunk.startId, chunk.endId)}
+                    disabled={loading}
+                    sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0, fontWeight: 700 }}
+                  >
+                    Check
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="secondary"
+                    onClick={() => handleUncheckColumn(chunk.startId, chunk.endId)}
+                    disabled={loading}
+                    sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0 }}
+                  >
+                    Uncheck
+                  </Button>
+                </Box>
+              )}
             </Box>
 
             {/* Member Cells Grid for this column */}
@@ -608,7 +616,7 @@ export default function FuneralAttChart({
                         </Typography>
                         <Checkbox
                           checked={cell.isChecked}
-                          disabled={!cell.isEnabled || isCellDisabled(cell)}
+                          disabled={!cell.isEnabled || isCellDisabled(cell) || readOnly}
                           onChange={() => {
                             if (!isCellDisabled(cell)) {
                               handleToggle(memberIds.indexOf(cell.id));
@@ -629,22 +637,24 @@ export default function FuneralAttChart({
       ))}
 
       {/* Submit Button */}
-      <Box sx={{ textAlign: "center" }}>
-        <Button
-          variant="contained"
-          color="primary"
-          size="large"
-          onClick={handleSubmit}
-          disabled={loading}
-          sx={{ 
-            px: 4, 
-            py: 1.5,
-            fontSize: '1.1rem'
-          }}
-        >
-          {loading ? <CircularProgress size={24} color="inherit" /> : "පැමිණීම සුරකින්න"}
-        </Button>
-      </Box>
+      {!readOnly && (
+        <Box sx={{ textAlign: "center" }}>
+          <Button
+            variant="contained"
+            color="primary"
+            size="large"
+            onClick={handleSubmit}
+            disabled={loading}
+            sx={{ 
+              px: 4, 
+              py: 1.5,
+              fontSize: '1.1rem'
+            }}
+          >
+            {loading ? <CircularProgress size={24} color="inherit" /> : "පැමිණීම සුරකින්න"}
+          </Button>
+        </Box>
+      )}
 
       {/* Column Ranges Editor Dialog */}
       <Dialog

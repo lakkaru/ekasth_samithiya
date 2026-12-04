@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useRef } from "react"
 import {
   Box,
   Button,
@@ -14,7 +14,8 @@ import {
   InputLabel,
   Switch,
   FormControlLabel,
-  TextField
+  TextField,
+  CircularProgress
 } from "@mui/material"
 import Layout from "../../components/layout"
 
@@ -55,8 +56,10 @@ export default function FuneralAttendance() {
 
   // UI states
   const [loading, setLoading] = useState(false)
+  const [fetchingFuneral, setFetchingFuneral] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
+  const requestSeqRef = useRef(0)
   const [skipAttendanceFines, setSkipAttendanceFines] = useState(false)
   const [originalSkipAttendanceFines, setOriginalSkipAttendanceFines] = useState(false)
   const [fineExemptInput, setFineExemptInput] = useState("")
@@ -76,16 +79,18 @@ export default function FuneralAttendance() {
     cemeteryWorkFine: 1000
   })
 
+  const isViceSecretary = roles.includes("vice-secretary")
+
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor"))) {
+    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman"))) {
       navigate("/login/user-login")
     }
   }
 
   useEffect(() => {
-    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor"))) {
+    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman"))) {
       return
     }
 
@@ -122,11 +127,24 @@ export default function FuneralAttendance() {
     }
   }
 
+  const clearFuneralDetails = () => {
+    setCurrentFuneral(null)
+    setOriginalAbsents([])
+    setFinedMembers([])
+    setImportedAttendance(null)
+    setSkipAttendanceFines(false)
+    setOriginalSkipAttendanceFines(false)
+    setFineExemptInput("")
+    setOriginalFineExemptAbsents([])
+  }
+
   const fetchFuneralDetails = async (funeralId) => {
+    const reqId = ++requestSeqRef.current
     try {
-      setLoading(true)
+      setFetchingFuneral(true)
       setError("")
       const response = await api.get(`${baseUrl}/funeral/getFuneralById/${funeralId}`)
+      if (reqId !== requestSeqRef.current) return
       const funeral = response.data.funeral
       setCurrentFuneral(funeral)
       setOriginalAbsents([...(funeral.eventAbsents || [])])
@@ -140,8 +158,9 @@ export default function FuneralAttendance() {
       setFineExemptInput(exemptList.join(", "))
 
       // Load fined members for this funeral
-      await loadFinedMembers(funeralId)
+      await loadFinedMembers(funeralId, reqId)
     } catch (error) {
+      if (reqId !== requestSeqRef.current) return
       if (error.response?.status === 404) {
         setError("අවමංගල්‍ය උත්සවය සොයා ගත නොහැක")
       } else if (error.response?.status === 401 || error.response?.status === 403) {
@@ -151,27 +170,24 @@ export default function FuneralAttendance() {
         setError("අවමංගල්‍ය තොරතුරු ලබා ගැනීමේදී දෝෂයක් ඇති විය")
       }
     } finally {
-      setLoading(false)
+      if (reqId === requestSeqRef.current) {
+        setFetchingFuneral(false)
+      }
     }
   }
 
   const handleFuneralChange = (event) => {
     const funeralId = event.target.value
     setSelectedFuneralId(funeralId)
-    setImportedAttendance(null)
+    clearFuneralDetails()
+    setError("")
+    setSuccess("")
     if (funeralId) {
       fetchFuneralDetails(funeralId)
     } else {
-      setCurrentFuneral(null)
-      setOriginalAbsents([])
-      setFinedMembers([])
-      setSkipAttendanceFines(false)
-      setOriginalSkipAttendanceFines(false)
-      setFineExemptInput("")
-      setOriginalFineExemptAbsents([])
+      requestSeqRef.current++
+      setFetchingFuneral(false)
     }
-    setError("")
-    setSuccess("")
   }
 
   const saveAttendance = async ({ absentMemberIds }) => {
@@ -260,15 +276,10 @@ export default function FuneralAttendance() {
   }
 
   const resetForm = () => {
+    requestSeqRef.current++
+    setFetchingFuneral(false)
     setSelectedFuneralId("")
-    setCurrentFuneral(null)
-    setOriginalAbsents([])
-    setFinedMembers([])
-    setImportedAttendance(null)
-    setSkipAttendanceFines(false)
-    setOriginalSkipAttendanceFines(false)
-    setFineExemptInput("")
-    setOriginalFineExemptAbsents([])
+    clearFuneralDetails()
     setError("")
     setSuccess("")
   }
@@ -298,11 +309,13 @@ export default function FuneralAttendance() {
   }
 
   // Calculate fine-eligible absent members (excluding assigned workers and removed members)
-  const loadFinedMembers = async (funeralId) => {
+  const loadFinedMembers = async (funeralId, reqId = null) => {
     try {
       const response = await api.get(`${baseUrl}/funeral/getFuneralFines/${funeralId}`)
+      if (reqId !== null && reqId !== requestSeqRef.current) return
       setFinedMembers(response.data.finedMembers || [])
     } catch (error) {
+      if (reqId !== null && reqId !== requestSeqRef.current) return
       setFinedMembers([])
     }
   }
@@ -404,6 +417,18 @@ export default function FuneralAttendance() {
             </Box>
           </CardContent>
         </Card>
+
+        {/* Loading State */}
+        {fetchingFuneral && (
+          <Card sx={{ mb: 3 }}>
+            <CardContent sx={{ display: "flex", flexDirection: "column", alignItems: "center", py: 5, gap: 2 }}>
+              <CircularProgress />
+              <Typography color="text.secondary">
+                අවමංගල්‍ය තොරතුරු ලබා ගනිමින් පවතී...
+              </Typography>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Funeral Information */}
         {currentFuneral && (
@@ -561,28 +586,33 @@ export default function FuneralAttendance() {
               finedMembers={finedMembers}
               onMembersLoaded={setChartMeta}
               importedAttendance={importedAttendance}
+              readOnly={!isViceSecretary}
             />
 
-            <FuneralAttendanceJsonImporter
-              open={importerOpen}
-              onClose={() => setImporterOpen(false)}
-              funeralLabel={`${formatDate(currentFuneral.date)} - ${getDeceasedName(currentFuneral)}`}
-              memberIds={chartMeta.memberIds}
-              membersWithStatus={chartMeta.membersWithStatus}
-              columnRanges={chartMeta.columnRanges}
-              onApplyAttendance={(res) =>
-                setImportedAttendance({ ...res, timestamp: Date.now() })
-              }
-            />
+            {isViceSecretary && (
+              <FuneralAttendanceJsonImporter
+                open={importerOpen}
+                onClose={() => setImporterOpen(false)}
+                funeralLabel={`${formatDate(currentFuneral.date)} - ${getDeceasedName(currentFuneral)}`}
+                memberIds={chartMeta.memberIds}
+                membersWithStatus={chartMeta.membersWithStatus}
+                columnRanges={chartMeta.columnRanges}
+                onApplyAttendance={(res) =>
+                  setImportedAttendance({ ...res, timestamp: Date.now() })
+                }
+              />
+            )}
           </>
         )}
 
         {/* Show helpful message when no funeral is selected */}
-        {!selectedFuneralId && (
+        {!selectedFuneralId && !fetchingFuneral && (
           <Card sx={{ mt: 3, textAlign: 'center', py: 4 }}>
             <CardContent>
               <Typography variant="h6" color="text.secondary" gutterBottom>
-                අවමංගල්‍ය පැමිණීම සටහන් කිරීම සඳහා
+                {isViceSecretary
+                  ? "අවමංගල්‍ය පැමිණීම සටහන් කිරීම සඳහා"
+                  : "අවමංගල්‍ය පැමිණීම සහ දඩ විස්තර බැලීම සඳහා"}
               </Typography>
               <Typography color="text.secondary">
                 කරුණාකර ඉහත අවමංගල්‍ය උත්සවයක් තෝරන්න

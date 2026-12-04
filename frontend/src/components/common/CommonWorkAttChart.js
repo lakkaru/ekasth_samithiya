@@ -15,7 +15,8 @@ export default function CommonWorkAttChart({
   chartName, 
   saveAttendance, 
   initialAbsents = [], 
-  loading = false 
+  loading = false,
+  readOnly = false,
 }) {
   const chunkSize = 100 // Define 100 cells per group
   const [memberIds, setMemberIds] = useState([])
@@ -116,6 +117,7 @@ export default function CommonWorkAttChart({
 
   // Toggle individual checkbox (only for eligible regular members)
   const handleToggle = index => {
+    if (readOnly) return
     const memberId = memberIds[index]
     const memberInfo = memberIdMap[memberId]
     
@@ -278,25 +280,27 @@ export default function CommonWorkAttChart({
       </Box>
 
       {/* Buttons to check/uncheck all */}
-      <Box sx={{ display: "flex", justifyContent: "center", marginBottom: 2 }}>
-        <Button
-          onClick={handleCheckAll}
-          variant="contained"
-          color="primary"
-          sx={{ marginRight: 2 }}
-          disabled={loading}
-        >
-          Check All
-        </Button>
-        <Button 
-          onClick={handleUncheckAll} 
-          variant="outlined" 
-          color="secondary"
-          disabled={loading}
-        >
-          Uncheck All
-        </Button>
-      </Box>
+      {!readOnly && (
+        <Box sx={{ display: "flex", justifyContent: "center", marginBottom: 2 }}>
+          <Button
+            onClick={handleCheckAll}
+            variant="contained"
+            color="primary"
+            sx={{ marginRight: 2 }}
+            disabled={loading}
+          >
+            Check All
+          </Button>
+          <Button 
+            onClick={handleUncheckAll} 
+            variant="outlined" 
+            color="secondary"
+            disabled={loading}
+          >
+            Uncheck All
+          </Button>
+        </Box>
+      )}
 
       {/* Render groups */}
       {chunks.map((chunk, chunkIndex) => (
@@ -361,7 +365,7 @@ export default function CommonWorkAttChart({
                       borderRadius: "4px",
                       backgroundColor: backgroundColor,
                       opacity: loading ? 0.6 : 1,
-                      cursor: cell.isEnabled ? 'pointer' : 'not-allowed',
+                      cursor: !readOnly && cell.isEnabled ? 'pointer' : 'default',
                     }}
                   >
                     <Typography variant="body2" sx={{ marginBottom: -1, color: textColor }}>
@@ -369,7 +373,7 @@ export default function CommonWorkAttChart({
                     </Typography>
                     <Checkbox
                       checked={cell.isChecked}
-                      disabled={!cell.isEnabled || loading}
+                      disabled={!cell.isEnabled || loading || readOnly}
                       onChange={() => handleToggle(memberIds.indexOf(cell.id))}
                       size="small"
                       color="primary"
@@ -392,22 +396,24 @@ export default function CommonWorkAttChart({
       ))}
 
       {/* Submit Button */}
-      <Box sx={{ textAlign: "center" }}>
-        <Button
-          variant="contained"
-          color="primary"
-          size="large"
-          onClick={handleSubmit}
-          disabled={loading}
-          sx={{ 
-            px: 4, 
-            py: 1.5,
-            fontSize: '1.1rem'
-          }}
-        >
-          {loading ? <CircularProgress size={24} color="inherit" /> : "පැමිණීම සුරකින්න"}
-        </Button>
-      </Box>
+      {!readOnly && (
+        <Box sx={{ textAlign: "center" }}>
+          <Button
+            variant="contained"
+            color="primary"
+            size="large"
+            onClick={handleSubmit}
+            disabled={loading}
+            sx={{ 
+              px: 4, 
+              py: 1.5,
+              fontSize: '1.1rem'
+            }}
+          >
+            {loading ? <CircularProgress size={24} color="inherit" /> : "පැමිණීම සුරකින්න"}
+          </Button>
+        </Box>
+      )}
     </Box>
   )
 }

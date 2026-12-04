@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useRef } from "react"
 import {
   Box,
   Button,
@@ -48,22 +48,25 @@ export default function Attendance() {
   const [verifierOpen, setVerifierOpen] = useState(false)
   const [eligibleMemberIds, setEligibleMemberIds] = useState([])
   const [importedAttendance, setImportedAttendance] = useState(null)
+  const finesReqSeqRef = useRef(0)
 
   // Fine settings
   const [fineSettings, setFineSettings] = useState({
     meetingAttendanceFine: 500
   })
 
+  const isViceSecretary = roles.includes("vice-secretary")
+
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor"))) {
+    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman"))) {
       navigate("/login/user-login")
     }
   }
 
   useEffect(() => {
-    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor"))) {
+    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman"))) {
       return
     }
 
@@ -91,16 +94,26 @@ export default function Attendance() {
 
   // Load fined members for a specific meeting
   const loadFinedMembers = async (meetingId) => {
+    const reqId = ++finesReqSeqRef.current
     try {
       console.log(`Loading fined members for meeting: ${meetingId}`);
       const response = await api.get(`${baseUrl}/meeting/fines/${meetingId}`)
+      if (reqId !== finesReqSeqRef.current) return
       console.log('Fined members response:', response.data);
       console.log('Fined members array:', response.data.finedMembers);
       setFinedMembers(response.data.finedMembers || [])
     } catch (error) {
+      if (reqId !== finesReqSeqRef.current) return
       console.error('Error loading fined members:', error);
       setFinedMembers([])
     }
+  }
+
+  const handleMeetingLoadingStart = () => {
+    finesReqSeqRef.current++
+    setCurrentMeeting(null)
+    setFinedMembers([])
+    setSelectedDate(null)
   }
 
   // Handle meeting data changes from AttendanceChart
@@ -329,19 +342,23 @@ export default function Attendance() {
           chartName={"Meeting Attendance"}
           saveAttendance={saveAttendance}
           onMeetingDataChange={handleMeetingDataChange}
+          onMeetingLoadingStart={handleMeetingLoadingStart}
           finedMembers={finedMembers}
           onMemberIdsLoaded={setEligibleMemberIds}
           importedAttendance={importedAttendance}
+          readOnly={!isViceSecretary}
         />
 
-        <AttendancePhotoVerifier
-          open={verifierOpen}
-          onClose={() => setVerifierOpen(false)}
-          eligibleMemberIds={eligibleMemberIds}
-          onApplyAttendance={(result) =>
-            setImportedAttendance({ ...result, timestamp: Date.now() })
-          }
-        />
+        {isViceSecretary && (
+          <AttendancePhotoVerifier
+            open={verifierOpen}
+            onClose={() => setVerifierOpen(false)}
+            eligibleMemberIds={eligibleMemberIds}
+            onApplyAttendance={(result) =>
+              setImportedAttendance({ ...result, timestamp: Date.now() })
+            }
+          />
+        )}
       </section>
     </Layout>
   )

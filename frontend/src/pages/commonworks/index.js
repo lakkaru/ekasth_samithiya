@@ -280,7 +280,7 @@ export default function CommonWorksIndex() {
                 <TableCell>වර්ගය</TableCell>
                 <TableCell>ස්ථානය</TableCell>
                 <TableCell>පැමිණීම්</TableCell>
-                {isViceSecretary && <TableCell>ක්‍රියාවන්</TableCell>}
+                <TableCell>ක්‍රියාවන්</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -322,29 +322,40 @@ export default function CommonWorksIndex() {
                         </Typography>
                       </Box>
                     </TableCell>
-                    {isViceSecretary && (
-                      <TableCell>
-                        <Box sx={{ display: "flex", gap: 1 }}>
+                    <TableCell>
+                      <Box sx={{ display: "flex", gap: 1 }}>
+                        {isViceSecretary ? (
+                          <>
+                            <IconButton
+                              size="small"
+                              onClick={() => navigate(`/commonworks/attendance?date=${dayjs(work.date).format('YYYY-MM-DD')}`)}
+                            >
+                              <EditIcon />
+                            </IconButton>
+                            <IconButton
+                              size="small"
+                              color="error"
+                              onClick={() => setDeleteDialog({
+                                open: true,
+                                workId: work._id,
+                                workTitle: work.title
+                              })}
+                            >
+                              <DeleteIcon />
+                            </IconButton>
+                          </>
+                        ) : (
                           <IconButton
                             size="small"
+                            color="primary"
                             onClick={() => navigate(`/commonworks/attendance?date=${dayjs(work.date).format('YYYY-MM-DD')}`)}
+                            title="පැමිණීම බලන්න"
                           >
-                            <EditIcon />
+                            <ViewIcon />
                           </IconButton>
-                          <IconButton
-                            size="small"
-                            color="error"
-                            onClick={() => setDeleteDialog({
-                              open: true,
-                              workId: work._id,
-                              workTitle: work.title
-                            })}
-                          >
-                            <DeleteIcon />
-                          </IconButton>
-                        </Box>
-                      </TableCell>
-                    )}
+                        )}
+                      </Box>
+                    </TableCell>
                   </TableRow>
                 )
               })}

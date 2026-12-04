@@ -94,11 +94,11 @@ router.get(
   authMiddleware(["vice-secretary", "treasurer", "loan-treasurer", "auditor", "chairman"]),
   getMemberAllInfoById
 );
-router.get("/getNextId", authMiddleware(["vice-secretary"]), getNextId);
+router.get("/getNextId", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman"]), getNextId);
 router.get("/getMemberIdsForFuneralAttendance", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman"]), getMemberIdsForFuneralAttendance);
 router.get("/getMembersForFuneralDocument", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman"]), getMembersForFuneralDocument);
-router.get("/getMembersForCommonWorkDocument", authMiddleware(["vice-secretary"]), getMembersForCommonWorkDocument);
-router.get("/getMembersForMeetingAttendance", authMiddleware(["vice-secretary"]), getMembersForMeetingAttendance);
+router.get("/getMembersForCommonWorkDocument", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman"]), getMembersForCommonWorkDocument);
+router.get("/getMembersForMeetingAttendance", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman"]), getMembersForMeetingAttendance);
 router.post("/deleteFine", authMiddleware(["vice-secretary", "treasurer"]), deleteFineById);
 
 //backlist loan overdue members
