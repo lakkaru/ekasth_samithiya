@@ -70,7 +70,7 @@ async function getMembershipDetails(identifier, { byObjectId = false } = {}) {
   const member = await Member.findOne(query)
     .populate("dependents", "name relationship dateOfDeath") // Populate dependents with necessary fields
     .select(
-      "_id member_id name mobile dateOfDeath dependents area status paidFreeYears roles siblingsCount due2023 deactivated_at joined_date meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
+      "_id member_id name mobile whatsApp dateOfDeath dependents area status paidFreeYears roles siblingsCount due2023 deactivated_at joined_date meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
     );
 
   if (!member) {

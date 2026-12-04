@@ -26,7 +26,30 @@ import PaymentsIcon from '@mui/icons-material/Payments';
 import MonetizationOnIcon from '@mui/icons-material/MonetizationOn';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import EditIcon from '@mui/icons-material/Edit';
+import PhoneIcon from '@mui/icons-material/Phone';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import { formatLoanDate } from "../../utils/dateFormat";
+
+/**
+ * Format Sri Lankan phone/WhatsApp numbers with readable spaces.
+ */
+const formatPhoneNumber = (value) => {
+  if (!value) return "-"
+  const trimmed = String(value).trim()
+  if (!trimmed) return "-"
+  const hasPlus94 = trimmed.startsWith("+94")
+  const digits = trimmed.replace(/[^\d]/g, "")
+  if (digits.length === 10) {
+    return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`
+  }
+  if (digits.length === 9) {
+    return `${digits.slice(0, 2)} ${digits.slice(2, 5)} ${digits.slice(5)}`
+  }
+  if ((hasPlus94 || digits.startsWith("94")) && digits.length === 11) {
+    return `+94 ${digits.slice(2, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`
+  }
+  return trimmed
+}
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
@@ -606,6 +629,35 @@ export default function FullDetails() {
             <Typography>මාසික සාමාජික මුදල: {member.membershipRate}</Typography>
           </Grid>
         </Grid>
+        {member.memberDetails && (
+          <>
+            <Divider sx={{ my: 1.5 }} />
+            <Grid container spacing={2} alignItems="center">
+              <Grid item xs={12} sm={6} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <PhoneIcon color="primary" fontSize="small" />
+                <Typography variant="body2">
+                  <strong>ජංගම දුරකථනය:</strong>{" "}
+                  {member.memberDetails.mobile ? (
+                    <a
+                      href={`tel:${String(member.memberDetails.mobile).replace(/[\s-]/g, "")}`}
+                      style={{ color: "inherit", textDecoration: "none", letterSpacing: "0.02em" }}
+                    >
+                      {formatPhoneNumber(member.memberDetails.mobile)}
+                    </a>
+                  ) : (
+                    "-"
+                  )}
+                </Typography>
+              </Grid>
+              <Grid item xs={12} sm={6} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <WhatsAppIcon fontSize="small" sx={{ color: "#25D366" }} />
+                <Typography variant="body2" sx={{ letterSpacing: "0.02em" }}>
+                  <strong>WhatsApp:</strong> {formatPhoneNumber(member.memberDetails.whatsApp)}
+                </Typography>
+              </Grid>
+            </Grid>
+          </>
+        )}
       </Paper>
       {member.membershipStanding && member.membershipStanding.standing !== "active" && (
         <Alert
