@@ -564,6 +564,9 @@ export default function MonthlyReport() {
     )
   }
 
+  const openingCashOnHand = Number(reportData?.totals?.periodStartCashOnHand || 0)
+  const totalIncomeWithOpeningCash = Number(reportData?.totals?.totalIncome || 0) + openingCashOnHand
+
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
@@ -947,6 +950,24 @@ export default function MonthlyReport() {
                             </TableRow>
                           </TableHead>
                           <TableBody>
+                            <TableRow sx={{ backgroundColor: "#f1f8e9" }}>
+                              <TableCell>
+                                <Chip
+                                  label="පෙර අත ඉතිරිය"
+                                  color="success"
+                                  variant="outlined"
+                                  size="small"
+                                />
+                              </TableCell>
+                              <TableCell>
+                                <Typography variant="body2">
+                                  පෙර කාල සීමාවෙන් ඉදිරියට ගෙන ආ අත ඉතිරි මුදල
+                                </Typography>
+                              </TableCell>
+                              <TableCell align="right" sx={{ fontWeight: "bold", color: "#2e7d32" }}>
+                                {formatCurrency(openingCashOnHand)}
+                              </TableCell>
+                            </TableRow>
                             {reportData.incomes.map((income, index) => (
                               <TableRow key={income._id || index}>
                                 <TableCell>
@@ -976,9 +997,18 @@ export default function MonthlyReport() {
                             ))}
                             <TableRow sx={{ backgroundColor: "#f5f5f5" }}>
                               <TableCell sx={{ fontWeight: "bold", fontStyle: "italic" }}></TableCell>
-                              <TableCell sx={{ fontWeight: "bold" }}>මුළු ආදායම</TableCell>
-                              <TableCell align="right" sx={{ fontWeight: "bold", fontSize: "1.1em" }}>
+                              <TableCell sx={{ fontWeight: "bold" }}>කාල සීමාවේ මුළු ආදායම</TableCell>
+                              <TableCell align="right" sx={{ fontWeight: "bold" }}>
                                 {formatCurrency(reportData.totals.totalIncome)}
+                              </TableCell>
+                            </TableRow>
+                            <TableRow sx={{ backgroundColor: "#e8f5e8" }}>
+                              <TableCell sx={{ fontWeight: "bold", fontStyle: "italic" }}></TableCell>
+                              <TableCell sx={{ fontWeight: "bold", color: "#2e7d32" }}>
+                                මුළු එකතුව (පෙර අත ඉතිරිය සහිතව)
+                              </TableCell>
+                              <TableCell align="right" sx={{ fontWeight: "bold", fontSize: "1.1em", color: "#2e7d32" }}>
+                                {formatCurrency(totalIncomeWithOpeningCash)}
                               </TableCell>
                             </TableRow>
                           </TableBody>
@@ -1174,10 +1204,15 @@ export default function MonthlyReport() {
                       {[
                         {
                           title: "ප්‍රවර්ගය අනුව ආදායම් සාරාංශය",
-                          rows: summarizeByCategory(reportData.incomes),
+                          rows: [
+                            { category: "පෙර මාසයේ අත ඉතිරි මුදල", amount: openingCashOnHand },
+                            ...summarizeByCategory(reportData.incomes),
+                          ],
                           emptyText: "මෙම කාල සීමාව තුළ ආදායම් වාර්තා නොමැත",
-                          totalLabel: "මුළු ආදායම",
-                          totalAmount: reportData.totals.totalIncome,
+                          subtotalLabel: "කාල සීමාවේ මුළු ආදායම",
+                          subtotalAmount: reportData.totals.totalIncome,
+                          totalLabel: "මුළු එකතුව (පෙර අත ඉතිරිය සහිතව)",
+                          totalAmount: totalIncomeWithOpeningCash,
                         },
                         {
                           title: "ප්‍රවර්ගය අනුව වියදම් සාරාංශය",
@@ -1213,6 +1248,16 @@ export default function MonthlyReport() {
                                   </td>
                                 </tr>
                               )}
+                              {section.subtotalLabel && (
+                                <tr>
+                                  <td colSpan={2} style={{ textAlign: "right", fontWeight: 600 }}>
+                                    {section.subtotalLabel}
+                                  </td>
+                                  <td className="laser-amount" style={{ fontWeight: 600 }}>
+                                    {formatCurrency(section.subtotalAmount)}
+                                  </td>
+                                </tr>
+                              )}
                               <tr className="laser-total-row">
                                 <td colSpan={2} style={{ textAlign: "right" }}>
                                   {section.totalLabel}
@@ -1239,6 +1284,13 @@ export default function MonthlyReport() {
                             </tr>
                           </thead>
                           <tbody>
+                            <tr>
+                              <td style={{ textAlign: "center" }}>-</td>
+                              <td>{formatDate(reportData.period.startDate)}</td>
+                              <td>පෙර අත ඉතිරිය</td>
+                              <td>පෙර කාල සීමාවෙන් ඉදිරියට ගෙන ආ අත ඉතිරි මුදල</td>
+                              <td className="laser-amount">{formatCurrency(openingCashOnHand)}</td>
+                            </tr>
                             {reportData.incomes.length > 0 ? (
                               reportData.incomes.map((income, index) => (
                                 <tr key={income._id || index}>
@@ -1263,11 +1315,19 @@ export default function MonthlyReport() {
                                 </td>
                               </tr>
                             )}
+                            <tr>
+                              <td colSpan={4} style={{ textAlign: "right", fontWeight: 600 }}>
+                                කාල සීමාවේ මුළු ආදායම
+                              </td>
+                              <td className="laser-amount" style={{ fontWeight: 600 }}>
+                                {formatCurrency(reportData.totals.totalIncome)}
+                              </td>
+                            </tr>
                             <tr className="laser-total-row">
                               <td colSpan={4} style={{ textAlign: "right" }}>
-                                මුළු ආදායම
+                                මුළු එකතුව (පෙර අත ඉතිරිය සහිතව)
                               </td>
-                              <td className="laser-amount">{formatCurrency(reportData.totals.totalIncome)}</td>
+                              <td className="laser-amount">{formatCurrency(totalIncomeWithOpeningCash)}</td>
                             </tr>
                           </tbody>
                         </table>
