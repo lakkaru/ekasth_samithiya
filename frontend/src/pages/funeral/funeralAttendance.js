@@ -400,7 +400,7 @@ export default function FuneralAttendance() {
                 </MenuItem>
                 {availableFunerals.map((funeral) => (
                   <MenuItem key={funeral._id} value={funeral._id}>
-                    {formatDate(funeral.date)} - {getDeceasedName(funeral)} ({funeral.member_id?.area} {funeral.member_id?.name})
+                    {formatDate(funeral.date)} - {getDeceasedName(funeral)} ({funeral.member_id?.member_id ? `#${funeral.member_id.member_id} - ` : ""}{funeral.member_id?.name}{funeral.member_id?.area ? `, ${funeral.member_id.area}` : ""})
                   </MenuItem>
                 ))}
               </Select>
@@ -455,7 +455,9 @@ export default function FuneralAttendance() {
                   <Typography><strong>මියගත් අයගේ නම:</strong> {getDeceasedName(currentFuneral)}</Typography>
                 </Grid>
                 <Grid item xs={12} sm={6}>
-                  <Typography><strong>සාමාජිකයා:</strong> {currentFuneral.member_id?.name}</Typography>
+                  <Typography>
+                    <strong>සාමාජිකයා:</strong> {currentFuneral.member_id?.member_id ? `#${currentFuneral.member_id.member_id} - ` : ""}{currentFuneral.member_id?.name}
+                  </Typography>
                 </Grid>
                 <Grid item xs={12} sm={6}>
                   <Typography><strong>ප්‍රදේශය:</strong> {currentFuneral.member_id?.area}</Typography>

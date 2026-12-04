@@ -381,7 +381,7 @@ export default function FuneralWorkAttendance() {
                 </MenuItem>
                 {availableFunerals.map((funeral) => (
                   <MenuItem key={funeral._id} value={funeral._id}>
-                    {formatDate(funeral.date)} - {getDeceasedName(funeral)} ({funeral.member_id?.area} {funeral.member_id?.name})
+                    {formatDate(funeral.date)} - {getDeceasedName(funeral)} ({funeral.member_id?.member_id ? `#${funeral.member_id.member_id} - ` : ""}{funeral.member_id?.name}{funeral.member_id?.area ? `, ${funeral.member_id.area}` : ""})
                   </MenuItem>
                 ))}
               </Select>
@@ -417,10 +417,133 @@ export default function FuneralWorkAttendance() {
                     <Typography><strong>මියගත් අයගේ නම:</strong> {getDeceasedName(selectedFuneral)}</Typography>
                   </Grid>
                   <Grid item xs={12} sm={6}>
-                    <Typography><strong>සාමාජිකයා:</strong> {selectedFuneral.member_id?.name}</Typography>
+                    <Typography>
+                      <strong>සාමාජිකයා:</strong> {selectedFuneral.member_id?.member_id ? `#${selectedFuneral.member_id.member_id} - ` : ""}{selectedFuneral.member_id?.name}
+                    </Typography>
                   </Grid>
                   <Grid item xs={12} sm={6}>
                     <Typography><strong>ප්‍රදේශය:</strong> {selectedFuneral.member_id?.area}</Typography>
+                  </Grid>
+                </Grid>
+              </CardContent>
+            </Card>
+
+            {/* Summary */}
+            <Card sx={{ mb: 3 }}>
+              <CardContent>
+                <Typography variant="h6" gutterBottom>
+                  සාරාංශය
+                </Typography>
+                <Grid container spacing={2}>
+                  <Grid item xs={12} sm={4}>
+                    <Typography>
+                      <strong>සුසන භූමි - පැමිණි:</strong> {Object.values(cemeteryAttendance).filter(Boolean).length}
+                    </Typography>
+                  </Grid>
+                  <Grid item xs={12} sm={4}>
+                    <Typography>
+                      <strong>සුසන භූමි - නොපැමිණි:</strong> {cemeteryWorkAbsents.length}
+                    </Typography>
+                  </Grid>
+                  <Grid item xs={12} sm={4}>
+                    <Typography>
+                      <strong>මුළු සුසන භූමි:</strong> {selectedFuneral.cemeteryAssignments?.length || 0}
+                    </Typography>
+                  </Grid>
+                  <Grid item xs={12} sm={4}>
+                    <Typography>
+                      <strong>අවමංගල්‍ය - පැමිණි:</strong> {Object.values(funeralAttendance).filter(Boolean).length}
+                    </Typography>
+                  </Grid>
+                  <Grid item xs={12} sm={4}>
+                    <Typography>
+                      <strong>අවමංගල්‍ය - නොපැමිණි:</strong> {funeralWorkAbsents.length}
+                    </Typography>
+                  </Grid>
+                  <Grid item xs={12} sm={4}>
+                    <Typography>
+                      <strong>මුළු අවමංගල්‍ය:</strong> {selectedFuneral.funeralAssignments?.length || 0}
+                    </Typography>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <Typography sx={{ mt: 2 }}>
+                      <strong>මුළු නොපැමිණි සාමාජිකයන්:</strong> {funeralWorkAbsents.length + cemeteryWorkAbsents.length}
+                    </Typography>
+                    <Typography color="error" sx={{ fontSize: '0.9rem' }}>
+                      <strong>අවමංගල්‍ය කටයුතු දඩ:</strong> රු. {fineAmounts.funeralWorkFine.toLocaleString()} × {funeralWorkAbsents.length} = රු. {(funeralWorkAbsents.length * fineAmounts.funeralWorkFine).toLocaleString()}
+                    </Typography>
+                    <Typography color="error" sx={{ fontSize: '0.9rem' }}>
+                      <strong>සුසන භූමි කටයුතු දඩ:</strong> රු. {fineAmounts.cemeteryWorkFine.toLocaleString()} × {cemeteryWorkAbsents.length} = රු. {(cemeteryWorkAbsents.length * fineAmounts.cemeteryWorkFine).toLocaleString()}
+                    </Typography>
+                    <Typography color="error" sx={{ fontSize: '1rem', fontWeight: 'bold' }}>
+                      <strong>මුළු දඩ මුදල:</strong> රු. {((funeralWorkAbsents.length * fineAmounts.funeralWorkFine) + (cemeteryWorkAbsents.length * fineAmounts.cemeteryWorkFine)).toLocaleString()}
+                    </Typography>
+
+                    {cemeteryWorkAbsents.length > 0 && (
+                      <>
+                        <Typography variant="subtitle1" sx={{ mt: 2, mb: 1, color: 'error.main', fontWeight: 600 }}>
+                          සුසන භූමි කටයුතු දඩ ගෙවන සාමාජිකයන් ({cemeteryWorkAbsents.length})
+                        </Typography>
+                        <Box sx={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: 1,
+                          maxHeight: '150px',
+                          overflowY: 'auto',
+                          p: 1.5,
+                          border: '1px solid',
+                          borderColor: 'error.main',
+                          borderRadius: 1,
+                          bgcolor: '#ffebee'
+                        }}>
+                          {[...cemeteryWorkAbsents]
+                            .sort((a, b) => Number(a) - Number(b))
+                            .map(memberId => (
+                              <Chip
+                                key={`cem-${memberId}`}
+                                label={`${memberId} (රු.${fineAmounts.cemeteryWorkFine.toLocaleString()})`}
+                                size="small"
+                                color="error"
+                                variant="outlined"
+                                sx={{ fontSize: '0.75rem' }}
+                              />
+                            ))}
+                        </Box>
+                      </>
+                    )}
+
+                    {funeralWorkAbsents.length > 0 && (
+                      <>
+                        <Typography variant="subtitle1" sx={{ mt: 2, mb: 1, color: 'error.main', fontWeight: 600 }}>
+                          අවමංගල්‍ය කටයුතු දඩ ගෙවන සාමාජිකයන් ({funeralWorkAbsents.length})
+                        </Typography>
+                        <Box sx={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: 1,
+                          maxHeight: '150px',
+                          overflowY: 'auto',
+                          p: 1.5,
+                          border: '1px solid',
+                          borderColor: 'error.main',
+                          borderRadius: 1,
+                          bgcolor: '#ffebee'
+                        }}>
+                          {[...funeralWorkAbsents]
+                            .sort((a, b) => Number(a) - Number(b))
+                            .map(memberId => (
+                              <Chip
+                                key={`fun-${memberId}`}
+                                label={`${memberId} (රු.${fineAmounts.funeralWorkFine.toLocaleString()})`}
+                                size="small"
+                                color="error"
+                                variant="outlined"
+                                sx={{ fontSize: '0.75rem' }}
+                              />
+                            ))}
+                        </Box>
+                      </>
+                    )}
                   </Grid>
                 </Grid>
               </CardContent>
@@ -505,61 +628,6 @@ export default function FuneralWorkAttendance() {
                 </CardContent>
               </Card>
             )}
-
-            {/* Summary */}
-            <Card sx={{ mb: 3 }}>
-              <CardContent>
-                <Typography variant="h6" gutterBottom>
-                  සාරාංශය
-                </Typography>
-                <Grid container spacing={2}>
-                  <Grid item xs={12} sm={4}>
-                    <Typography>
-                      <strong>සුසන භූමි - පැමිණි:</strong> {Object.values(cemeteryAttendance).filter(Boolean).length}
-                    </Typography>
-                  </Grid>
-                  <Grid item xs={12} sm={4}>
-                    <Typography>
-                      <strong>සුසන භූමි - නොපැමිණි:</strong> {cemeteryWorkAbsents.length}
-                    </Typography>
-                  </Grid>
-                  <Grid item xs={12} sm={4}>
-                    <Typography>
-                      <strong>මුළු සුසන භූමි:</strong> {selectedFuneral.cemeteryAssignments?.length || 0}
-                    </Typography>
-                  </Grid>
-                  <Grid item xs={12} sm={4}>
-                    <Typography>
-                      <strong>අවමංගල්‍ය - පැමිණි:</strong> {Object.values(funeralAttendance).filter(Boolean).length}
-                    </Typography>
-                  </Grid>
-                  <Grid item xs={12} sm={4}>
-                    <Typography>
-                      <strong>අවමංගල්‍ය - නොපැමිණි:</strong> {funeralWorkAbsents.length}
-                    </Typography>
-                  </Grid>
-                  <Grid item xs={12} sm={4}>
-                    <Typography>
-                      <strong>මුළු අවමංගල්‍ය:</strong> {selectedFuneral.funeralAssignments?.length || 0}
-                    </Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography sx={{ mt: 2 }}>
-                      <strong>මුළු නොපැමිණි සාමාජිකයන්:</strong> {funeralWorkAbsents.length + cemeteryWorkAbsents.length}
-                    </Typography>
-                    <Typography color="error" sx={{ fontSize: '0.9rem' }}>
-                      <strong>අවමංගල්‍ය කටයුතු දඩ:</strong> රු. {fineAmounts.funeralWorkFine.toLocaleString()} × {funeralWorkAbsents.length} = රු. {(funeralWorkAbsents.length * fineAmounts.funeralWorkFine).toLocaleString()}
-                    </Typography>
-                    <Typography color="error" sx={{ fontSize: '0.9rem' }}>
-                      <strong>සුසන භූමි කටයුතු දඩ:</strong> රු. {fineAmounts.cemeteryWorkFine.toLocaleString()} × {cemeteryWorkAbsents.length} = රු. {(cemeteryWorkAbsents.length * fineAmounts.cemeteryWorkFine).toLocaleString()}
-                    </Typography>
-                    <Typography color="error" sx={{ fontSize: '1rem', fontWeight: 'bold' }}>
-                      <strong>මුළු දඩ මුදල:</strong> රු. {((funeralWorkAbsents.length * fineAmounts.funeralWorkFine) + (cemeteryWorkAbsents.length * fineAmounts.cemeteryWorkFine)).toLocaleString()}
-                    </Typography>
-                  </Grid>
-                </Grid>
-              </CardContent>
-            </Card>
 
             {/* Save Button */}
             {isViceSecretary && (

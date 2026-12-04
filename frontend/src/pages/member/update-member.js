@@ -11,6 +11,7 @@ import {
   CircularProgress,
   Paper,
   Divider,
+  Chip,
 } from "@mui/material"
 import DependentForm from "../../components/member/DependentForm"
 import PaidFreeYearsSection from "../../components/member/PaidFreeYearsSection"
@@ -107,6 +108,8 @@ export default function UpdateMember() {
     savedJoiningFee: 0,
     due2023: 0,
     joined_date: null,
+    dateOfDeath: null,
+    deactivated_at: null,
   })
   const [paidFreeAnnualFee, setPaidFreeAnnualFee] = useState(15000)
 
@@ -163,6 +166,8 @@ export default function UpdateMember() {
       savedJoiningFee: Number(member.joiningFee || 0),
       due2023: Number(member.due2023 || 0),
       joined_date: member.joined_date || null,
+      dateOfDeath: safeDateParse(member.dateOfDeath),
+      deactivated_at: safeDateParse(member.deactivated_at),
     })
 
     if (member.dependents && member.dependents.length > 0) {
@@ -340,6 +345,8 @@ export default function UpdateMember() {
       savedJoiningFee: 0,
       due2023: 0,
       joined_date: null,
+      dateOfDeath: null,
+      deactivated_at: null,
     })
     setDependents([{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }])
     setMemberFound(false)
@@ -428,14 +435,15 @@ export default function UpdateMember() {
     try {
       // Filter out empty dependents
       const validDependents = dependents.filter(d => d.name && d.relationship && d.birthday)
+      const { dateOfDeath, deactivated_at, ...editableMemberData } = memberData
 
       const submitData = {
-        ...memberData,
-        birthday: memberData.birthday ? memberData.birthday.format("YYYY-MM-DD") : null,
-        joiningReferenceDate: memberData.joiningReferenceDate
-          ? memberData.joiningReferenceDate.format("YYYY-MM-DD")
+        ...editableMemberData,
+        birthday: editableMemberData.birthday ? editableMemberData.birthday.format("YYYY-MM-DD") : null,
+        joiningReferenceDate: editableMemberData.joiningReferenceDate
+          ? editableMemberData.joiningReferenceDate.format("YYYY-MM-DD")
           : null,
-        joiningExtraMonths: Number(memberData.joiningExtraMonths) || 0,
+        joiningExtraMonths: Number(editableMemberData.joiningExtraMonths) || 0,
         siblingsCount: getSiblingsCount(), // Auto-calculated from dependents
         dependents: validDependents.map(d => ({
           ...d,
@@ -559,6 +567,19 @@ export default function UpdateMember() {
 
           {memberFound && (
             <Grid2 container spacing={3}>
+              {memberData.dateOfDeath ? (
+                <Grid2 size={12}>
+                  <Alert severity="error">
+                    මෙම සාමාජිකයා මියගොස් ඇත — මරණ දිනය: {memberData.dateOfDeath.format("YYYY-MM-DD")}
+                  </Alert>
+                </Grid2>
+              ) : memberData.deactivated_at ? (
+                <Grid2 size={12}>
+                  <Alert severity="warning">
+                    මෙම සාමාජිකත්වය අක්‍රීය කර ඇත — දිනය: {memberData.deactivated_at.format("YYYY-MM-DD")}
+                  </Alert>
+                </Grid2>
+              ) : null}
               {/* Member fields */}
               <Grid2 size={{ xs: 12, sm: 6 }}>
                 <TextField
@@ -858,41 +879,57 @@ export default function UpdateMember() {
               </Grid2>
 
               {/* Dependents section */}
-              <Grid2 size={12}>
-                <Box sx={{ mt: 3, mb: 2, p: 2, border: "1px solid #eee", borderRadius: 2, background: "#f9f9f9" }}>
-                  <Typography variant="h6" sx={{ mb: 2 }}>
-                    යැපෙන්නන් {getSiblingsCount() > 0 && `(සහෝදර සහෝදරියන්: ${getSiblingsCount()})`}
-                  </Typography>
-                  {dependents.map((dep, idx) => (
-                    <DependentForm
-                      key={idx}
-                      dependent={dep}
-                      onChange={e => {
-                        const { name, value } = e.target
-                        setDependents(prev => prev.map((d, i) => {
-                          if (i === idx) {
-                            // Handle date fields specially
-                            if (name === "birthday" || name === "dateOfDeath") {
-                              return { ...d, [name]: value } // value is already a dayjs object or null
-                            }
-                            return { ...d, [name]: value }
-                          }
-                          return d
-                        }))
-                      }}
-                      onRemove={() => setDependents(prev => prev.filter((_, i) => i !== idx))}
-                      showRemove={dependents.length > 1}
-                    />
-                  ))}
-                  <Button
-                    variant="outlined"
-                    onClick={() => setDependents(prev => ([...prev, { name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }]))}
-                    sx={{ mt: 1 }}
-                  >
-                    තවත් අයෙකු එක් කරන්න
-                  </Button>
-                </Box>
-              </Grid2>
+              {(() => {
+                const deceasedDependentsCount = dependents.filter(dep => Boolean(dep.dateOfDeath)).length
+                return (
+                  <Grid2 size={12}>
+                    <Box sx={{ mt: 3, mb: 2, p: 2, border: "1px solid #eee", borderRadius: 2, background: "#f9f9f9" }}>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap", mb: 2 }}>
+                        <Typography variant="h6">
+                          යැපෙන්නන් {getSiblingsCount() > 0 && `(සහෝදර සහෝදරියන්: ${getSiblingsCount()})`}
+                        </Typography>
+                        {deceasedDependentsCount > 0 && (
+                          <Chip
+                            size="small"
+                            color="error"
+                            label={`මියගිය: ${deceasedDependentsCount}`}
+                            sx={{ fontWeight: 600 }}
+                          />
+                        )}
+                      </Box>
+                      {dependents.map((dep, idx) => (
+                        <DependentForm
+                          key={idx}
+                          dependent={dep}
+                          showDateOfDeath={true}
+                          onChange={e => {
+                            const { name, value } = e.target
+                            setDependents(prev => prev.map((d, i) => {
+                              if (i === idx) {
+                                // Handle date fields specially
+                                if (name === "birthday" || name === "dateOfDeath") {
+                                  return { ...d, [name]: value } // value is already a dayjs object or null
+                                }
+                                return { ...d, [name]: value }
+                              }
+                              return d
+                            }))
+                          }}
+                          onRemove={() => setDependents(prev => prev.filter((d, i) => i !== idx || Boolean(d.dateOfDeath)))}
+                          showRemove={dependents.length > 1}
+                        />
+                      ))}
+                      <Button
+                        variant="outlined"
+                        onClick={() => setDependents(prev => ([...prev, { name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }]))}
+                        sx={{ mt: 1 }}
+                      >
+                        තවත් අයෙකු එක් කරන්න
+                      </Button>
+                    </Box>
+                  </Grid2>
+                )
+              })()}
 
               {/* Submit Buttons */}
               <Grid2 size={12} sx={{ textAlign: "center", paddingTop: "20px" }}>

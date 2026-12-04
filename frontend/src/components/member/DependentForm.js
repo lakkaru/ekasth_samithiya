@@ -1,5 +1,5 @@
 import React, { useState } from "react"
-import { Box, Button, TextField, MenuItem, Grid, Typography } from "@mui/material"
+import { Box, Button, TextField, MenuItem, Grid, Typography, Chip } from "@mui/material"
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers"
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
 import dayjs from "dayjs"
@@ -8,9 +8,27 @@ const relationshipOptions = [
   "පියා", "මව", "බිරිඳ", "සැමියා", "දුව", "පුතා", "සහෝදරයා", "සහෝදරිය", "කලත්‍රයාගේ පියා", "කලත්‍රයාගේ මව", "වෙනත්"
 ]
 
-export default function DependentForm({ dependent, onChange, onRemove, showRemove }) {
+export default function DependentForm({ dependent, onChange, onRemove, showRemove, showDateOfDeath = false }) {
+  const isDeceased = Boolean(dependent.dateOfDeath)
+
   return (
-    <Box sx={{ border: "1px solid #eee", borderRadius: 2, p: 2, mb: 2, background: "#fafafa" }}>
+    <Box
+      sx={{
+        border: isDeceased ? "1px solid #ef9a9a" : "1px solid #eee",
+        borderRadius: 2,
+        p: 2,
+        mb: 2,
+        background: isDeceased ? "#fff5f5" : "#fafafa",
+      }}
+    >
+      {isDeceased && (
+        <Chip
+          label={`මියගොස් ඇත — ${dayjs(dependent.dateOfDeath).format("YYYY-MM-DD")}`}
+          color="error"
+          size="small"
+          sx={{ mb: 1.5, fontWeight: 600 }}
+        />
+      )}
       <Grid container spacing={2}>
         <Grid item xs={12} sm={6}>
           <TextField
@@ -59,18 +77,23 @@ export default function DependentForm({ dependent, onChange, onRemove, showRemov
             placeholder="123456789V හෝ 123456789012"
           />
         </Grid>
-        {/* <Grid item xs={12} sm={6}>
-          <LocalizationProvider dateAdapter={AdapterDayjs}>
-            <DatePicker
-              label="මරණ දිනය"
-              value={dependent.dateOfDeath}
-              onChange={date => onChange({ target: { name: "dateOfDeath", value: date } })}
-              format="YYYY-MM-DD"
-              slotProps={{ textField: { fullWidth: true } }}
-            />
-          </LocalizationProvider>
-        </Grid> */}
-        {showRemove && (
+        {showDateOfDeath && (
+          <Grid item xs={12} sm={6}>
+            <LocalizationProvider dateAdapter={AdapterDayjs}>
+              <DatePicker
+                label="මරණ දිනය"
+                value={dependent.dateOfDeath}
+                onChange={date => onChange({ target: { name: "dateOfDeath", value: date } })}
+                format="YYYY-MM-DD"
+                slotProps={{
+                  textField: { fullWidth: true },
+                  field: { clearable: true },
+                }}
+              />
+            </LocalizationProvider>
+          </Grid>
+        )}
+        {showRemove && !isDeceased && (
           <Grid item xs={12}>
             <Button color="error" variant="outlined" onClick={onRemove} sx={{ mt: 1 }}>
               ඉවත් කරන්න

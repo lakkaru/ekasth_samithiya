@@ -3000,16 +3000,24 @@ exports.updateMember = async (req, res) => {
 
     // Handle dependents update
     let dependentIds = [];
+    const preserveDeceasedOrDelete = async (depId) => {
+      const existingDep = await Dependant.findById(depId);
+      if (existingDep && existingDep.dateOfDeath) {
+        dependentIds.push(existingDep._id);
+      } else {
+        await Dependant.findByIdAndDelete(depId);
+      }
+    };
 
     if (dependents && Array.isArray(dependents) && dependents.length > 0) {
       const validDependents = dependents.filter(dep => dep.name && dep.relationship && dep.birthday);
 
-      // Remove existing dependents that are not in the update
+      // Remove existing dependents that are not in the update (preserve deceased dependents)
       if (existingMember.dependents && existingMember.dependents.length > 0) {
         for (const existingDepId of existingMember.dependents) {
           const stillExists = validDependents.find(dep => dep._id && dep._id.toString() === existingDepId.toString());
           if (!stillExists) {
-            await Dependant.findByIdAndDelete(existingDepId);
+            await preserveDeceasedOrDelete(existingDepId);
           }
         }
       }
@@ -3047,10 +3055,10 @@ exports.updateMember = async (req, res) => {
         }
       }
     } else {
-      // No dependents provided, remove existing ones
+      // No dependents provided, remove existing living ones (preserve deceased dependents)
       if (existingMember.dependents && existingMember.dependents.length > 0) {
         for (const existingDepId of existingMember.dependents) {
-          await Dependant.findByIdAndDelete(existingDepId);
+          await preserveDeceasedOrDelete(existingDepId);
         }
       }
     }
