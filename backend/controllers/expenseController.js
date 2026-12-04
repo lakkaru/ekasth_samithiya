@@ -1,4 +1,5 @@
 const Expense = require("../models/Expense");
+const { buildSriLankaDateRange } = require("../utils/dateRangeHelper");
 
 // Add a new expense
 exports.addExpense = async (req, res) => {
@@ -123,14 +124,9 @@ exports.getExpenses = async (req, res) => {
       filter.category = category;
     }
 
-    if (startDate || endDate) {
-      filter.date = {};
-      if (startDate) {
-        filter.date.$gte = new Date(startDate);
-      }
-      if (endDate) {
-        filter.date.$lte = new Date(endDate);
-      }
+    const dateRange = buildSriLankaDateRange(startDate, endDate);
+    if (dateRange) {
+      filter.date = dateRange;
     }
 
     // Calculate pagination
@@ -180,14 +176,9 @@ exports.getExpenseSummary = async (req, res) => {
 
     // Build filter query
     let filter = {};
-    if (startDate || endDate) {
-      filter.date = {};
-      if (startDate) {
-        filter.date.$gte = new Date(startDate);
-      }
-      if (endDate) {
-        filter.date.$lte = new Date(endDate);
-      }
+    const dateRange = buildSriLankaDateRange(startDate, endDate);
+    if (dateRange) {
+      filter.date = dateRange;
     }
 
     // Get summary by category
@@ -401,14 +392,9 @@ exports.getAllExpenses = async (req, res) => {
       filter.category = category;
     }
 
-    if (startDate || endDate) {
-      filter.date = {};
-      if (startDate) {
-        filter.date.$gte = new Date(startDate);
-      }
-      if (endDate) {
-        filter.date.$lte = new Date(endDate);
-      }
+    const dateRange = buildSriLankaDateRange(startDate, endDate);
+    if (dateRange) {
+      filter.date = dateRange;
     }
 
     // Get all expenses without pagination

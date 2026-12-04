@@ -1,6 +1,7 @@
 const Income = require('../models/Income')
 const MembershipPayment = require('../models/MembershipPayment')
 const FinePayment = require('../models/FinePayment')
+const { buildSriLankaDateRange } = require('../utils/dateRangeHelper')
 
 // Add new income
 const addIncome = async (req, res) => {
@@ -99,12 +100,9 @@ const getIncomes = async (req, res) => {
     
     let dateFilter = {}
     
-    // Date range filter
+    // Normalize date range to full Sri Lanka calendar days
     if (startDate && endDate) {
-      dateFilter.date = {
-        $gte: new Date(startDate),
-        $lte: new Date(endDate)
-      }
+      dateFilter.date = buildSriLankaDateRange(startDate, endDate)
     }
 
     // Get other incomes (service, financial, donations, etc.)
@@ -377,10 +375,7 @@ const getIncomeStats = async (req, res) => {
     
     let matchFilter = {}
     if (startDate && endDate) {
-      matchFilter.date = {
-        $gte: new Date(startDate),
-        $lte: new Date(endDate)
-      }
+      matchFilter.date = buildSriLankaDateRange(startDate, endDate)
     }
 
     const stats = await Income.aggregate([

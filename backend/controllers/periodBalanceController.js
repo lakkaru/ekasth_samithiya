@@ -1,4 +1,5 @@
 const PeriodBalance = require('../models/PeriodBalance')
+const { toSriLankaDayStart, toSriLankaDayEnd } = require('../utils/dateRangeHelper')
 
 // Get the last period balance before a specific date
 const getLastBalance = async (req, res) => {
@@ -13,8 +14,9 @@ const getLastBalance = async (req, res) => {
       })
     }
 
+    const cutoffDate = toSriLankaDayStart(beforeDate) || new Date(beforeDate)
     const lastBalance = await PeriodBalance.findOne({
-      periodEndDate: { $lt: new Date(beforeDate) }
+      periodEndDate: { $lt: cutoffDate }
     }).sort({ periodEndDate: -1 }).limit(1)
 
     if (!lastBalance) {
@@ -66,16 +68,23 @@ const saveBalance = async (req, res) => {
       })
     }
 
-    // Update or create balance record
+    const normalizedStart = toSriLankaDayStart(periodStartDate) || new Date(periodStartDate)
+    const normalizedEnd = toSriLankaDayEnd(periodEndDate) || new Date(periodEndDate)
+    const endDayStart = toSriLankaDayStart(periodEndDate) || normalizedEnd
+
+    // Update or create balance record using Sri Lanka calendar-day bounds
     const balance = await PeriodBalance.findOneAndUpdate(
-      { periodEndDate: new Date(periodEndDate) },
+      { periodEndDate: { $gte: endDayStart, $lte: normalizedEnd } },
       {
-        periodStartDate: new Date(periodStartDate),
-        endingCashOnHand: parseFloat(endingCashOnHand),
-        endingBankDeposit: parseFloat(endingBankDeposit),
-        totalIncome: parseFloat(totalIncome || 0),
-        totalExpense: parseFloat(totalExpense || 0),
-        netCashFlow: parseFloat(netCashFlow || 0)
+        $set: {
+          periodStartDate: normalizedStart,
+          periodEndDate: normalizedEnd,
+          endingCashOnHand: parseFloat(endingCashOnHand),
+          endingBankDeposit: parseFloat(endingBankDeposit),
+          totalIncome: parseFloat(totalIncome || 0),
+          totalExpense: parseFloat(totalExpense || 0),
+          netCashFlow: parseFloat(netCashFlow || 0)
+        }
       },
       { 
         new: true, 
