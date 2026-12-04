@@ -222,6 +222,7 @@ exports.saveCommonWorkAttendance = async (req, res) => {
                 eventId: existingWork._id,
                 eventType: "common-work",
                 amount: commonWorkFineAmount,
+                date: existingWork.date,
               }
             }
           }
@@ -281,6 +282,7 @@ exports.saveCommonWorkAttendance = async (req, res) => {
                 eventId: savedWork._id,
                 eventType: "common-work",
                 amount: commonWorkFineAmount,
+                date: savedWork.date,
               }
             }
           }

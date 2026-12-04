@@ -831,6 +831,7 @@ export default function FullDetails() {
                 footerRow={footerRow}
                 headingAlignment={"left"}
                 dataAlignment={"left"}
+                hidePagination={true}
               />
             </Paper>
           </Box>

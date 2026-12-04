@@ -73,7 +73,7 @@ async function updateMemberAbsents(absentArray) {
   );
 }
 
-async function applyFines(updatedMembers, meetingId) {
+async function applyFines(updatedMembers, meetingId, meetingDate) {
   if (!updatedMembers || updatedMembers.length === 0) return;
   const { meetingAbsentFine } = await getFineSettings();
 
@@ -98,7 +98,7 @@ async function applyFines(updatedMembers, meetingId) {
                 eventId: meetingId,
                 eventType: "meeting",
                 amount: meetingAbsentFine,
-                date: new Date(),
+                date: meetingDate || new Date(),
               },
             },
           }
@@ -188,6 +188,7 @@ async function recalculateAttendanceForMembers(memberIds, currentMeetingId, acti
                     eventId: meeting._id,
                     eventType: "meeting",
                     amount: meetingAbsentFine,
+                    date: meeting.date,
                   },
                 },
               }
@@ -452,7 +453,7 @@ exports.saveAttendance = async (req, res) => {
       const updatedMembers = await updateMemberAbsents(absentArray);
 
       // Apply fines based on meetingAbsents and meetingId
-      await applyFines(updatedMembers, meetingId);
+      await applyFines(updatedMembers, meetingId, newMeeting.date);
     }
 
     res.status(200).json({ 

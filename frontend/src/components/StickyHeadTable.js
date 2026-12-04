@@ -110,11 +110,13 @@ export default function StickyHeadTable({
             </TableRow>
           </TableHead>
           <TableBody>
-            {data
-              .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
-              .map((row, index) => {
+            {(hidePagination
+              ? data
+              : data.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
+            ).map((row, index) => {
                 const hasFooter = Boolean(footerRow) || (Array.isArray(footerRows) && footerRows.length > 0)
-                const isLastRow = !hasFooter && page * rowsPerPage + index + 1 === data.length
+                const absoluteIndex = hidePagination ? index : page * rowsPerPage + index
+                const isLastRow = !hasFooter && absoluteIndex + 1 === data.length
                 const isTotalStyled = isLastRow && totalRow
                 return (
                   <TableRow

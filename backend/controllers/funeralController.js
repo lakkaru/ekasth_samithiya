@@ -381,7 +381,8 @@ exports.updateFuneralAbsents = async (req, res) => {
                     fines: {
                       eventId: funeral_id,
                       eventType: "funeral",
-                      amount: funeralAttendanceFine
+                      amount: funeralAttendanceFine,
+                      date: currentFuneral.date
                     }
                   }
                 }
@@ -496,10 +497,11 @@ exports.updateMemberExtraDueFines = async (req, res) => {
         message: "මෙම සාමාජිකයා අතිරේක ආධාර ගෙවීමෙන් නිදහස් කර ඇත.",
       });
     }
-    //het funeral object id
-    const eventId = await Funeral.findOne({
+    // Get funeral object id and date
+    const funeralDoc = await Funeral.findOne({
       deceased_id: dueData.deceased_id,
-    }).select("_id");
+    }).select("_id date");
+    const eventId = funeralDoc?._id;
     //update funeral for extraDue members
     const updatedFuneral = await Funeral.findByIdAndUpdate(eventId, {
       $addToSet: { extraDueMembers: dueData.dueMemberId },
@@ -514,6 +516,7 @@ exports.updateMemberExtraDueFines = async (req, res) => {
             eventId: eventId,
             eventType: "extraDue",
             amount: dueData.amount,
+            date: funeralDoc?.date || new Date(),
           },
         },
       },
@@ -771,7 +774,8 @@ exports.updateWorkAttendance = async (req, res) => {
               fines: {
                 eventId: funeralId,
                 eventType: "funeral-work",
-                amount: funeralWorkFine
+                amount: funeralWorkFine,
+                date: funeral.date
               }
             }
           }
@@ -805,7 +809,8 @@ exports.updateWorkAttendance = async (req, res) => {
               fines: {
                 eventId: funeralId,
                 eventType: "cemetery-work",
-                amount: cemeteryWorkFine
+                amount: cemeteryWorkFine,
+                date: funeral.date
               }
             }
           }
