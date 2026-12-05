@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useRef } from "react"
+import React, { useState, useEffect, useRef, useMemo } from "react"
 import {
   Box,
   Button,
   Typography,
   Select,
   MenuItem,
+  ListSubheader,
   FormControl,
   InputLabel,
   Chip,
@@ -20,6 +21,7 @@ import Layout from "../../components/layout"
 import { navigate } from "gatsby"
 import api from "../../utils/api"
 import { getFineSettings } from "../../utils/settingsHelper"
+import { groupByYear } from "../../utils/groupByYear"
 import loadable from "@loadable/component"
 
 const AuthComponent = loadable(() =>
@@ -59,6 +61,7 @@ export default function FuneralWorkAttendance() {
   const [hasChanges, setHasChanges] = useState(false)
 
   const isViceSecretary = roles.includes("vice-secretary")
+  const groupedFunerals = useMemo(() => groupByYear(availableFunerals), [availableFunerals])
 
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     console.log("Auth state change:", { isAuthenticated, roles })
@@ -379,11 +382,24 @@ export default function FuneralWorkAttendance() {
                 <MenuItem value="">
                   <em>අවමංගල්‍ය උත්සවයක් තෝරන්න</em>
                 </MenuItem>
-                {availableFunerals.map((funeral) => (
-                  <MenuItem key={funeral._id} value={funeral._id}>
-                    {formatDate(funeral.date)} - {getDeceasedName(funeral)} ({funeral.member_id?.member_id ? `#${funeral.member_id.member_id} - ` : ""}{funeral.member_id?.name}{funeral.member_id?.area ? `, ${funeral.member_id.area}` : ""})
-                  </MenuItem>
-                ))}
+                {groupedFunerals.flatMap(([year, funerals]) => [
+                  <ListSubheader
+                    key={`year-${year}`}
+                    sx={{
+                      fontWeight: "bold",
+                      lineHeight: "34px",
+                      bgcolor: "#f5f5f5",
+                      color: "primary.main",
+                    }}
+                  >
+                    {year}
+                  </ListSubheader>,
+                  ...funerals.map((funeral) => (
+                    <MenuItem key={funeral._id} value={funeral._id} sx={{ pl: 3 }}>
+                      {formatDate(funeral.date)} - {getDeceasedName(funeral)} ({funeral.member_id?.member_id ? `#${funeral.member_id.member_id} - ` : ""}{funeral.member_id?.name}{funeral.member_id?.area ? `, ${funeral.member_id.area}` : ""})
+                    </MenuItem>
+                  )),
+                ])}
               </Select>
             </FormControl>
           </CardContent>

@@ -1,6 +1,7 @@
-import React, { useState, useRef, useEffect } from "react"
+import React, { useState, useRef, useEffect, useMemo } from "react"
 import Layout from "../../components/layout"
 import StickyHeadTable from "../../components/StickyHeadTable"
+import { groupByYear } from "../../utils/groupByYear"
 import {
   Grid2,
   TextField,
@@ -9,6 +10,7 @@ import {
   Box,
   Select,
   MenuItem,
+  ListSubheader,
   Paper,
   Card,
   CardContent,
@@ -46,6 +48,7 @@ export default function ExtraDue() {
   const [deceasedOptions, setDeceasedOptions] = useState([])
   const [availableFunerals, setAvailableFunerals] = useState([])
   const [selectedFuneralId, setSelectedFuneralId] = useState("")
+  const groupedFunerals = useMemo(() => groupByYear(availableFunerals), [availableFunerals])
 
   // Fetch available funerals on mount so the treasurer can pick without searching
   useEffect(() => {
@@ -419,24 +422,37 @@ export default function ExtraDue() {
                   <MenuItem value="" disabled>
                     ලබා ගත හැකි අවමංගල්‍ය තෝරන්න
                   </MenuItem>
-                  {availableFunerals.map(fun => {
-                    const dateStr = fun.date ? formatDate(fun.date) : ""
-                    const displayName = fun.member_id?.name || "Unknown"
-                    const memberId = fun.member_id?.member_id || ""
-                    return (
-                      <MenuItem key={fun._id} value={fun._id}>
-                        <Box sx={{ display: "flex", alignItems: "center" }}>
-                          <FuneralIcon sx={{ marginRight: "8px", color: "text.secondary" }} />
-                          <Box>
-                            <div style={{ fontWeight: 700 }}>{memberId} - {displayName}</div>
-                            {dateStr && (
-                              <div style={{ fontSize: ".8rem", color: "#666" }}>{dateStr}</div>
-                            )}
+                  {groupedFunerals.flatMap(([year, funerals]) => [
+                    <ListSubheader
+                      key={`year-${year}`}
+                      sx={{
+                        fontWeight: "bold",
+                        lineHeight: "34px",
+                        bgcolor: "#f5f5f5",
+                        color: "primary.main",
+                      }}
+                    >
+                      {year}
+                    </ListSubheader>,
+                    ...funerals.map(fun => {
+                      const dateStr = fun.date ? formatDate(fun.date) : ""
+                      const displayName = fun.member_id?.name || "Unknown"
+                      const memberId = fun.member_id?.member_id || ""
+                      return (
+                        <MenuItem key={fun._id} value={fun._id} sx={{ pl: 3 }}>
+                          <Box sx={{ display: "flex", alignItems: "center" }}>
+                            <FuneralIcon sx={{ marginRight: "8px", color: "text.secondary" }} />
+                            <Box>
+                              <div style={{ fontWeight: 700 }}>{memberId} - {displayName}</div>
+                              {dateStr && (
+                                <div style={{ fontSize: ".8rem", color: "#666" }}>{dateStr}</div>
+                              )}
+                            </Box>
                           </Box>
-                        </Box>
-                      </MenuItem>
-                    )
-                  })}
+                        </MenuItem>
+                      )
+                    }),
+                  ])}
                 </Select>
               )}
             </Grid2>

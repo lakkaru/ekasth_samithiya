@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { Box, Typography, Paper, Container, Button, Dialog, DialogTitle, DialogContent, List, ListItem, ListItemText, ListItemButton } from '@mui/material';
+import React, { useEffect, useState, useMemo } from 'react';
+import { Box, Typography, Paper, Container, Button, Dialog, DialogTitle, DialogContent, List, ListItem, ListItemText, ListItemButton, ListSubheader } from '@mui/material';
 import { Print as PrintIcon, Search as SearchIcon } from '@mui/icons-material';
 import Layout from '../../components/layout';
 import AuthComponent from '../../components/common/AuthComponent';
 import { DEFAULT_EXEMPTION_SETTINGS, fetchExemptionSettings } from '../../utils/exemptionSettings';
+import { groupByYear } from '../../utils/groupByYear';
 
 const FuneralAttendanceSheet = () => {
   const [funerals, setFunerals] = useState([]);
+  const groupedFunerals = useMemo(() => groupByYear(funerals), [funerals]);
   const [selectedFuneral, setSelectedFuneral] = useState(null);
   const [members, setMembers] = useState([]);
   const [funeralAttendanceExemptStatuses, setFuneralAttendanceExemptStatuses] = useState(
@@ -248,19 +250,29 @@ const FuneralAttendanceSheet = () => {
                 <Typography>කිසිදු අවමංගල්‍යයක් සොයා ගත නොහැක</Typography>
               ) : (
                 <List>
-                  {funerals.map((funeral) => {
-                    console.log('Funeral object:', funeral); // Debug log
-                    return (
+                  {groupedFunerals.flatMap(([year, yearFunerals]) => [
+                    <ListSubheader
+                      key={`year-${year}`}
+                      sx={{
+                        fontWeight: 'bold',
+                        lineHeight: '34px',
+                        bgcolor: '#f5f5f5',
+                        color: 'primary.main',
+                      }}
+                    >
+                      {year}
+                    </ListSubheader>,
+                    ...yearFunerals.map((funeral) => (
                       <ListItem key={funeral._id} disablePadding>
-                        <ListItemButton onClick={() => handleFuneralSelect(funeral)}>
+                        <ListItemButton sx={{ pl: 3 }} onClick={() => handleFuneralSelect(funeral)}>
                           <ListItemText
                             primary={`${getDeceasedName(funeral)} (${getDeceasedId(funeral)})`}
                             secondary={`${formatDate(funeral.date)} - ${funeral.member_id?.area} ${funeral.member_id?.name}`}
                           />
                         </ListItemButton>
                       </ListItem>
-                    );
-                  })}
+                    )),
+                  ])}
                 </List>
               )}
             </DialogContent>

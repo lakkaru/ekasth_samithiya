@@ -606,7 +606,7 @@ exports.getAvailableFunerals = async (req, res) => {
         }
       })
       .sort({ date: -1 })
-      .limit(50);
+      .limit(500);
     
     res.status(200).json({
       message: "Available funerals fetched successfully.",

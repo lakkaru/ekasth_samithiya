@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useMemo } from "react"
 
 import Layout from "../../components/layout"
 import BasicDatePicker from "../../components/common/basicDatePicker"
@@ -9,6 +9,7 @@ import {
   Typography,
   Select,
   MenuItem,
+  ListSubheader,
   FormControl,
   InputLabel,
   Alert,
@@ -25,6 +26,7 @@ import "jspdf/dist/jspdf.es.min.js"
 import { navigate } from "gatsby"
 import { useLocation } from "@reach/router"
 import api from "../../utils/api"
+import { groupByYear } from "../../utils/groupByYear"
 import {
   DEFAULT_EXEMPTION_SETTINGS,
   OFFICER_ADMIN_FIELD_MAP,
@@ -65,6 +67,7 @@ export default function Assignment() {
   // Funeral selection states
   const [availableFunerals, setAvailableFunerals] = useState([])
   const [selectedFuneralId, setSelectedFuneralId] = useState("")
+  const groupedFunerals = useMemo(() => groupByYear(availableFunerals), [availableFunerals])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [useExistingFuneral, setUseExistingFuneral] = useState(false)
@@ -1281,16 +1284,29 @@ export default function Assignment() {
                 <MenuItem value="" disabled>
                   <em>කරුණාකර අවමංගල්‍යක් තෝරන්න</em>
                 </MenuItem>
-                {availableFunerals.map((funeral) => {
-                  const memberName = funeral.member_id?.name || "නොදන්නා"
-                  const memberId = funeral.member_id?.member_id || "N/A"
-                  const date = funeral.date ? dayjs(funeral.date).format("YYYY/MM/DD") : "දිනය නැත"
-                  return (
-                    <MenuItem key={funeral._id} value={funeral._id}>
-                      {`${date} - සාමාජික ${memberId} (${memberName})`}
-                    </MenuItem>
-                  )
-                })}
+                {groupedFunerals.flatMap(([year, funerals]) => [
+                  <ListSubheader
+                    key={`year-${year}`}
+                    sx={{
+                      fontWeight: "bold",
+                      lineHeight: "34px",
+                      bgcolor: "#f5f5f5",
+                      color: "primary.main",
+                    }}
+                  >
+                    {year}
+                  </ListSubheader>,
+                  ...funerals.map((funeral) => {
+                    const memberName = funeral.member_id?.name || "නොදන්නා"
+                    const memberId = funeral.member_id?.member_id || "N/A"
+                    const date = funeral.date ? dayjs(funeral.date).format("YYYY/MM/DD") : "දිනය නැත"
+                    return (
+                      <MenuItem key={funeral._id} value={funeral._id} sx={{ pl: 3 }}>
+                        {`${date} - සාමාජික ${memberId} (${memberName})`}
+                      </MenuItem>
+                    )
+                  }),
+                ])}
               </Select>
             </FormControl>
             <Typography variant="caption" color="text.secondary">
