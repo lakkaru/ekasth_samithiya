@@ -19,9 +19,12 @@ import {
   CircularProgress,
   Alert,
   Chip,
+  InputAdornment,
+  IconButton,
 } from "@mui/material"
 import {
   Search as SearchIcon,
+  Clear as ClearIcon,
   Person as PersonIcon,
   Payment as PaymentIcon,
   LocalFlorist as FuneralIcon,
@@ -151,6 +154,7 @@ export default function ExtraDue() {
 
   // const [dueData, setDueData] = useState(0)
   const [dataArray, setDataArray] = useState([])
+  const [searchMemberId, setSearchMemberId] = useState("")
 
   const inputRef = useRef(null)
 
@@ -216,6 +220,7 @@ export default function ExtraDue() {
     setSelectedDeceased("")
     setDueMemberId("")
     setAmount("")
+    setSearchMemberId("")
     setDataArray([])
     setError("")
   }
@@ -278,6 +283,27 @@ export default function ExtraDue() {
       setLoading(false)
     }
   }
+  useEffect(() => {
+    setSearchMemberId("")
+  }, [selectedFuneralId])
+
+  const filteredDataArray = useMemo(() => {
+    const term = searchMemberId.trim()
+    if (!term) return dataArray
+    const lower = term.toLowerCase()
+    return dataArray
+      .filter(row => {
+        const idStr = String(row.memberId ?? "").trim()
+        const nameStr = String(row.name || "").toLowerCase()
+        return idStr.includes(term) || (Number.isNaN(Number(term)) && nameStr.includes(lower))
+      })
+      .sort((a, b) => {
+        const aExact = String(a.memberId ?? "").trim() === term ? 0 : 1
+        const bExact = String(b.memberId ?? "").trim() === term ? 0 : 1
+        return aExact - bExact
+      })
+  }, [dataArray, searchMemberId])
+
   useEffect(() => {
     // When a funeral is selected, derive its deceased_id and load extraDue members
     if (!selectedFuneralId) return
@@ -625,13 +651,64 @@ export default function ExtraDue() {
               </Typography>
             </Box>
             <Box sx={{ padding: "20px" }}>
-              <StickyHeadTable
-                columnsArray={columnsArray}
-                dataArray={dataArray}
-                headingAlignment={"center"}
-                dataAlignment={"center"}
-                totalRow={false}
-              />
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 1.5,
+                  mb: 2,
+                }}
+              >
+                <TextField
+                  size="small"
+                  label="සාමාජික අංකය සොයන්න"
+                  placeholder="උදා: 219"
+                  value={searchMemberId}
+                  onChange={e => setSearchMemberId(e.target.value)}
+                  sx={{ minWidth: { xs: "100%", sm: 260 } }}
+                  slotProps={{
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchIcon fontSize="small" color="action" />
+                        </InputAdornment>
+                      ),
+                      endAdornment: searchMemberId ? (
+                        <InputAdornment position="end">
+                          <IconButton
+                            size="small"
+                            aria-label="Clear search"
+                            onClick={() => setSearchMemberId("")}
+                          >
+                            <ClearIcon fontSize="small" />
+                          </IconButton>
+                        </InputAdornment>
+                      ) : null,
+                    },
+                  }}
+                />
+                <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>
+                  {searchMemberId.trim()
+                    ? `ගැලපෙන: ${filteredDataArray.length} / ${dataArray.length}`
+                    : `මුළු සාමාජිකයන්: ${dataArray.length}`}
+                </Typography>
+              </Box>
+              {searchMemberId.trim() && filteredDataArray.length === 0 ? (
+                <Alert severity="info">
+                  සාමාජික අංකය "{searchMemberId.trim()}" සඳහා වාර්තා හමු නොවීය
+                </Alert>
+              ) : (
+                <StickyHeadTable
+                  key={`${selectedFuneralId}-${searchMemberId}`}
+                  columnsArray={columnsArray}
+                  dataArray={filteredDataArray}
+                  headingAlignment={"center"}
+                  dataAlignment={"center"}
+                  totalRow={false}
+                />
+              )}
             </Box>
           </Paper>
         )}

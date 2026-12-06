@@ -1,7 +1,20 @@
-import React, { useEffect, useState, useRef, useCallback } from "react"
+import React, { useEffect, useState, useRef, useCallback, useMemo } from "react"
 import Layout from "../../components/layout"
 import StickyHeadTable from "../../components/StickyHeadTable"
-import { Alert, Box, Button, LinearProgress, TextField, Typography } from "@mui/material"
+import {
+  Alert,
+  Box,
+  Button,
+  IconButton,
+  InputAdornment,
+  LinearProgress,
+  TextField,
+  Typography,
+} from "@mui/material"
+import {
+  Search as SearchIcon,
+  Clear as ClearIcon,
+} from "@mui/icons-material"
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers"
 import { DemoContainer } from "@mui/x-date-pickers/internals/demo"
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
@@ -42,6 +55,7 @@ export default function Receipts() {
   const [fetchError, setFetchError] = useState("")
   const [deletingId, setDeletingId] = useState(null)
   const [dateSwitchWarning, setDateSwitchWarning] = useState("")
+  const [searchMemberId, setSearchMemberId] = useState("")
 
   const inputRef = useRef(null)
   const paymentsCacheRef = useRef(new Map())
@@ -188,11 +202,28 @@ export default function Receipts() {
     }
   }
 
-  // Calculate totals from fetched payments
+  const searchTerm = searchMemberId.trim()
+  const filteredPayments = useMemo(() => {
+    if (!searchTerm) return payments
+    const lower = searchTerm.toLowerCase()
+    return payments
+      .filter(p => {
+        const idStr = String(p.memberId ?? p.member_Id ?? "").trim()
+        const nameStr = String(p.name || "").toLowerCase()
+        return idStr.includes(searchTerm) || (Number.isNaN(Number(searchTerm)) && nameStr.includes(lower))
+      })
+      .sort((a, b) => {
+        const aExact = String(a.memberId ?? a.member_Id ?? "").trim() === searchTerm ? 0 : 1
+        const bExact = String(b.memberId ?? b.member_Id ?? "").trim() === searchTerm ? 0 : 1
+        return aExact - bExact
+      })
+  }, [payments, searchTerm])
+
+  // Calculate totals from displayed payments
   let totalMemPayment = 0
   let totalFinePayment = 0
 
-  payments.forEach(payment => {
+  filteredPayments.forEach(payment => {
     totalMemPayment += parseFloat(payment.memPayment || 0)
     totalFinePayment += parseFloat(payment.finePayment || 0)
   })
@@ -207,7 +238,7 @@ export default function Receipts() {
   }
 
   let dataArray = [
-    ...payments.map(payment => ({
+    ...filteredPayments.map(payment => ({
       ...payment,
       memPayment: parseFloat(payment.memPayment || 0).toFixed(2),
       finePayment: parseFloat(payment.finePayment || 0).toFixed(2),
@@ -229,7 +260,7 @@ export default function Receipts() {
         </Button>
       ) : null,
     })),
-    totalsRow,
+    ...(filteredPayments.length > 0 || !searchTerm ? [totalsRow] : []),
   ]
 
   //calculate membership due if previous due is negative
@@ -263,6 +294,7 @@ export default function Receipts() {
     } else {
       setDateSwitchWarning("")
     }
+    setSearchMemberId("")
     setPaymentDate(newDate)
   }
     
@@ -328,11 +360,49 @@ export default function Receipts() {
           sx={{
             display: "flex",
             alignItems: "center",
-            justifyContent: "flex-end",
-            gap: 4,
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 2,
             padding: "10px 0px",
           }}
         >
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
+            <TextField
+              size="small"
+              label="සාමාජික අංකය සොයන්න"
+              placeholder="උදා: 212"
+              value={searchMemberId}
+              onChange={e => setSearchMemberId(e.target.value)}
+              sx={{ minWidth: { xs: "100%", sm: 240 } }}
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon fontSize="small" color="action" />
+                    </InputAdornment>
+                  ),
+                  endAdornment: searchMemberId ? (
+                    <InputAdornment position="end">
+                      <IconButton
+                        size="small"
+                        aria-label="Clear search"
+                        onClick={() => setSearchMemberId("")}
+                      >
+                        <ClearIcon fontSize="small" />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : null,
+                },
+              }}
+            />
+            {payments.length > 0 && (
+              <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>
+                {searchTerm
+                  ? `ගැලපෙන: ${filteredPayments.length} / ${payments.length}`
+                  : `මුළු: ${payments.length}`}
+              </Typography>
+            )}
+          </Box>
           <LocalizationProvider dateAdapter={AdapterDayjs}>
             <DemoContainer components={["DatePicker"]}>
               <DatePicker
@@ -374,13 +444,19 @@ export default function Receipts() {
             </Typography>
           </Box>
         )}
-        <StickyHeadTable
-          key={selectedDateKey || "invalid-date"}
-          columnsArray={columnsArray}
-          dataArray={dataArray}
-          headingAlignment={"left"}
-          dataAlignment={"left"}
-        />
+        {searchTerm && filteredPayments.length === 0 && !loadingPayments ? (
+          <Alert severity="info">
+            සාමාජික අංකය "{searchTerm}" සඳහා ගෙවීම් වාර්තා හමු නොවීය
+          </Alert>
+        ) : (
+          <StickyHeadTable
+            key={`${selectedDateKey || "invalid-date"}-${searchTerm}`}
+            columnsArray={columnsArray}
+            dataArray={dataArray}
+            headingAlignment={"left"}
+            dataAlignment={"left"}
+          />
+        )}
       </section>
     </Layout>
   )
