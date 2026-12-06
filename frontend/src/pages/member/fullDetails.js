@@ -510,14 +510,12 @@ export default function FullDetails() {
               onChange={e => {
                 const v = e.target.value
                 setMemberId(v)
-                // reset hasSearched when input cleared so message doesn't show while typing
-                if (!v) {
-                  if (activeAbortRef.current) activeAbortRef.current.abort()
-                  setHasSearched(false)
-                  setMember({})
-                  setIsSearching(false)
-                  setFetchError("")
-                }
+                if (activeAbortRef.current) activeAbortRef.current.abort()
+                setHasSearched(false)
+                setMember({})
+                setIsSearching(false)
+                setFetchError("")
+                setEditOpeningDialogOpen(false)
               }}
               onKeyDown={e => {
                 if (e.key === "Enter" && memberId && !isSearching) {
