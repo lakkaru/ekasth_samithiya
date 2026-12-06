@@ -100,6 +100,22 @@ const MemberSchema = new Schema(
         changedAt: { type: Date, default: Date.now },
       },
     ],
+    dependentHistory: [
+      {
+        action: {
+          type: String,
+          enum: ["added", "removed", "updated", "deceased", "transferred"],
+          required: true,
+        },
+        dependentName: { type: String, trim: true, required: true },
+        relationship: { type: String, trim: true },
+        previousRelationship: { type: String, trim: true },
+        details: { type: String, trim: true },
+        effectiveYear: { type: Number },
+        effectiveMonth: { type: Number, min: 1, max: 12 },
+        changedAt: { type: Date, default: Date.now },
+      },
+    ],
     deactivated_at: {
       type: Date,
       default: null,

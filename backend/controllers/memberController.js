@@ -64,6 +64,51 @@ const parseReferenceDate = (rawDate) => {
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 };
 
+const VALID_DEPENDENT_ACTIONS = new Set([
+  "added",
+  "removed",
+  "updated",
+  "deceased",
+  "transferred",
+]);
+
+function normalizeDependentHistory(rawList = []) {
+  if (!Array.isArray(rawList)) return [];
+  const out = [];
+  for (const item of rawList) {
+    if (!item) continue;
+    const action = String(item.action || "").trim();
+    const dependentName = String(item.dependentName || "").trim();
+    if (!VALID_DEPENDENT_ACTIONS.has(action) || !dependentName) continue;
+
+    const entry = {
+      action,
+      dependentName,
+      changedAt:
+        item.changedAt && !Number.isNaN(new Date(item.changedAt).getTime())
+          ? new Date(item.changedAt)
+          : new Date(),
+    };
+    if (item.relationship && String(item.relationship).trim()) {
+      entry.relationship = String(item.relationship).trim();
+    }
+    if (item.previousRelationship && String(item.previousRelationship).trim()) {
+      entry.previousRelationship = String(item.previousRelationship).trim();
+    }
+    if (item.details && String(item.details).trim()) {
+      entry.details = String(item.details).trim();
+    }
+    const ey = Number(item.effectiveYear);
+    const em = Number(item.effectiveMonth);
+    if (Number.isInteger(ey) && Number.isInteger(em) && em >= 1 && em <= 12) {
+      entry.effectiveYear = ey;
+      entry.effectiveMonth = em;
+    }
+    out.push(entry);
+  }
+  return out;
+}
+
 // Normalize paidFreeYears array: deduplicate by year (last entry wins) and sort ascending
 function normalizePaidFreeYears(rawList, defaultFee = 15000) {
   if (!Array.isArray(rawList)) return [];
@@ -96,7 +141,7 @@ async function getMembershipDetails(identifier, { byObjectId = false } = {}) {
   const member = await Member.findOne(query)
     .populate("dependents", "name relationship dateOfDeath") // Populate dependents with necessary fields
     .select(
-      "_id member_id name mobile whatsApp dateOfDeath dependents area status statusHistory paidFreeYears roles siblingsCount siblingsHistory due2023 deactivated_at joined_date membershipTransferredDate transferHistory meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
+      "_id member_id name mobile whatsApp dateOfDeath dependents area status statusHistory paidFreeYears roles siblingsCount siblingsHistory dependentHistory due2023 deactivated_at joined_date membershipTransferredDate transferHistory meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
     );
 
   if (!member) {
@@ -1239,12 +1284,33 @@ exports.getMember = async (req, res) => {
     );
 
 
+    const activeStatus = getStatusForMonth(member, currentYear, currentMonth + 1);
+    const nextScheduledStatus = getNextScheduledStatusChange(
+      member,
+      currentYear,
+      currentMonth + 1
+    );
+
     res.status(200).json({
       area: member.area,
       address: member.address,
       mobile: member.mobile,
       whatsApp: member.whatsApp,
       email: member.email,
+      status: member.status || "regular",
+      activeStatus,
+      scheduledStatusChange: nextScheduledStatus
+        ? {
+            effectiveYear: nextScheduledStatus.effectiveYear,
+            effectiveMonth: nextScheduledStatus.effectiveMonth,
+            status: nextScheduledStatus.status,
+          }
+        : null,
+      statusHistory: member.statusHistory || [],
+      paidFreeYears: member.paidFreeYears || [],
+      siblingsHistory: member.siblingsHistory || [],
+      dependentHistory: member.dependentHistory || [],
+      transferHistory: member.transferHistory || [],
       due2023: member.due2023,
       meetingAbsents: member.meetingAbsents,
       dependents: member.dependents.map((dependent) => dependent),
@@ -1701,10 +1767,34 @@ exports.updateDependentDiedStatus = async (req, res) => {
       });
     }
 
-    // If this dependent is a sibling, adjust parent member's siblingsCount & siblingsHistory from next month
-    if (isSiblingRelationship(updatedDependent.relationship)) {
-      const parentMember = await Member.findOne({ dependents: updatedDependent._id }).populate("dependents");
-      if (parentMember) {
+    // Record deceased dependent change in parent member's dependentHistory (and update siblingsHistory if sibling)
+    const parentMember = await Member.findOne({ dependents: updatedDependent._id }).populate("dependents");
+    if (parentMember) {
+      let modified = false;
+      if (!existingDep?.dateOfDeath && dateOfDeath) {
+        const parsedDod = new Date(dateOfDeath);
+        const dodLabel = !Number.isNaN(parsedDod.getTime())
+          ? `මරණ දිනය: ${parsedDod.toISOString().slice(0, 10)}`
+          : "";
+        const entry = {
+          action: "deceased",
+          dependentName: updatedDependent.name,
+          relationship: updatedDependent.relationship,
+          ...(dodLabel ? { details: dodLabel } : {}),
+          changedAt: new Date(),
+        };
+        if (isSiblingRelationship(updatedDependent.relationship)) {
+          const parsedRef = !Number.isNaN(parsedDod.getTime()) ? parsedDod : new Date();
+          const { effectiveYear, effectiveMonth } = getNextYearMonth(parsedRef);
+          entry.effectiveYear = effectiveYear;
+          entry.effectiveMonth = effectiveMonth;
+        }
+        parentMember.dependentHistory = parentMember.dependentHistory || [];
+        parentMember.dependentHistory.push(entry);
+        modified = true;
+      }
+
+      if (isSiblingRelationship(updatedDependent.relationship)) {
         const newLivingCount = countLivingSiblings(parentMember.dependents);
         const prevCount = parentMember.siblingsCount || 0;
         if (newLivingCount !== prevCount) {
@@ -1721,8 +1811,12 @@ exports.updateDependentDiedStatus = async (req, res) => {
             effectiveMonth,
           });
           parentMember.siblingsCount = newLivingCount;
-          await parentMember.save();
+          modified = true;
         }
+      }
+
+      if (modified) {
+        await parentMember.save();
       }
     }
 
@@ -2675,6 +2769,7 @@ exports.createMember = async (req, res) => {
       siblingsEffectiveMonth,
       statusEffectiveMonth,
       statusHistory,
+      dependentHistory,
     } = req.body;
 
     // Validate required fields
@@ -3027,6 +3122,23 @@ exports.transferMembershipToDependent = async (req, res) => {
     }
     member.siblingsCount = newLivingSiblingsCount;
     member.membershipTransferredDate = effectiveTransferDate;
+    member.dependentHistory = member.dependentHistory || [];
+    member.dependentHistory.push({
+      action: "transferred",
+      dependentName: dependent.name,
+      relationship: dependent.relationship,
+      details: "සාමාජිකත්වය මාරු කිරීම",
+      changedAt: effectiveTransferDate,
+    });
+    if (formerMemberRelationship) {
+      member.dependentHistory.push({
+        action: "added",
+        dependentName: previousMemberName,
+        relationship: formerMemberRelationship,
+        details: "හිටපු සාමාජිකයා යැපෙන්නෙකු ලෙස",
+        changedAt: effectiveTransferDate,
+      });
+    }
     member.transferHistory = [
       ...(Array.isArray(member.transferHistory) ? member.transferHistory : []),
       {
@@ -3082,6 +3194,7 @@ exports.updateMember = async (req, res) => {
       siblingsEffectiveMonth,
       statusEffectiveMonth,
       statusHistory,
+      dependentHistory,
     } = req.body;
     const normalizedNic = normalizeOptionalNic(nic);
 
@@ -3190,11 +3303,32 @@ exports.updateMember = async (req, res) => {
 
     // Handle dependents update
     let dependentIds = [];
+    const existingDepDocs =
+      Array.isArray(existingMember.dependents) && existingMember.dependents.length > 0
+        ? await Dependant.find({ _id: { $in: existingMember.dependents } })
+            .select("_id name relationship birthday nic dateOfDeath")
+            .lean()
+        : [];
+    const existingDepMap = new Map(existingDepDocs.map((d) => [String(d._id), d]));
+    const depChangeNow = new Date();
+    const parsedSibEffForLog = parseYearMonthString(siblingsEffectiveMonth);
+    const siblingEffYM = parsedSibEffForLog || getNextYearMonth(depChangeNow);
+    const newDependentHistoryEntries = [];
+
     const preserveDeceasedOrDelete = async (depId) => {
       const existingDep = await Dependant.findById(depId);
       if (existingDep && existingDep.dateOfDeath) {
         dependentIds.push(existingDep._id);
       } else {
+        if (existingDep) {
+          newDependentHistoryEntries.push({
+            action: "removed",
+            dependentName: existingDep.name,
+            relationship: existingDep.relationship,
+            ...(isSiblingRelationship(existingDep.relationship) ? siblingEffYM : {}),
+            changedAt: depChangeNow,
+          });
+        }
         await Dependant.findByIdAndDelete(depId);
       }
     };
@@ -3216,6 +3350,7 @@ exports.updateMember = async (req, res) => {
       for (const depData of validDependents) {
         if (depData._id) {
           // Update existing dependent
+          const oldDep = existingDepMap.get(String(depData._id));
           const updatedDependent = await Dependant.findByIdAndUpdate(
             depData._id,
             {
@@ -3229,6 +3364,41 @@ exports.updateMember = async (req, res) => {
           );
           if (updatedDependent) {
             dependentIds.push(updatedDependent._id);
+            if (!oldDep?.dateOfDeath && depData.dateOfDeath) {
+              const parsedDod = new Date(depData.dateOfDeath);
+              const dodLabel = !Number.isNaN(parsedDod.getTime())
+                ? `මරණ දිනය: ${parsedDod.toISOString().slice(0, 10)}`
+                : "";
+              newDependentHistoryEntries.push({
+                action: "deceased",
+                dependentName: updatedDependent.name,
+                relationship: updatedDependent.relationship,
+                ...(dodLabel ? { details: dodLabel } : {}),
+                ...(isSiblingRelationship(updatedDependent.relationship) ? siblingEffYM : {}),
+                changedAt: depChangeNow,
+              });
+            } else if (
+              oldDep &&
+              (oldDep.name !== updatedDependent.name ||
+                oldDep.relationship !== updatedDependent.relationship)
+            ) {
+              newDependentHistoryEntries.push({
+                action: "updated",
+                dependentName: updatedDependent.name,
+                relationship: updatedDependent.relationship,
+                ...(oldDep.relationship !== updatedDependent.relationship
+                  ? { previousRelationship: oldDep.relationship }
+                  : {}),
+                ...(oldDep.name !== updatedDependent.name
+                  ? { details: `${oldDep.name} → ${updatedDependent.name}` }
+                  : {}),
+                ...(isSiblingRelationship(oldDep.relationship) ||
+                isSiblingRelationship(updatedDependent.relationship)
+                  ? siblingEffYM
+                  : {}),
+                changedAt: depChangeNow,
+              });
+            }
           }
         } else {
           // Create new dependent
@@ -3242,6 +3412,13 @@ exports.updateMember = async (req, res) => {
 
           const savedDependent = await dependent.save();
           dependentIds.push(savedDependent._id);
+          newDependentHistoryEntries.push({
+            action: "added",
+            dependentName: savedDependent.name,
+            relationship: savedDependent.relationship,
+            ...(isSiblingRelationship(savedDependent.relationship) ? siblingEffYM : {}),
+            changedAt: depChangeNow,
+          });
         }
       }
     } else {
@@ -3336,6 +3513,16 @@ exports.updateMember = async (req, res) => {
       }
     }
 
+    const hasSubmittedDepHistory = Array.isArray(dependentHistory);
+    const depHistorySetUpdate = hasSubmittedDepHistory
+      ? {
+          dependentHistory: [
+            ...normalizeDependentHistory(dependentHistory),
+            ...newDependentHistoryEntries,
+          ],
+        }
+      : {};
+
     // Update member
     const updateOps = {
       $set: {
@@ -3353,12 +3540,18 @@ exports.updateMember = async (req, res) => {
         dependents: dependentIds,
         ...siblingsHistoryUpdate,
         ...statusHistoryUpdate,
+        ...depHistorySetUpdate,
         ...paidFreeUpdate,
         ...joiningUpdate,
       },
     };
     if (Object.keys(joiningUnset).length > 0) {
       updateOps.$unset = joiningUnset;
+    }
+    if (!hasSubmittedDepHistory && newDependentHistoryEntries.length > 0) {
+      updateOps.$push = {
+        dependentHistory: { $each: newDependentHistoryEntries },
+      };
     }
 
     const updatedMember = await Member.findOneAndUpdate(
@@ -3379,6 +3572,7 @@ exports.updateMember = async (req, res) => {
         siblingsCount: updatedMember.siblingsCount,
         siblingsHistory: updatedMember.siblingsHistory,
         statusHistory: updatedMember.statusHistory,
+        dependentHistory: updatedMember.dependentHistory,
         membershipCategory: updatedMember.membershipCategory,
         joiningFee: updatedMember.joiningFee,
         joiningReferenceDate: updatedMember.joiningReferenceDate,

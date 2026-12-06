@@ -39,6 +39,11 @@ import { navigate } from "gatsby"
 
 import { useMember } from "../../context/MemberContext"
 import Layout from "../../components/layout"
+import MemberHistorySection, {
+  MEMBER_STATUS_LABELS,
+  getActiveStatusFromHistory,
+  getScheduledStatusFromHistory,
+} from "../../components/member/MemberHistorySection"
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
 // const token = localStorage.getItem("authToken")
@@ -404,7 +409,37 @@ const MemberHomePage = () => {
                       primaryTypographyProps={{ fontWeight: "bold" }}
                     />
                   </ListItem>
+                  <Divider />
+                  <ListItem sx={{ padding: "12px 0", flexDirection: "column", alignItems: "flex-start" }}>
+                    <Typography variant="subtitle2" fontWeight="bold" sx={{ mb: 0.75 }}>
+                      සාමාජික තත්වය
+                    </Typography>
+                    {(() => {
+                      const activeStatus = getActiveStatusFromHistory(memberData)
+                      const scheduledStatus = getScheduledStatusFromHistory(memberData)
+                      return (
+                        <>
+                          <Chip
+                            label={MEMBER_STATUS_LABELS[activeStatus] || activeStatus}
+                            color={activeStatus === "regular" ? "success" : "info"}
+                            size="small"
+                          />
+                          {scheduledStatus && (
+                            <Typography variant="caption" color="info.main" sx={{ mt: 0.5, fontWeight: 600 }}>
+                              {`${scheduledStatus.effectiveYear}-${String(scheduledStatus.effectiveMonth).padStart(2, "0")} සිට: ${MEMBER_STATUS_LABELS[scheduledStatus.status] || scheduledStatus.status}`}
+                            </Typography>
+                          )}
+                        </>
+                      )
+                    })()}
+                  </ListItem>
                 </List>
+                <MemberHistorySection
+                  mode="status"
+                  statusHistory={memberData?.statusHistory}
+                  paidFreeYears={memberData?.paidFreeYears}
+                  compact
+                />
               </CardContent>
             </Card>
           </Grid2>
@@ -562,6 +597,11 @@ const MemberHomePage = () => {
                         </Grid2>
                       ))}
                     </Grid2>
+                    <MemberHistorySection
+                      mode="dependents"
+                      dependentHistory={memberData?.dependentHistory}
+                      siblingsHistory={memberData?.siblingsHistory}
+                    />
                   </CardContent>
                 </Card>
               </Grid2>
@@ -590,6 +630,11 @@ const MemberHomePage = () => {
                 ඔබට ලියාපදිංචි යැපෙන්නන් නොමැත
               </Typography>
             </Paper>
+            <MemberHistorySection
+              mode="dependents"
+              dependentHistory={memberData?.dependentHistory}
+              siblingsHistory={memberData?.siblingsHistory}
+            />
           </>
         )}
       </Container>

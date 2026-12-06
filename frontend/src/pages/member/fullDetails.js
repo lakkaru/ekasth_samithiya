@@ -29,6 +29,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import PhoneIcon from '@mui/icons-material/Phone';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import { formatLoanDate } from "../../utils/dateFormat";
+import MemberHistorySection from "../../components/member/MemberHistorySection";
 
 /**
  * Format Sri Lankan phone/WhatsApp numbers with readable spaces.
@@ -709,6 +710,12 @@ export default function FullDetails() {
                 )
               })()}
             </Grid>
+            <MemberHistorySection
+              mode="status"
+              statusHistory={member.memberDetails.statusHistory}
+              paidFreeYears={member.memberDetails.paidFreeYears}
+              compact
+            />
           </>
         )}
       </Paper>
@@ -794,6 +801,11 @@ export default function FullDetails() {
           totalRow={false}
           headingAlignment={"left"}
           dataAlignment={"left"}
+        />
+        <MemberHistorySection
+          mode="dependents"
+          dependentHistory={member.memberDetails?.dependentHistory}
+          siblingsHistory={member.memberDetails?.siblingsHistory}
         />
       </Paper>
       {allLedgerYears.map(year => {

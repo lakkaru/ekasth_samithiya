@@ -21,6 +21,11 @@ import {
 //   Family as FamilyIcon,
 } from "@mui/icons-material"
 import api from "../../utils/api"
+import MemberHistorySection, {
+  MEMBER_STATUS_LABELS,
+  getActiveStatusFromHistory,
+  getScheduledStatusFromHistory,
+} from "./MemberHistorySection"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
@@ -143,10 +148,29 @@ export default function MemberDetailView({ open, onClose, memberId, member: memb
                 සාමාජික අංකය: {member.member_id}
               </Typography>
               
-              <Chip 
-                label={statusTranslations[member.status] || member.status}
-                color={getStatusColor(member.status)}
-                sx={{ mb: 2 }}
+              {(() => {
+                const activeStatus = getActiveStatusFromHistory(member)
+                const scheduledChange = getScheduledStatusFromHistory(member)
+                return (
+                  <Box sx={{ mb: 1 }}>
+                    <Chip
+                      label={MEMBER_STATUS_LABELS[activeStatus] || statusTranslations[activeStatus] || activeStatus}
+                      color={getStatusColor(activeStatus)}
+                      sx={{ mb: scheduledChange ? 0.75 : 1 }}
+                    />
+                    {scheduledChange && (
+                      <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600 }}>
+                        {`${scheduledChange.effectiveYear}-${String(scheduledChange.effectiveMonth).padStart(2, "0")} සිට: ${MEMBER_STATUS_LABELS[scheduledChange.status] || scheduledChange.status}`}
+                      </Typography>
+                    )}
+                  </Box>
+                )
+              })()}
+              <MemberHistorySection
+                mode="status"
+                statusHistory={member.statusHistory}
+                paidFreeYears={member.paidFreeYears}
+                compact
               />
             </Box>
 
@@ -307,6 +331,20 @@ export default function MemberDetailView({ open, onClose, memberId, member: memb
                 ))}
               </>
             )}
+
+            {(Array.isArray(member.dependentHistory) && member.dependentHistory.length > 0) ||
+            (Array.isArray(member.siblingsHistory) && member.siblingsHistory.length > 0) ? (
+              <>
+                {(!member.dependents || member.dependents.length === 0) && (
+                  <Divider sx={{ my: 3 }} />
+                )}
+                <MemberHistorySection
+                  mode="dependents"
+                  dependentHistory={member.dependentHistory}
+                  siblingsHistory={member.siblingsHistory}
+                />
+              </>
+            ) : null}
           </Box>
         ) : (
           <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>

@@ -10,6 +10,10 @@ import {
 } from "@mui/material"
 import Layout from "../../components/layout"
 import MemberDetailView from "../../components/member/MemberDetailView"
+import MemberHistorySection, {
+  MEMBER_STATUS_LABELS,
+  getActiveStatusFromHistory,
+} from "../../components/member/MemberHistorySection"
 import { navigate } from "gatsby"
 import api from "../../utils/api"
 import loadable from "@loadable/component"
@@ -116,7 +120,12 @@ export default function SearchById() {
                   <Typography><strong>ප්‍රදේශය:</strong> {selectedMember.area || '-'}</Typography>
                   <Typography><strong>දුරකථන:</strong> {selectedMember.mobile || selectedMember.phone || '-'}</Typography>
                   <Typography><strong>WhatsApp:</strong> {selectedMember.whatsApp || '-'}</Typography>
-                  <Typography><strong>තත්වය:</strong> {selectedMember.status || '-'}</Typography>
+                  <Typography>
+                    <strong>තත්වය:</strong>{" "}
+                    {MEMBER_STATUS_LABELS[getActiveStatusFromHistory(selectedMember)] ||
+                      selectedMember.status ||
+                      "-"}
+                  </Typography>
                   <Typography><strong>පුද්ගලිකත්වය / බොඳපණ:</strong> {selectedMember.siblingsCount ?? '-'} දරුවන්</Typography>
                   <Box sx={{ mt: 1 }}>
                     <Typography variant="subtitle2">පවුලේ යැපෙන්නන් / රැඳී සිටින අය:</Typography>
@@ -132,6 +141,13 @@ export default function SearchById() {
                       <Typography sx={{ color: 'text.secondary' }}>යැපෙන්නන් නොමැත</Typography>
                     )}
                   </Box>
+                  <MemberHistorySection
+                    statusHistory={selectedMember.statusHistory}
+                    paidFreeYears={selectedMember.paidFreeYears}
+                    dependentHistory={selectedMember.dependentHistory}
+                    siblingsHistory={selectedMember.siblingsHistory}
+                    compact
+                  />
                 </Box>
                 <Box sx={{ mt: 2 }}>
                   <Button variant="contained" onClick={() => { setDetailOpen(true) }} sx={{ textTransform: "none" }}>වඩා විස්තර බලන්න</Button>

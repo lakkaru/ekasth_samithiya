@@ -15,6 +15,7 @@ import {
   IconButton,
 } from "@mui/material"
 import {
+  Add as AddIcon,
   Edit as EditIcon,
   Delete as DeleteIcon,
   Check as CheckIcon,
@@ -136,6 +137,76 @@ export default function UpdateMember() {
   ])
   const [originalSiblingsCount, setOriginalSiblingsCount] = useState(0)
   const [siblingsHistory, setSiblingsHistory] = useState([])
+  const [dependentHistory, setDependentHistory] = useState([])
+  const [dependentHistoryModified, setDependentHistoryModified] = useState(false)
+  const [showAddDepHistForm, setShowAddDepHistForm] = useState(false)
+  const [editingDepHistIdx, setEditingDepHistIdx] = useState(null)
+  const [depHistForm, setDepHistForm] = useState({
+    action: "removed",
+    dependentName: "",
+    relationship: "",
+    changedAt: dayjs().format("YYYY-MM-DD"),
+    effectiveMonth: "",
+    details: "",
+  })
+
+  const depActionOptions = [
+    { value: "removed", label: "ඉවත් කළා", color: "error" },
+    { value: "added", label: "එක් කළා", color: "success" },
+    { value: "updated", label: "යාවත්කාලීන කළා", color: "info" },
+    { value: "deceased", label: "මියගොස් ඇත", color: "error" },
+    { value: "transferred", label: "සාමාජිකත්වය මාරු කළා", color: "secondary" },
+  ]
+  const depRelationshipOptions = [
+    "පියා", "මව", "බිරිඳ", "සැමියා", "දුව", "පුතා",
+    "සහෝදරයා", "සහෝදරිය", "කලත්‍රයාගේ පියා", "කලත්‍රයාගේ මව", "වෙනත්",
+  ]
+  const openEmptyDepHistForm = () => {
+    setDepHistForm({
+      action: "removed",
+      dependentName: "",
+      relationship: "",
+      changedAt: dayjs().format("YYYY-MM-DD"),
+      effectiveMonth: "",
+      details: "",
+    })
+    setEditingDepHistIdx(null)
+    setShowAddDepHistForm(true)
+  }
+  const handleSaveDepHistForm = () => {
+    const trimmedName = String(depHistForm.dependentName || "").trim()
+    if (!trimmedName) {
+      showAlert("කරුණාකර යැපෙන්නාගේ නම ඇතුළත් කරන්න", "error")
+      return
+    }
+    const nextEntry = {
+      action: depHistForm.action || "removed",
+      dependentName: trimmedName,
+      changedAt: depHistForm.changedAt
+        ? new Date(depHistForm.changedAt).toISOString()
+        : new Date().toISOString(),
+      ...(depHistForm.relationship ? { relationship: depHistForm.relationship } : {}),
+      ...(depHistForm.details && String(depHistForm.details).trim()
+        ? { details: String(depHistForm.details).trim() }
+        : {}),
+    }
+    const ymMatch = String(depHistForm.effectiveMonth || "").match(/^(\d{4})-(\d{2})$/)
+    if (ymMatch) {
+      nextEntry.effectiveYear = parseInt(ymMatch[1], 10)
+      nextEntry.effectiveMonth = parseInt(ymMatch[2], 10)
+    }
+
+    if (editingDepHistIdx !== null) {
+      setDependentHistory((prev) =>
+        prev.map((item, idx) => (idx === editingDepHistIdx ? nextEntry : item))
+      )
+    } else {
+      setDependentHistory((prev) => [...prev, nextEntry])
+    }
+    setDependentHistoryModified(true)
+    setShowAddDepHistForm(false)
+    setEditingDepHistIdx(null)
+  }
   const [siblingsEffectiveMonth, setSiblingsEffectiveMonth] = useState(() =>
     dayjs().add(1, "month").format("YYYY-MM")
   )
@@ -219,6 +290,10 @@ export default function UpdateMember() {
     })
     setOriginalSiblingsCount(member.siblingsCount || 0)
     setSiblingsHistory(Array.isArray(member.siblingsHistory) ? member.siblingsHistory : [])
+    setDependentHistory(Array.isArray(member.dependentHistory) ? member.dependentHistory : [])
+    setDependentHistoryModified(false)
+    setShowAddDepHistForm(false)
+    setEditingDepHistIdx(null)
     setSiblingsEffectiveMonth(dayjs().add(1, "month").format("YYYY-MM"))
     setOriginalStatus(member.status || "regular")
     setStatusHistory(Array.isArray(member.statusHistory) ? member.statusHistory : [])
@@ -414,6 +489,10 @@ export default function UpdateMember() {
     setDependents([{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }])
     setOriginalSiblingsCount(0)
     setSiblingsHistory([])
+    setDependentHistory([])
+    setDependentHistoryModified(false)
+    setShowAddDepHistForm(false)
+    setEditingDepHistIdx(null)
     setSiblingsEffectiveMonth(dayjs().add(1, "month").format("YYYY-MM"))
     setOriginalStatus("regular")
     setStatusHistory([])
@@ -519,6 +598,7 @@ export default function UpdateMember() {
         ...(getSiblingsCount() !== originalSiblingsCount ? { siblingsEffectiveMonth } : {}),
         ...(memberData.status !== "paid-free" && statusEffectiveMonth ? { statusEffectiveMonth } : {}),
         ...(statusHistoryModified ? { statusHistory } : {}),
+        ...(dependentHistoryModified ? { dependentHistory } : {}),
         dependents: validDependents.map(d => ({
           ...d,
           birthday: d.birthday ? d.birthday.format("YYYY-MM-DD") : null,
@@ -536,6 +616,9 @@ export default function UpdateMember() {
         if (Array.isArray(response.data.member?.siblingsHistory)) {
           setSiblingsHistory(response.data.member.siblingsHistory)
         }
+        if (Array.isArray(response.data.member?.dependentHistory)) {
+          setDependentHistory(response.data.member.dependentHistory)
+        }
         setOriginalStatus(savedStatus)
         if (Array.isArray(response.data.member?.statusHistory)) {
           setStatusHistory(response.data.member.statusHistory)
@@ -543,6 +626,9 @@ export default function UpdateMember() {
         setStatusEffectiveMonth("")
         setStatusHistoryModified(false)
         setEditingStatusIdx(null)
+        setDependentHistoryModified(false)
+        setShowAddDepHistForm(false)
+        setEditingDepHistIdx(null)
         setMemberData(prev => ({
           ...prev,
           status: savedStatus,
@@ -1233,6 +1319,227 @@ export default function UpdateMember() {
                           </Box>
                         </Box>
                       )}
+                      <Box sx={{ mt: 2, p: 1.5, borderRadius: 1, bgcolor: "#fff", border: "1px solid #e0e0e0" }}>
+                        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1 }}>
+                          <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                            යැපෙන්නන් වෙනස්වීම් ඉතිහාසය:
+                          </Typography>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<AddIcon />}
+                            onClick={openEmptyDepHistForm}
+                            sx={{ textTransform: "none" }}
+                          >
+                            ඉතිහාස සටහනක් එක් කරන්න
+                          </Button>
+                        </Box>
+
+                        {(showAddDepHistForm || editingDepHistIdx !== null) && (
+                          <Box sx={{ mb: 1.5, p: 1.5, borderRadius: 1, bgcolor: "#f8fafc", border: "1px solid #bbdefb" }}>
+                            <Grid2 container spacing={1.5} alignItems="center">
+                              <Grid2 size={{ xs: 12, sm: 4 }}>
+                                <TextField
+                                  select
+                                  fullWidth
+                                  size="small"
+                                  label="ක්‍රියාව"
+                                  value={depHistForm.action}
+                                  onChange={(e) => setDepHistForm((p) => ({ ...p, action: e.target.value }))}
+                                >
+                                  {depActionOptions.map((o) => (
+                                    <MenuItem key={o.value} value={o.value}>
+                                      {o.label}
+                                    </MenuItem>
+                                  ))}
+                                </TextField>
+                              </Grid2>
+                              <Grid2 size={{ xs: 12, sm: 4 }}>
+                                <TextField
+                                  fullWidth
+                                  size="small"
+                                  required
+                                  label="යැපෙන්නාගේ නම"
+                                  value={depHistForm.dependentName}
+                                  onChange={(e) => setDepHistForm((p) => ({ ...p, dependentName: e.target.value }))}
+                                />
+                              </Grid2>
+                              <Grid2 size={{ xs: 12, sm: 4 }}>
+                                <TextField
+                                  select
+                                  fullWidth
+                                  size="small"
+                                  label="නෑකම"
+                                  value={depHistForm.relationship}
+                                  onChange={(e) => setDepHistForm((p) => ({ ...p, relationship: e.target.value }))}
+                                >
+                                  <MenuItem value="">
+                                    <em>තෝරන්න</em>
+                                  </MenuItem>
+                                  {depRelationshipOptions.map((rel) => (
+                                    <MenuItem key={rel} value={rel}>
+                                      {rel}
+                                    </MenuItem>
+                                  ))}
+                                </TextField>
+                              </Grid2>
+                              <Grid2 size={{ xs: 12, sm: 4 }}>
+                                <TextField
+                                  type="date"
+                                  fullWidth
+                                  size="small"
+                                  label="දිනය"
+                                  value={depHistForm.changedAt}
+                                  onChange={(e) => setDepHistForm((p) => ({ ...p, changedAt: e.target.value }))}
+                                  slotProps={{ inputLabel: { shrink: true } }}
+                                />
+                              </Grid2>
+                              <Grid2 size={{ xs: 12, sm: 4 }}>
+                                <TextField
+                                  type="month"
+                                  fullWidth
+                                  size="small"
+                                  label="ගාස්තු වෙනස මාසය (විකල්ප)"
+                                  value={depHistForm.effectiveMonth}
+                                  onChange={(e) => setDepHistForm((p) => ({ ...p, effectiveMonth: e.target.value }))}
+                                  slotProps={{ inputLabel: { shrink: true } }}
+                                />
+                              </Grid2>
+                              <Grid2 size={{ xs: 12, sm: 4 }}>
+                                <TextField
+                                  fullWidth
+                                  size="small"
+                                  label="විස්තර (විකල්ප)"
+                                  value={depHistForm.details}
+                                  onChange={(e) => setDepHistForm((p) => ({ ...p, details: e.target.value }))}
+                                />
+                              </Grid2>
+                              <Grid2 size={12}>
+                                <Box sx={{ display: "flex", gap: 1 }}>
+                                  <Button
+                                    size="small"
+                                    variant="contained"
+                                    startIcon={<CheckIcon />}
+                                    onClick={handleSaveDepHistForm}
+                                    sx={{ textTransform: "none" }}
+                                  >
+                                    සුරකින්න
+                                  </Button>
+                                  <Button
+                                    size="small"
+                                    variant="outlined"
+                                    startIcon={<CloseIcon />}
+                                    onClick={() => {
+                                      setShowAddDepHistForm(false)
+                                      setEditingDepHistIdx(null)
+                                    }}
+                                    sx={{ textTransform: "none" }}
+                                  >
+                                    අවලංගු කරන්න
+                                  </Button>
+                                </Box>
+                              </Grid2>
+                            </Grid2>
+                          </Box>
+                        )}
+
+                        {dependentHistory.length === 0 ? (
+                          <Typography variant="caption" color="text.secondary">
+                            වෙනස්වීම් ඉතිහාස සටහන් නොමැත (ඉහත බොත්තමෙන් පැරණි වෙනස්වීම් එක් කළ හැක).
+                          </Typography>
+                        ) : (
+                          <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
+                            {dependentHistory.map((entry, idx) => {
+                              const meta = depActionOptions.find((o) => o.value === entry.action) || {
+                                label: entry.action,
+                                color: "default",
+                              }
+                              const dateText = entry.changedAt
+                                ? dayjs(entry.changedAt).format("YYYY-MM-DD")
+                                : "-"
+                              const ymText =
+                                entry.effectiveYear && entry.effectiveMonth
+                                  ? `${entry.effectiveYear}-${String(entry.effectiveMonth).padStart(2, "0")}`
+                                  : ""
+                              return (
+                                <Box
+                                  key={entry._id || idx}
+                                  sx={{
+                                    display: "flex",
+                                    flexWrap: "wrap",
+                                    alignItems: "center",
+                                    gap: 1,
+                                    p: 0.75,
+                                    borderRadius: 1,
+                                    bgcolor: "#fafafa",
+                                    border: "1px solid #eeeeee",
+                                  }}
+                                >
+                                  <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                                    {dateText}
+                                  </Typography>
+                                  <Chip
+                                    size="small"
+                                    label={meta.label}
+                                    color={meta.color}
+                                    variant="outlined"
+                                  />
+                                  <Typography variant="body2" fontWeight={600}>
+                                    {entry.dependentName}
+                                  </Typography>
+                                  {entry.relationship && (
+                                    <Typography variant="body2" color="text.secondary">
+                                      ({entry.previousRelationship ? `${entry.previousRelationship} → ` : ""}{entry.relationship})
+                                    </Typography>
+                                  )}
+                                  {entry.details && (
+                                    <Typography variant="caption" color="text.secondary">
+                                      • {entry.details}
+                                    </Typography>
+                                  )}
+                                  {ymText && (
+                                    <Chip size="small" variant="outlined" color="primary" label={`ගාස්තු වෙනස: ${ymText} සිට`} />
+                                  )}
+                                  <Box sx={{ ml: "auto", display: "flex", gap: 0.25 }}>
+                                    <IconButton
+                                      size="small"
+                                      aria-label="Edit dependent history"
+                                      onClick={() => {
+                                        setEditingDepHistIdx(idx)
+                                        setShowAddDepHistForm(false)
+                                        setDepHistForm({
+                                          action: entry.action || "removed",
+                                          dependentName: entry.dependentName || "",
+                                          relationship: entry.relationship || "",
+                                          changedAt: entry.changedAt
+                                            ? dayjs(entry.changedAt).format("YYYY-MM-DD")
+                                            : dayjs().format("YYYY-MM-DD"),
+                                          effectiveMonth: ymText,
+                                          details: entry.details || "",
+                                        })
+                                      }}
+                                    >
+                                      <EditIcon fontSize="small" />
+                                    </IconButton>
+                                    <IconButton
+                                      size="small"
+                                      color="error"
+                                      aria-label="Delete dependent history"
+                                      onClick={() => {
+                                        setDependentHistory((prev) => prev.filter((_, i) => i !== idx))
+                                        setDependentHistoryModified(true)
+                                        if (editingDepHistIdx === idx) setEditingDepHistIdx(null)
+                                      }}
+                                    >
+                                      <DeleteIcon fontSize="small" />
+                                    </IconButton>
+                                  </Box>
+                                </Box>
+                              )
+                            })}
+                          </Box>
+                        )}
+                      </Box>
                     </Box>
                   </Grid2>
                 )
