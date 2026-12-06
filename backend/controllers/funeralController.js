@@ -320,10 +320,15 @@ exports.updateFuneralAbsents = async (req, res) => {
         );
         const candidateMembers = await Member.find({
           member_id: { $in: candidatesForFines },
-        }).select("member_id status roles");
+        }).select("member_id status statusHistory paidFreeYears roles");
         const settingsExemptMemberIds = candidateMembers
           .filter((member) =>
-            isMemberExempt(member, funeralAttendanceExemptStatuses, officerData)
+            isMemberExempt(
+              member,
+              funeralAttendanceExemptStatuses,
+              officerData,
+              currentFuneral.date
+            )
           )
           .map((member) => member.member_id);
 
@@ -478,10 +483,15 @@ exports.updateMemberExtraDueFines = async (req, res) => {
     //get member document
     const member_Id = await Member.findOne({
       member_id: dueData.dueMemberId,
-    }).select("_id member_id area status roles");
+    }).select("_id member_id area status statusHistory paidFreeYears roles");
     if (!member_Id) {
       return res.status(404).json({ message: "Member not found." });
     }
+
+    // Get funeral object id and date
+    const funeralDoc = await Funeral.findOne({
+      deceased_id: dueData.deceased_id,
+    }).select("_id date");
 
     const [{ extraDonationExemptStatuses }, adminStructure] = await Promise.all([
       getExemptionSettings(),
@@ -492,15 +502,18 @@ exports.updateMemberExtraDueFines = async (req, res) => {
       extraDonationExemptStatuses,
       member_Id.area || null
     );
-    if (isMemberExempt(member_Id, extraDonationExemptStatuses, extraDonationOfficerData)) {
+    if (
+      isMemberExempt(
+        member_Id,
+        extraDonationExemptStatuses,
+        extraDonationOfficerData,
+        funeralDoc?.date || new Date()
+      )
+    ) {
       return res.status(400).json({
         message: "මෙම සාමාජිකයා අතිරේක ආධාර ගෙවීමෙන් නිදහස් කර ඇත.",
       });
     }
-    // Get funeral object id and date
-    const funeralDoc = await Funeral.findOne({
-      deceased_id: dueData.deceased_id,
-    }).select("_id date");
     const eventId = funeralDoc?._id;
     //update funeral for extraDue members
     const updatedFuneral = await Funeral.findByIdAndUpdate(eventId, {

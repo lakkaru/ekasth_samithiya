@@ -44,6 +44,7 @@ export default function FuneralAttChart({
   saveAttendance,
   initialAbsents = [],
   deceasedArea = "",
+  eventDate = null,
   loading = false,
   finedMembers = [],
   onMembersLoaded,
@@ -139,9 +140,17 @@ export default function FuneralAttChart({
     setEditingRanges(next)
   }
 
+  const eventDateStr =
+    eventDate && dayjs(eventDate).isValid()
+      ? dayjs(eventDate).format("YYYY-MM-DD")
+      : ""
+
   useEffect(() => {
-    const areaQuery = deceasedArea ? `?area=${encodeURIComponent(deceasedArea)}` : ""
-    api.get(`${baseUrl}/member/getMemberIdsForFuneralAttendance${areaQuery}`).then(
+    const params = new URLSearchParams()
+    if (deceasedArea) params.set("area", deceasedArea)
+    if (eventDateStr) params.set("date", eventDateStr)
+    const queryStr = params.toString() ? `?${params.toString()}` : ""
+    api.get(`${baseUrl}/member/getMemberIdsForFuneralAttendance${queryStr}`).then(
       response => {
         const ids = response.data.memberIds || []
         const membersWithStatusData = response.data.membersWithStatus || []
@@ -171,7 +180,7 @@ export default function FuneralAttChart({
         setAttendance(initialAttendance)
       }
     )
-  }, [deceasedArea])
+  }, [deceasedArea, eventDateStr])
 
   // Update attendance when initialAbsents changes
   useEffect(() => {

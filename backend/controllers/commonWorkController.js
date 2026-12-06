@@ -1,38 +1,33 @@
 const CommonWork = require("../models/CommonWork");
 const Member = require("../models/Member");
 const { Admin } = require("../models/Admin");
-const { getFineSettings, getExemptionSettings, getExemptOfficerData } = require("../utils/settingsHelper");
+const {
+  getFineSettings,
+  getExemptionSettings,
+  getExemptOfficerData,
+  isMemberExempt,
+} = require("../utils/settingsHelper");
 
 // Get active member IDs for common work (excludes exempt statuses and configured exempt officers)
-async function getActiveMemberIdsForCommonWork() {
+async function getActiveMemberIdsForCommonWork(referenceDate = new Date()) {
   const [{ commonWorkExemptStatuses }, adminDoc] = await Promise.all([
     getExemptionSettings(),
     Admin.findOne({}),
   ]);
-  const { exemptOfficerRoles, exemptOfficerMemberIds } = getExemptOfficerData(
-    adminDoc,
-    commonWorkExemptStatuses
-  );
+  const officerData = getExemptOfficerData(adminDoc, commonWorkExemptStatuses);
 
-  const query = {
+  const members = await Member.find({
     $or: [
       { deactivated_at: { $exists: false } }, // No deactivatedDate field
       { deactivated_at: null },
     ],
-    status: { $nin: commonWorkExemptStatuses },
-  };
-  if (exemptOfficerRoles.length > 0) {
-    query.roles = { $not: { $elemMatch: { $in: exemptOfficerRoles } } };
-  }
-  if (exemptOfficerMemberIds.length > 0) {
-    query.member_id = { $nin: exemptOfficerMemberIds };
-  }
-
-  const members = await Member.find(query)
-    .select("member_id")
+  })
+    .select("member_id status statusHistory paidFreeYears roles")
     .sort("member_id");
 
-  return members.map((member) => member.member_id);
+  return members
+    .filter((m) => !isMemberExempt(m, commonWorkExemptStatuses, officerData, referenceDate))
+    .map((member) => member.member_id);
 }
 
 // Get common work by ID
@@ -173,8 +168,8 @@ exports.saveCommonWorkAttendance = async (req, res) => {
     const endOfDay = new Date(selectedDate);
     endOfDay.setHours(23, 59, 59, 999);
 
-    // Get all eligible members for common work
-    const allEligibleMembers = await getActiveMemberIdsForCommonWork();
+    // Get all eligible members for common work as of the work date
+    const allEligibleMembers = await getActiveMemberIdsForCommonWork(selectedDate);
     const eligibleSet = new Set(allEligibleMembers);
     const filteredAbsents = Array.from(
       new Set((absentArray || []).map(Number).filter((id) => eligibleSet.has(id)))

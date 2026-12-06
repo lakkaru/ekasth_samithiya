@@ -54,6 +54,7 @@ export default function AttendanceChart({
   const [finedMemberIds, setFinedMemberIds] = useState(new Set())
   const [reconciledMismatchIds, setReconciledMismatchIds] = useState(new Set())
   const requestSeqRef = useRef(0)
+  const membersReqSeqRef = useRef(0)
 
   const fetchMeetingDates = useCallback((selectLatest = false) => {
     api
@@ -88,11 +89,20 @@ export default function AttendanceChart({
     return Object.entries(groups).sort((a, b) => Number(b[0]) - Number(a[0]))
   }, [meetingDates])
 
-  // Fetch member IDs for meeting attendance
+  const selectedDateStr =
+    selectedDate && dayjs(selectedDate).isValid()
+      ? dayjs(selectedDate).format("YYYY-MM-DD")
+      : ""
+
+  // Fetch member IDs for meeting attendance (evaluated as of selectedDate)
   useEffect(() => {
+    const reqId = ++membersReqSeqRef.current
+    const dateQuery = selectedDateStr ? `?date=${encodeURIComponent(selectedDateStr)}` : ""
+    setLoadingMembers(true)
     api
-      .get(`${baseUrl}/member/getMembersForMeetingAttendance`)
+      .get(`${baseUrl}/member/getMembersForMeetingAttendance${dateQuery}`)
       .then(response => {
+        if (reqId !== membersReqSeqRef.current) return
         const ids = response.data.memberIds || []
         setMemberIds(ids)
         const idMap = {}
@@ -106,12 +116,15 @@ export default function AttendanceChart({
         }
       })
       .catch(error => {
+        if (reqId !== membersReqSeqRef.current) return
         setMessage({ type: 'error', text: 'Failed to load member data' })
       })
       .finally(() => {
-        setLoadingMembers(false)
+        if (reqId === membersReqSeqRef.current) {
+          setLoadingMembers(false)
+        }
       })
-  }, [])
+  }, [selectedDateStr])
 
   // Apply verified attendance imported from dual-sheet JSON reconciliation
   useEffect(() => {

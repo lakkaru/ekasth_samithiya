@@ -287,6 +287,9 @@ export default function FullDetails() {
         const startLabel = MONTH_SHORT_NAMES[seg.startMonth - 1] || seg.startMonth
         const endLabel = MONTH_SHORT_NAMES[seg.endMonth - 1] || seg.endMonth
         const rangeLabel = seg.startMonth === seg.endMonth ? startLabel : `${startLabel}–${endLabel}`
+        if (seg.isExempt || Number(seg.monthlyRate) === 0) {
+          return `${rangeLabel}: LKR 0 (නිදහස්)`
+        }
         return `${rangeLabel}: ${seg.monthlyRate}`
       })
       .join(" | ")
@@ -614,20 +617,28 @@ export default function FullDetails() {
             <Grid item xs={12} sm={3}>
               {(() => {
                 const deact = getDeactivatedInfo(member)
-                const rawStatus = member.memberDetails?.status
+                const STATUS_LABELS = {
+                  regular: "සාමාන්‍ය",
+                  "funeral-free": "අවමංගල්‍ය වැඩවලින් නිදහස්",
+                  "attendance-free": "පැමිණීමෙන් නිදහස්",
+                  "paid-free": "මුදල් ගෙවීම මගින් නිදහස් වූ",
+                  free: "නිදහස්",
+                  suspended: "තාවකාලිකව අත්හිටුවන ලද",
+                  canceled: "අවලංගු කරන ලද",
+                }
+                const rawStatus = member.activeStatus || member.memberDetails?.status
                 const statusLabel = deact.isDeactivated
                   ? "අක්‍රීය"
-                  : {
-                      regular: "සාමාන්‍ය",
-                      "funeral-free": "අවමංගල්‍ය වැඩවලින් නිදහස්",
-                      "attendance-free": "පැමිණීමෙන් නිදහස්",
-                      "paid-free": "මුදල් ගෙවීම මගින් නිදහස් වූ",
-                      free: "නිදහස්",
-                    }[rawStatus] || rawStatus || "-"
+                  : STATUS_LABELS[rawStatus] || rawStatus || "-"
 
                 return (
                   <>
                     <Typography>{statusLabel}</Typography>
+                    {member.scheduledStatusChange && !deact.isDeactivated && (
+                      <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600 }}>
+                        {`${member.scheduledStatusChange.effectiveYear}-${String(member.scheduledStatusChange.effectiveMonth).padStart(2, "0")} සිට: ${STATUS_LABELS[member.scheduledStatusChange.status] || member.scheduledStatusChange.status}`}
+                      </Typography>
+                    )}
                     {Array.isArray(member.memberDetails?.paidFreeYears) &&
                       member.memberDetails.paidFreeYears.length > 0 && (
                         <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600 }}>

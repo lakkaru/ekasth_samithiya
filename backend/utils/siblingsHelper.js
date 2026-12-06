@@ -155,6 +155,7 @@ function calculateYearlyMembershipCharge({
   endMonthIndex = 12,
   siblingsCount = 0,
   siblingsHistory = [],
+  isMonthExemptFn = null,
 }) {
   const start = Math.max(0, Math.min(12, Number(startMonthIndex) || 0));
   const end = Math.max(start, Math.min(12, Number(endMonthIndex) || 0));
@@ -165,12 +166,25 @@ function calculateYearlyMembershipCharge({
 
   for (let mIdx = start; mIdx < end; mIdx++) {
     const month1Based = mIdx + 1;
-    const sibs = getSiblingsCountForMonth(memberStub, year, month1Based);
-    const monthlyRate = sibs > 0 ? monthlyBase + monthlyBase * 0.3 * sibs : monthlyBase;
+    const isExempt =
+      typeof isMonthExemptFn === "function"
+        ? Boolean(isMonthExemptFn(year, month1Based))
+        : false;
+    const sibs = isExempt ? 0 : getSiblingsCountForMonth(memberStub, year, month1Based);
+    const monthlyRate = isExempt
+      ? 0
+      : sibs > 0
+      ? monthlyBase + monthlyBase * 0.3 * sibs
+      : monthlyBase;
     expectedBase += monthlyRate;
 
     const lastSeg = segments[segments.length - 1];
-    if (lastSeg && lastSeg.siblingsCount === sibs && lastSeg.monthlyRate === monthlyRate) {
+    if (
+      lastSeg &&
+      lastSeg.siblingsCount === sibs &&
+      lastSeg.monthlyRate === monthlyRate &&
+      Boolean(lastSeg.isExempt) === isExempt
+    ) {
       lastSeg.endMonth = month1Based;
     } else {
       segments.push({
@@ -178,6 +192,7 @@ function calculateYearlyMembershipCharge({
         endMonth: month1Based,
         siblingsCount: sibs,
         monthlyRate,
+        isExempt,
       });
     }
   }
@@ -186,6 +201,9 @@ function calculateYearlyMembershipCharge({
   const effectiveRate =
     segments.length > 0
       ? segments[segments.length - 1].monthlyRate
+      : typeof isMonthExemptFn === "function" &&
+        isMonthExemptFn(year, Math.min(12, start + 1))
+      ? 0
       : getSiblingsCountForMonth(memberStub, year, Math.min(12, start + 1)) > 0
       ? monthlyBase +
         monthlyBase * 0.3 * getSiblingsCountForMonth(memberStub, year, Math.min(12, start + 1))

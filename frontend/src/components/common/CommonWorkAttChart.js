@@ -15,6 +15,7 @@ export default function CommonWorkAttChart({
   chartName, 
   saveAttendance, 
   initialAbsents = [], 
+  eventDate = null,
   loading = false,
   readOnly = false,
 }) {
@@ -33,9 +34,15 @@ export default function CommonWorkAttChart({
     return commonWorkExemptStatuses.includes(memberInfo.status) || Boolean(memberInfo.isOfficer)
   }
 
+  const eventDateStr =
+    eventDate && dayjs(eventDate).isValid()
+      ? dayjs(eventDate).format("YYYY-MM-DD")
+      : ""
+
   useEffect(() => {
-    // Get members for common work with status information
-    api.get(`${baseUrl}/member/getMembersForCommonWorkDocument`).then(
+    const dateQuery = eventDateStr ? `?date=${encodeURIComponent(eventDateStr)}` : ""
+    // Get members for common work with status information as of the event date
+    api.get(`${baseUrl}/member/getMembersForCommonWorkDocument${dateQuery}`).then(
       response => {
         const allMembers = response.data.members || []
         const exemptStatuses = response.data.exemptions?.commonWorkExemptStatuses || []
@@ -83,7 +90,7 @@ export default function CommonWorkAttChart({
     ).catch(error => {
       // Error fetching member IDs for common work
     })
-  }, [])
+  }, [eventDateStr])
 
   // Update attendance when initialAbsents changes
   useEffect(() => {

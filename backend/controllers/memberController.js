@@ -20,6 +20,7 @@ const {
   getExemptionSettings,
   getExemptOfficerData,
   isMemberExempt,
+  isMemberPaidFreeForYear,
   getJoiningFeeSettings,
   getPaidFreeAnnualFee,
   getLoanSettings,
@@ -41,11 +42,26 @@ const {
   calculateYearlyMembershipCharge,
   getNextScheduledSiblingsChange,
 } = require("../utils/siblingsHelper");
+const {
+  TRACKED_MEMBER_STATUSES,
+  normalizeStatusHistory,
+  getStatusForMonth,
+  getStatusForDate,
+  upsertStatusHistoryEntry,
+  getNextScheduledStatusChange,
+  getDefaultEffectiveYearMonthForStatus,
+} = require("../utils/statusHelper");
 
 const normalizeOptionalNic = nic => {
   if (nic === null || nic === undefined) return undefined;
   const normalized = String(nic).trim();
   return !normalized || normalized.toLowerCase() === "null" ? undefined : normalized;
+};
+
+const parseReferenceDate = (rawDate) => {
+  if (!rawDate) return new Date();
+  const parsed = new Date(rawDate);
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 };
 
 // Normalize paidFreeYears array: deduplicate by year (last entry wins) and sort ascending
@@ -80,7 +96,7 @@ async function getMembershipDetails(identifier, { byObjectId = false } = {}) {
   const member = await Member.findOne(query)
     .populate("dependents", "name relationship dateOfDeath") // Populate dependents with necessary fields
     .select(
-      "_id member_id name mobile whatsApp dateOfDeath dependents area status paidFreeYears roles siblingsCount siblingsHistory due2023 deactivated_at joined_date membershipTransferredDate transferHistory meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
+      "_id member_id name mobile whatsApp dateOfDeath dependents area status statusHistory paidFreeYears roles siblingsCount siblingsHistory due2023 deactivated_at joined_date membershipTransferredDate transferHistory meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
     );
 
   if (!member) {
@@ -144,6 +160,7 @@ function computeYearlyCarryForward({
   siblingsCount = 0,
   siblingsHistory = [],
   isExemptFromMembership = false,
+  isMonthExemptFn = null,
   opening2024Due = 0,
   paymentsByYear = {},
   finesByYear = {},
@@ -215,6 +232,19 @@ function computeYearlyCarryForward({
 
     if (isPaidFreeYear) {
       expectedBase = paidFreeByYear.get(yi);
+    } else if (typeof isMonthExemptFn === "function") {
+      const chargeResult = calculateYearlyMembershipCharge({
+        year: yi,
+        monthlyBase,
+        startMonthIndex,
+        endMonthIndex,
+        siblingsCount,
+        siblingsHistory,
+        isMonthExemptFn,
+      });
+      yearMemberRate = chargeResult.effectiveRate;
+      expectedBase = chargeResult.expectedBase;
+      monthlyRateSegments = chargeResult.segments;
     } else if (!isExemptFromMembership) {
       const chargeResult = calculateYearlyMembershipCharge({
         year: yi,
@@ -1140,13 +1170,6 @@ exports.getMember = async (req, res) => {
     const effectiveExemptKeys = hasYearSpecificPaidFree
       ? membershipExemptStatuses.filter((s) => s !== "paid-free")
       : membershipExemptStatuses;
-    const isExemptFromMembership = isMemberExempt(
-      member,
-      effectiveExemptKeys,
-      membershipExemptOfficerData,
-      currentYear
-    );
-
     const currentMonth = new Date().getMonth();
     const { startMonthIndex, endMonthIndex } = getBillableMonthRangeForYear({
       year: currentYear,
@@ -1159,10 +1182,12 @@ exports.getMember = async (req, res) => {
     const paidFreeCurrent = (member.paidFreeYears || []).find(
       (e) => Number(e.year) === currentYear
     );
+    const isMonthExemptFn = (yr, mo) =>
+      isMemberExempt(member, effectiveExemptKeys, membershipExemptOfficerData, yr, mo);
     let membershipCharge = 0;
     if (paidFreeCurrent) {
       membershipCharge = Number(paidFreeCurrent.amount) || 0;
-    } else if (!isExemptFromMembership) {
+    } else {
       const chargeResult = calculateYearlyMembershipCharge({
         year: currentYear,
         monthlyBase: monthlyBaseRate,
@@ -1170,6 +1195,7 @@ exports.getMember = async (req, res) => {
         endMonthIndex,
         siblingsCount: member.siblingsCount || 0,
         siblingsHistory: member.siblingsHistory || [],
+        isMonthExemptFn,
       });
       membershipCharge = chargeResult.expectedBase;
     }
@@ -1443,7 +1469,7 @@ exports.getMemberDueById = async (req, res) => {
 
     // Find member by ID
     const member = await Member.findOne({ member_id: member_id }).select(
-      "_id member_id name due2023 fines siblingsCount siblingsHistory status paidFreeYears roles joined_date"
+      "_id member_id name due2023 fines siblingsCount siblingsHistory status statusHistory paidFreeYears roles joined_date"
     );
     if (!member) {
       return res.status(404).json({ error: "Member not found." });
@@ -1500,13 +1526,6 @@ exports.getMemberDueById = async (req, res) => {
     const effectiveExemptKeys = hasYearSpecificPaidFree
       ? membershipExemptStatuses.filter((s) => s !== "paid-free")
       : membershipExemptStatuses;
-    const isExemptFromMembership = isMemberExempt(
-      member,
-      effectiveExemptKeys,
-      membershipExemptOfficerData,
-      currentYear
-    );
-
     const currentMonth = new Date().getMonth();
     const { startMonthIndex, endMonthIndex } = getBillableMonthRangeForYear({
       year: currentYear,
@@ -1519,10 +1538,12 @@ exports.getMemberDueById = async (req, res) => {
     const paidFreeCurrent = (member.paidFreeYears || []).find(
       (e) => Number(e.year) === currentYear
     );
+    const isMonthExemptFn = (yr, mo) =>
+      isMemberExempt(member, effectiveExemptKeys, membershipExemptOfficerData, yr, mo);
     let membershipCharge = 0;
     if (paidFreeCurrent) {
       membershipCharge = Number(paidFreeCurrent.amount) || 0;
-    } else if (!isExemptFromMembership) {
+    } else {
       const chargeResult = calculateYearlyMembershipCharge({
         year: currentYear,
         monthlyBase: monthlyBaseRate,
@@ -1530,6 +1551,7 @@ exports.getMemberDueById = async (req, res) => {
         endMonthIndex,
         siblingsCount: member.siblingsCount || 0,
         siblingsHistory: member.siblingsHistory || [],
+        isMonthExemptFn,
       });
       membershipCharge = chargeResult.expectedBase;
     }
@@ -1881,17 +1903,29 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
     const isMeetingExempt = isMemberExempt(
       member,
       meetingExemptStatuses,
-      meetingExemptOfficerData
+      meetingExemptOfficerData,
+      currentYear,
+      currentMonth1Based
     );
     const hasYearSpecificPaidFree =
       Array.isArray(member.paidFreeYears) && member.paidFreeYears.length > 0;
     const effectiveMembershipExemptKeys = hasYearSpecificPaidFree
       ? membershipExemptStatuses.filter((s) => s !== "paid-free")
       : membershipExemptStatuses;
-    const isExemptFromMembership = isMemberExempt(
+    const isMonthExemptFn = (yr, mo) =>
+      isMemberExempt(
+        member,
+        effectiveMembershipExemptKeys,
+        membershipExemptOfficerData,
+        yr,
+        mo
+      );
+    const isExemptFromMembership = isMonthExemptFn(currentYear, currentMonth1Based);
+    const activeStatus = getStatusForMonth(member, currentYear, currentMonth1Based);
+    const nextScheduledStatus = getNextScheduledStatusChange(
       member,
-      effectiveMembershipExemptKeys,
-      membershipExemptOfficerData
+      currentYear,
+      currentMonth1Based
     );
 
     const groupedPayments = await getAllPaymentsByMember(member_Id);
@@ -1948,6 +1982,7 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
         siblingsCount: member.siblingsCount || 0,
         siblingsHistory: member.siblingsHistory || [],
         isExemptFromMembership,
+        isMonthExemptFn,
         opening2024Due,
         paymentsByYear,
         finesByYear,
@@ -2145,6 +2180,14 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
 
     return {
       memberDetails: member,
+      activeStatus,
+      scheduledStatusChange: nextScheduledStatus
+        ? {
+            effectiveYear: nextScheduledStatus.effectiveYear,
+            effectiveMonth: nextScheduledStatus.effectiveMonth,
+            status: nextScheduledStatus.status,
+          }
+        : null,
       membershipRate,
       currentMembershipDue,
       currentFineDue,
@@ -2210,41 +2253,40 @@ exports.getNextId = async (req, res) => {
 exports.getMemberIdsForFuneralAttendance = async (req, res) => {
   try {
     const targetArea = req.query.area ? String(req.query.area).trim() : null;
+    const referenceDate = parseReferenceDate(req.query.date);
     const [{ funeralAttendanceExemptStatuses }, adminDoc] = await Promise.all([
       getExemptionSettings(),
       Admin.findOne({}),
     ]);
-    const { exemptOfficerRoles, exemptOfficerMemberIds } = getExemptOfficerData(
+    const officerData = getExemptOfficerData(
       adminDoc,
       funeralAttendanceExemptStatuses,
       targetArea
     );
 
-    const query = {
+    const allActiveMembers = await Member.find({
       $or: [
         { deactivated_at: { $exists: false } }, // No deactivatedDate field
         { deactivated_at: null },
       ],
-      status: { $nin: funeralAttendanceExemptStatuses },
-    };
-    if (exemptOfficerRoles.length > 0) {
-      query.roles = { $not: { $elemMatch: { $in: exemptOfficerRoles } } };
-    }
-    if (exemptOfficerMemberIds.length > 0) {
-      query.member_id = { $nin: exemptOfficerMemberIds };
-    }
-
-    const members = await Member.find(query)
-      .select("member_id status") // Select member_id and status fields
+    })
+      .select("member_id status statusHistory paidFreeYears roles")
       .sort("member_id"); // Sort by member_id
+
+    const members = allActiveMembers.filter(
+      (m) => !isMemberExempt(m, funeralAttendanceExemptStatuses, officerData, referenceDate)
+    );
 
     // Create both the simple array for backward compatibility and detailed array with status
     const memberIds = members.map((member) => member.member_id);
-    const membersWithStatus = members.map((member) => ({
-      member_id: member.member_id,
-      status: member.status || 'active', // Default to 'active' if no status
-      showStatus: funeralAttendanceExemptStatuses.includes(member.status)
-    }));
+    const membersWithStatus = members.map((member) => {
+      const effectiveStatus = getStatusForDate(member, referenceDate);
+      return {
+        member_id: member.member_id,
+        status: effectiveStatus || 'active',
+        showStatus: funeralAttendanceExemptStatuses.includes(effectiveStatus),
+      };
+    });
 
     res.status(200).json({
       success: true,
@@ -2263,20 +2305,21 @@ exports.getMemberIdsForFuneralAttendance = async (req, res) => {
 // Get member details for funeral attendance document printing
 exports.getMembersForFuneralDocument = async (req, res) => {
   try {
+    const referenceDate = parseReferenceDate(req.query.date);
     const members = await Member.find({
       $or: [
         { deactivated_at: { $exists: false } }, // No deactivatedDate field
         { deactivated_at: null },
       ],
     })
-      .select("member_id name area status") // Select required fields for document
+      .select("member_id name area status statusHistory") // Select required fields for document
       .sort("member_id"); // Sort by member_id
 
     const membersForDocument = members.map((member) => ({
       member_id: member.member_id,
       name: member.name,
       area: member.area,
-      status: member.status || 'active' // Default to 'active' if no status
+      status: getStatusForDate(member, referenceDate) || 'active' // Default to 'active' if no status
     }));
 
     res.status(200).json({
@@ -2296,34 +2339,28 @@ exports.getMembersForFuneralDocument = async (req, res) => {
 //get all member ids for meeting attendance chart
 exports.getMembersForMeetingAttendance = async (req, res) => {
   try {
+    const referenceDate = parseReferenceDate(req.query.date);
     const [{ meetingExemptStatuses }, adminDoc] = await Promise.all([
       getExemptionSettings(),
       Admin.findOne({}),
     ]);
-    const { exemptOfficerRoles, exemptOfficerMemberIds } = getExemptOfficerData(
+    const officerData = getExemptOfficerData(
       adminDoc,
       meetingExemptStatuses
     );
 
-    const query = {
+    const allActiveMembers = await Member.find({
       $or: [
         { deactivated_at: { $exists: false } }, // No deactivatedDate field
         { deactivated_at: null },
       ],
-      status: { $nin: meetingExemptStatuses },
-    };
-    if (exemptOfficerRoles.length > 0) {
-      query.roles = { $not: { $elemMatch: { $in: exemptOfficerRoles } } };
-    }
-    if (exemptOfficerMemberIds.length > 0) {
-      query.member_id = { $nin: exemptOfficerMemberIds };
-    }
-
-    const members = await Member.find(query)
-      .select("member_id") // Select only the member_id field
+    })
+      .select("member_id status statusHistory paidFreeYears roles")
       .sort("member_id"); // Sort by member_id
 
-    const memberIds = members.map((member) => member.member_id);
+    const memberIds = allActiveMembers
+      .filter((m) => !isMemberExempt(m, meetingExemptStatuses, officerData, referenceDate))
+      .map((member) => member.member_id);
     res.status(200).json({ success: true, memberIds: memberIds });
   } catch (error) {
     res.status(500).json({
@@ -2339,6 +2376,7 @@ exports.getDueForMeetingSign = async (req, res) => {
   try {
     const currentYear = new Date().getFullYear();
     const currentMonth = new Date().getMonth(); // Months are 0-based in JS
+    const currentMonth1Based = currentMonth + 1;
 
     const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
       getExemptionSettings(),
@@ -2348,10 +2386,9 @@ exports.getDueForMeetingSign = async (req, res) => {
 
     // Get all active members
     const members = await Member.find({
-      status: { $ne: "free" }, // Exclude members with status 'free'
       deactivated_at: null, // Exclude deactivated members
     })
-      .select("_id member_id name due2023 fines status paidFreeYears roles meetingAbsents joined_date")
+      .select("_id member_id name due2023 fines siblingsCount siblingsHistory status statusHistory paidFreeYears roles meetingAbsents joined_date")
       .sort("member_id");
 
     // Get membership payments for the current year
@@ -2404,7 +2441,7 @@ exports.getDueForMeetingSign = async (req, res) => {
     const monthlyBaseRate = await getMonthlyRateForYear(currentYear);
 
     // Calculate total membership dues for each member
-    const memberDues = members.map((member) => {
+    const memberDues = members.reduce((acc, member) => {
       const memberShipTotalPaid =
         membershipPaymentMap.get(member._id.toString()) || 0;
       const hasYearSpecificPaidFree =
@@ -2412,28 +2449,35 @@ exports.getDueForMeetingSign = async (req, res) => {
       const effectiveExemptKeys = hasYearSpecificPaidFree
         ? membershipExemptStatuses.filter((s) => s !== "paid-free")
         : membershipExemptStatuses;
-      const isExemptFromMembership = isMemberExempt(
-        member,
-        effectiveExemptKeys,
-        membershipExemptOfficerData,
-        currentYear
-      );
-      const billableMonths = getBillableMonthsForYear({
+      const { startMonthIndex, endMonthIndex } = getBillableMonthRangeForYear({
         year: currentYear,
         currentYear,
         currentMonth,
         joinedDate: member.joined_date,
         hasPriorActivityBeforeJoin: Number(member.due2023 || 0) !== 0,
       });
+      const isMonthExemptFn = (yr, mo) =>
+        isMemberExempt(member, effectiveExemptKeys, membershipExemptOfficerData, yr, mo);
       const paidFreeCurrent = (member.paidFreeYears || []).find(
         (e) => Number(e.year) === currentYear
       );
       const expectedCharge = paidFreeCurrent
         ? Number(paidFreeCurrent.amount) || 0
-        : isExemptFromMembership
-        ? 0
-        : billableMonths * monthlyBaseRate;
+        : calculateYearlyMembershipCharge({
+            year: currentYear,
+            monthlyBase: monthlyBaseRate,
+            startMonthIndex,
+            endMonthIndex,
+            siblingsCount: member.siblingsCount || 0,
+            siblingsHistory: member.siblingsHistory || [],
+            isMonthExemptFn,
+          }).expectedBase;
       const membershipDue = expectedCharge - memberShipTotalPaid;
+      const activeStatus = getStatusForMonth(member, currentYear, currentMonth1Based);
+      if (activeStatus === "free" && expectedCharge === 0 && membershipDue <= 0) {
+        return acc;
+      }
+
       const totalFines = member.fines?.reduce(
         (sum, fine) => sum + fine.amount,
         0
@@ -2445,13 +2489,14 @@ exports.getDueForMeetingSign = async (req, res) => {
 
       // Mark only members with exactly 2 consecutive meeting absences
       const hasAbsents = member.meetingAbsents === 2;
-      return {
+      acc.push({
         member_id: member.member_id,
         totalDue: totalDue, // Total amount due
         hasConsecutiveAbsents: hasAbsents,
-        status: member.status || 'regular',
-      };
-    });
+        status: activeStatus || 'regular',
+      });
+      return acc;
+    }, []);
 
     const membersWithAbsents = memberDues.filter(m => m.hasConsecutiveAbsents);
     console.log(`Total members with consecutive absents in response: ${membersWithAbsents.length}`);
@@ -2628,6 +2673,8 @@ exports.createMember = async (req, res) => {
       joiningReferenceDate,
       joiningExtraMonths,
       siblingsEffectiveMonth,
+      statusEffectiveMonth,
+      statusHistory,
     } = req.body;
 
     // Validate required fields
@@ -2752,6 +2799,18 @@ exports.createMember = async (req, res) => {
             },
           ]
         : [];
+    const resolvedStatus = status || "regular";
+    const initialStatusHistory =
+      resolvedStatus !== "regular" && TRACKED_MEMBER_STATUSES.includes(resolvedStatus)
+        ? [
+            {
+              effectiveYear: nowDate.getFullYear(),
+              effectiveMonth: nowDate.getMonth() + 1,
+              status: resolvedStatus,
+              changedAt: nowDate,
+            },
+          ]
+        : [];
 
     const newMember = new Member({
       member_id,
@@ -2766,7 +2825,8 @@ exports.createMember = async (req, res) => {
       birthday: birthday ? new Date(birthday) : undefined,
       siblingsCount: initialSiblingsCount,
       siblingsHistory: initialSiblingsHistory,
-      status: status || "regular",
+      status: resolvedStatus,
+      statusHistory: initialStatusHistory,
       paidFreeYears: normalizedPaidFreeYears,
       ...joiningMeta,
       roles: ["member"], // Default role
@@ -3020,6 +3080,8 @@ exports.updateMember = async (req, res) => {
       joiningReferenceDate,
       joiningExtraMonths,
       siblingsEffectiveMonth,
+      statusEffectiveMonth,
+      statusHistory,
     } = req.body;
     const normalizedNic = normalizeOptionalNic(nic);
 
@@ -3229,6 +3291,51 @@ exports.updateMember = async (req, res) => {
       };
     }
 
+    const prevStatus = existingMember.status || "regular";
+    const nextStatus = status || "regular";
+    const hasSubmittedStatusHistory = Array.isArray(statusHistory);
+    const baseStatusHistory = hasSubmittedStatusHistory
+      ? normalizeStatusHistory(statusHistory)
+      : normalizeStatusHistory(existingMember.statusHistory);
+
+    let finalStatus = nextStatus;
+    let statusHistoryUpdate = {};
+
+    const latestBaseStatus =
+      baseStatusHistory.length > 0
+        ? baseStatusHistory[baseStatusHistory.length - 1].status
+        : prevStatus;
+    const isDirectHistorySyncOnly =
+      hasSubmittedStatusHistory &&
+      nextStatus === latestBaseStatus &&
+      !parseYearMonthString(statusEffectiveMonth);
+
+    if (nextStatus === "paid-free") {
+      if (hasSubmittedStatusHistory) {
+        statusHistoryUpdate = { statusHistory: baseStatusHistory };
+      }
+    } else if (nextStatus !== prevStatus && !isDirectHistorySyncOnly) {
+      const parsedStatusEff = parseYearMonthString(statusEffectiveMonth);
+      const { effectiveYear, effectiveMonth } =
+        parsedStatusEff || getDefaultEffectiveYearMonthForStatus(nextStatus, new Date());
+      const updatedStatusHist = upsertStatusHistoryEntry({
+        existingHistory: baseStatusHistory,
+        previousStatus: prevStatus,
+        newStatus: nextStatus,
+        effectiveYear,
+        effectiveMonth,
+      });
+      statusHistoryUpdate = { statusHistory: updatedStatusHist };
+      if (updatedStatusHist.length > 0) {
+        finalStatus = updatedStatusHist[updatedStatusHist.length - 1].status;
+      }
+    } else if (hasSubmittedStatusHistory) {
+      statusHistoryUpdate = { statusHistory: baseStatusHistory };
+      if (baseStatusHistory.length > 0) {
+        finalStatus = baseStatusHistory[baseStatusHistory.length - 1].status;
+      }
+    }
+
     // Update member
     const updateOps = {
       $set: {
@@ -3242,9 +3349,10 @@ exports.updateMember = async (req, res) => {
         nic: normalizedNic,
         birthday: birthday ? new Date(birthday) : undefined,
         siblingsCount: nextSiblingsCount,
-        status: status || "regular",
+        status: finalStatus,
         dependents: dependentIds,
         ...siblingsHistoryUpdate,
+        ...statusHistoryUpdate,
         ...paidFreeUpdate,
         ...joiningUpdate,
       },
@@ -3270,6 +3378,7 @@ exports.updateMember = async (req, res) => {
         paidFreeYears: updatedMember.paidFreeYears,
         siblingsCount: updatedMember.siblingsCount,
         siblingsHistory: updatedMember.siblingsHistory,
+        statusHistory: updatedMember.statusHistory,
         membershipCategory: updatedMember.membershipCategory,
         joiningFee: updatedMember.joiningFee,
         joiningReferenceDate: updatedMember.joiningReferenceDate,
@@ -3367,9 +3476,12 @@ exports.deleteMember = async (req, res) => {
 // Get all members with their membership status (for vice-secretary roster)
 exports.getAllMembersWithStatus = async (req, res) => {
   try {
+    const now = new Date();
+    const nowYear = now.getFullYear();
+    const nowMonth = now.getMonth() + 1;
     const [members, continuingMemberIds] = await Promise.all([
       Member.find({})
-        .select("member_id name area mobile whatsApp address status joined_date deactivated_at dateOfDeath")
+        .select("member_id name area mobile whatsApp address status statusHistory paidFreeYears joined_date deactivated_at dateOfDeath")
         .sort({ member_id: 1 })
         .lean(),
       getDeceasedMembersWithLivingDependents(),
@@ -3398,8 +3510,16 @@ exports.getAllMembersWithStatus = async (req, res) => {
       const isDeactivated = member.deactivated_at != null;
       const isDeceased = member.dateOfDeath != null && !continuingSet.has(member.member_id);
       const isInactive = isDeactivated || isDeceased;
-      const rawStatus = member.status || "regular";
+      const isPaidFreeNow =
+        member.status === "paid-free" &&
+        (!Array.isArray(member.paidFreeYears) ||
+          member.paidFreeYears.length === 0 ||
+          isMemberPaidFreeForYear(member, nowYear));
+      const rawStatus = isPaidFreeNow ? "paid-free" : getStatusForDate(member, now);
       const effectiveStatus = isDeactivated ? "deactivated" : isDeceased ? "deceased" : rawStatus;
+      const nextScheduledStatus = !isInactive
+        ? getNextScheduledStatusChange(member, nowYear, nowMonth)
+        : null;
 
       if (summary[effectiveStatus] === undefined) {
         summary[effectiveStatus] = 0;
@@ -3431,6 +3551,13 @@ exports.getAllMembersWithStatus = async (req, res) => {
         isDeceased,
         isInactive,
         status: effectiveStatus,
+        scheduledStatusChange: nextScheduledStatus
+          ? {
+              effectiveYear: nextScheduledStatus.effectiveYear,
+              effectiveMonth: nextScheduledStatus.effectiveMonth,
+              status: nextScheduledStatus.status,
+            }
+          : null,
       };
     });
 
@@ -3646,19 +3773,8 @@ exports.getMembersForCollection = async (req, res) => {
     const mainOfficerIdSet = new Set(mainOfficerOnlyIds);
 
     // Build base query
+    const referenceDate = parseReferenceDate(req.query.date);
     const baseQuery = { area: area }
-    // Exclude exempt members by default, unless includeFree is requested
-    if (!includeFree) baseQuery.status = { $nin: collectionExemptStatuses }
-
-    // If caller did NOT request admins, exclude configured exempt officers and area admins/helpers
-    if (!includeAdmins) {
-      if (exemptOfficerRoles.length > 0) {
-        baseQuery.roles = { $not: { $elemMatch: { $in: exemptOfficerRoles } } }
-      }
-      if (exemptOfficerMemberIds.length > 0) {
-        baseQuery.member_id = { $nin: exemptOfficerMemberIds }
-      }
-    }
 
     // Exclude deactivated and deceased members from collection lists.
     // Be defensive: some rows may have malformed values (e.g. string "null") stored in
@@ -3686,9 +3802,23 @@ exports.getMembersForCollection = async (req, res) => {
     // merge into baseQuery
     baseQuery.$and = [activeDeactivatedCondition, noDeathCondition]
 
-    const members = await Member.find(baseQuery)
-      .select('member_id name area status roles')
+    const rawMembers = await Member.find(baseQuery)
+      .select('member_id name area status statusHistory paidFreeYears roles')
       .sort({ member_id: 1 })
+
+    const members = rawMembers.filter((m) => {
+      if (!includeFree && isMemberExempt(m, collectionExemptStatuses, null, referenceDate)) {
+        return false
+      }
+      if (!includeAdmins) {
+        const hasOfficerRole =
+          Array.isArray(m.roles) && m.roles.some((r) => exemptOfficerRoles.includes(r))
+        if (hasOfficerRole || exemptOfficerMemberIds.includes(m.member_id)) {
+          return false
+        }
+      }
+      return true
+    })
 
     // Attach explicit flags so frontend can style area admins and officers differently
     // Identify main admin id and helper ids for this area (if present in adminDoc)
@@ -3705,13 +3835,17 @@ exports.getMembersForCollection = async (req, res) => {
 
     const membersWithFlags = members.map(m => {
       const obj = m.toObject()
+      const effectiveStatus = getStatusForDate(obj, referenceDate)
       const isAreaAdmin = Boolean(areaAdminMainId && areaAdminMainId === obj.member_id)
       const isAreaHelper = areaHelperIds.includes(obj.member_id)
       const hasPrivilegedRole = Array.isArray(obj.roles) && obj.roles.some(r => exemptOfficerRoles.includes(r))
       const isOfficer = mainOfficerIdSet.has(obj.member_id) || hasPrivilegedRole
-      const isFree = collectionExemptStatuses.includes(obj.status)
-      const isPrivileged = isMemberExempt(obj, collectionExemptStatuses, collectionOfficerData)
-      return { ...obj, isAreaAdmin, isAreaHelper, isOfficer, isFree, isPrivileged }
+      const isFree =
+        collectionExemptStatuses.includes(effectiveStatus) ||
+        (collectionExemptStatuses.includes('paid-free') &&
+          isMemberPaidFreeForYear(obj, referenceDate.getFullYear()))
+      const isPrivileged = isMemberExempt(obj, collectionExemptStatuses, collectionOfficerData, referenceDate)
+      return { ...obj, status: effectiveStatus, isAreaAdmin, isAreaHelper, isOfficer, isFree, isPrivileged }
     })
 
     res.status(200).json({
@@ -3763,31 +3897,41 @@ exports.getMembersStatusPublic = async (req, res) => {
     }
 
     const baseAnd = [activeDeactivatedCondition, noDeathCondition]
+    const now = new Date()
+    const currentYear = now.getFullYear()
 
-    const buildQuery = (statusValue) => ({ status: statusValue, $and: baseAnd })
+    const allActiveMembers = await Member.find({ $and: baseAnd })
+      .select('member_id name area status statusHistory paidFreeYears')
+      .sort({ member_id: 1 })
+      .lean()
 
-    const qFree = Member.find(buildQuery('free')).select('member_id name area status').sort({ member_id: 1 })
-    const qPaidFree = Member.find(buildQuery('paid-free')).select('member_id name area status paidFreeYears').sort({ member_id: 1 })
-    const qAttendance = Member.find(buildQuery('attendance-free')).select('member_id name area status').sort({ member_id: 1 })
-    const qFuneral = Member.find(buildQuery('funeral-free')).select('member_id name area status').sort({ member_id: 1 })
+    const freeAll = []
+    const paidFreeAll = []
+    const attendanceAll = []
+    const funeralAll = []
 
-    if (limit) {
-      qFree.limit(limit)
-      qPaidFree.limit(limit)
-      qAttendance.limit(limit)
-      qFuneral.limit(limit)
+    for (const m of allActiveMembers) {
+      const effectiveStatus = getStatusForDate(m, now)
+      const isPaidFreeNow =
+        isMemberPaidFreeForYear(m, currentYear) &&
+        (m.status === 'paid-free' ||
+          (Array.isArray(m.paidFreeYears) && m.paidFreeYears.length > 0))
+      if (isPaidFreeNow) {
+        paidFreeAll.push({ ...m, status: 'paid-free' })
+      } else if (effectiveStatus === 'free') {
+        freeAll.push({ ...m, status: 'free' })
+      } else if (effectiveStatus === 'attendance-free') {
+        attendanceAll.push({ ...m, status: 'attendance-free' })
+      } else if (effectiveStatus === 'funeral-free') {
+        funeralAll.push({ ...m, status: 'funeral-free' })
+      }
     }
 
-    // Get total count of all active members (excluding deactivated/deceased)
-    const totalActiveQuery = Member.countDocuments({ $and: baseAnd })
-
-    const [freeMembers, paidFreeMembers, attendanceMembers, funeralMembers, totalActiveMembers] = await Promise.all([
-      qFree.exec(),
-      qPaidFree.exec(),
-      qAttendance.exec(),
-      qFuneral.exec(),
-      totalActiveQuery.exec()
-    ])
+    const freeMembers = limit ? freeAll.slice(0, limit) : freeAll
+    const paidFreeMembers = limit ? paidFreeAll.slice(0, limit) : paidFreeAll
+    const attendanceMembers = limit ? attendanceAll.slice(0, limit) : attendanceAll
+    const funeralMembers = limit ? funeralAll.slice(0, limit) : funeralAll
+    const totalActiveMembers = allActiveMembers.length
 
     res.status(200).json({
       success: true,
@@ -3856,27 +4000,28 @@ exports.getMembersForCollectionMarking = async (req, res) => {
       getExemptionSettings(),
       Admin.findOne({}),
     ]);
-    const { exemptOfficerRoles, exemptOfficerMemberIds } = getExemptOfficerData(
+    const officerData = getExemptOfficerData(
       adminDoc,
       extraDonationExemptStatuses,
       area
     );
+    const referenceDate = parseReferenceDate(req.query.date);
 
     const markingQuery = {
       area: area,
-      status: { $nin: extraDonationExemptStatuses },
       $and: [activeDeactivatedCondition, noDeathCondition],
     };
-    if (exemptOfficerRoles.length > 0) {
-      markingQuery.roles = { $not: { $elemMatch: { $in: exemptOfficerRoles } } };
-    }
-    if (exemptOfficerMemberIds.length > 0) {
-      markingQuery.member_id = { $nin: exemptOfficerMemberIds };
-    }
 
-    const members = await Member.find(markingQuery)
-      .select('member_id name area status roles')
+    const allAreaMembers = await Member.find(markingQuery)
+      .select('member_id name area status statusHistory paidFreeYears roles')
       .sort({ member_id: 1 });
+
+    const members = allAreaMembers
+      .filter((m) => !isMemberExempt(m, extraDonationExemptStatuses, officerData, referenceDate))
+      .map((m) => {
+        const obj = m.toObject();
+        return { ...obj, status: getStatusForDate(obj, referenceDate) };
+      });
 
     res.status(200).json({
       success: true,
@@ -3902,6 +4047,7 @@ exports.getMembersForCollectionMarking = async (req, res) => {
 exports.getMembersForCommonWorkDocument = async (req, res) => {
   try {
     const targetArea = req.query.area ? String(req.query.area).trim() : null;
+    const referenceDate = parseReferenceDate(req.query.date);
     const continuingMemberIds = await getDeceasedMembersWithLivingDependents();
     const [
       { commonWorkExemptStatuses, funeralAttendanceExemptStatuses },
@@ -3911,7 +4057,7 @@ exports.getMembersForCommonWorkDocument = async (req, res) => {
       getExemptionSettings(),
       Admin.findOne({}),
       Member.find({})
-        .select("member_id name area status roles deactivated_at dateOfDeath")
+        .select("member_id name area status statusHistory paidFreeYears roles deactivated_at dateOfDeath")
         .sort("member_id"),
     ]);
 
@@ -3950,23 +4096,27 @@ exports.getMembersForCommonWorkDocument = async (req, res) => {
         };
       }
 
-      const isCommonWorkStatusExempt = Boolean(
-        member.status && commonWorkExemptStatuses.includes(member.status)
-      );
+      const effectiveStatus = getStatusForDate(member, referenceDate);
+      const isPaidFreeRefYear = isMemberPaidFreeForYear(member, referenceDate.getFullYear());
+      const isCommonWorkStatusExempt =
+        (commonWorkExemptStatuses.includes('paid-free') && isPaidFreeRefYear) ||
+        Boolean(effectiveStatus && effectiveStatus !== 'paid-free' && commonWorkExemptStatuses.includes(effectiveStatus));
       const isCommonWorkExempt = isMemberExempt(
         member,
         commonWorkExemptStatuses,
-        commonWorkOfficerData
+        commonWorkOfficerData,
+        referenceDate
       );
       const isCommonWorkOfficer = isCommonWorkExempt && !isCommonWorkStatusExempt;
 
-      const isFuneralAttendanceStatusExempt = Boolean(
-        member.status && funeralAttendanceExemptStatuses.includes(member.status)
-      );
+      const isFuneralAttendanceStatusExempt =
+        (funeralAttendanceExemptStatuses.includes('paid-free') && isPaidFreeRefYear) ||
+        Boolean(effectiveStatus && effectiveStatus !== 'paid-free' && funeralAttendanceExemptStatuses.includes(effectiveStatus));
       const isFuneralAttendanceExempt = isMemberExempt(
         member,
         funeralAttendanceExemptStatuses,
-        funeralAttendanceOfficerData
+        funeralAttendanceOfficerData,
+        referenceDate
       );
       const isFuneralAttendanceOfficer =
         isFuneralAttendanceExempt && !isFuneralAttendanceStatusExempt;
@@ -3975,7 +4125,7 @@ exports.getMembersForCommonWorkDocument = async (req, res) => {
         member_id: member.member_id,
         name: member.name,
         area: member.area,
-        status: member.status || 'active',
+        status: effectiveStatus || 'active',
         isDeactivated: false,
         isDeceased: false,
         isOfficer: isCommonWorkOfficer,
@@ -4024,7 +4174,7 @@ exports.getAllMembersDue = async (req, res) => {
             ],
         })
             .sort({ member_id: 1 })
-            .select('_id member_id name siblingsCount siblingsHistory due2023 fines status paidFreeYears roles joined_date meetingAbsents joiningFee')
+            .select('_id member_id name siblingsCount siblingsHistory due2023 fines status statusHistory paidFreeYears roles joined_date meetingAbsents joiningFee')
             .lean();
 
         const memberObjectIds = activeMembers.map((m) => m._id);
@@ -4200,15 +4350,21 @@ exports.getAllMembersDue = async (req, res) => {
             const effectiveMembershipExemptKeys = hasYearSpecificPaidFree
                 ? membershipExemptStatuses.filter((s) => s !== 'paid-free')
                 : membershipExemptStatuses;
-            const isExemptFromMembership = isMemberExempt(
-                member,
-                effectiveMembershipExemptKeys,
-                membershipExemptOfficerData
-            );
+            const isMonthExemptFn = (yr, mo) =>
+                isMemberExempt(
+                    member,
+                    effectiveMembershipExemptKeys,
+                    membershipExemptOfficerData,
+                    yr,
+                    mo
+                );
+            const isExemptFromMembership = isMonthExemptFn(currentYear, currentMonth + 1);
             const isMeetingExempt = isMemberExempt(
                 member,
                 meetingExemptStatuses,
-                meetingExemptOfficerData
+                meetingExemptOfficerData,
+                currentYear,
+                currentMonth + 1
             );
 
             const memberPaymentsByYear = paymentsByMemberId.get(key) || {};
@@ -4216,6 +4372,7 @@ exports.getAllMembersDue = async (req, res) => {
                 siblingsCount: member.siblingsCount || 0,
                 siblingsHistory: member.siblingsHistory || [],
                 isExemptFromMembership,
+                isMonthExemptFn,
                 opening2024Due: Number(member.due2023 || 0),
                 paymentsByYear: memberPaymentsByYear,
                 finesByYear: finesByMemberId.get(key) || {},

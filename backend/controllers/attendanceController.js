@@ -1,37 +1,32 @@
 const Meeting = require("../models/Meeting");
 const Member = require("../models/Member");
 const { Admin } = require("../models/Admin");
-const { getExemptionSettings, getFineSettings, getExemptOfficerData } = require("../utils/settingsHelper");
+const {
+  getExemptionSettings,
+  getFineSettings,
+  getExemptOfficerData,
+  isMemberExempt,
+} = require("../utils/settingsHelper");
 
-async function getActiveMemberIds() {
+async function getActiveMemberIds(referenceDate = new Date()) {
   const [{ meetingExemptStatuses }, adminDoc] = await Promise.all([
     getExemptionSettings(),
     Admin.findOne({}),
   ]);
-  const { exemptOfficerRoles, exemptOfficerMemberIds } = getExemptOfficerData(
-    adminDoc,
-    meetingExemptStatuses
-  );
+  const officerData = getExemptOfficerData(adminDoc, meetingExemptStatuses);
 
-  const query = {
+  const members = await Member.find({
     $or: [
       { deactivated_at: { $exists: false } }, // No deactivatedDate field
       { deactivated_at: null },
     ],
-    status: { $nin: meetingExemptStatuses },
-  };
-  if (exemptOfficerRoles.length > 0) {
-    query.roles = { $not: { $elemMatch: { $in: exemptOfficerRoles } } };
-  }
-  if (exemptOfficerMemberIds.length > 0) {
-    query.member_id = { $nin: exemptOfficerMemberIds };
-  }
-
-  const members = await Member.find(query)
-    .select("member_id")
+  })
+    .select("member_id status statusHistory paidFreeYears roles")
     .sort("member_id");
 
-  return members.map((member) => member.member_id);
+  return members
+    .filter((m) => !isMemberExempt(m, meetingExemptStatuses, officerData, referenceDate))
+    .map((member) => member.member_id);
 }
 
 async function resetPresentMembers(presentArray) {
@@ -150,9 +145,16 @@ async function recalculateAttendanceForMembers(memberIds, currentMeetingId, acti
     { meetingAbsents: 0 }
   );
 
-  const activeSet = new Set(activeMemberIds || (await getActiveMemberIds()));
-  const eligibleMemberIds = numericMemberIds.filter((id) => activeSet.has(id));
-  if (eligibleMemberIds.length === 0) return;
+  const [{ meetingExemptStatuses }, adminDoc, targetMemberDocs] = await Promise.all([
+    getExemptionSettings(),
+    Admin.findOne({}),
+    Member.find({ member_id: { $in: numericMemberIds } })
+      .select("member_id status statusHistory paidFreeYears roles deactivated_at")
+      .lean(),
+  ]);
+  const officerData = getExemptOfficerData(adminDoc, meetingExemptStatuses);
+  const memberByIdMap = new Map(targetMemberDocs.map((m) => [m.member_id, m]));
+  const activeSet = activeMemberIds ? new Set(activeMemberIds) : null;
 
   const { meetingAbsentFine } = await getFineSettings();
 
@@ -162,10 +164,19 @@ async function recalculateAttendanceForMembers(memberIds, currentMeetingId, acti
   // Recalculate attendance for eligible affected members only
   for (const meeting of allMeetings) {
     const meetingAbsentsNumeric = (meeting.absents || []).map(Number);
+    const eligibleForMeeting = numericMemberIds.filter((id) => {
+      if (activeSet && String(meeting._id) === String(currentMeetingId) && !activeSet.has(id)) {
+        return false;
+      }
+      const mDoc = memberByIdMap.get(id);
+      if (!mDoc || mDoc.deactivated_at) return false;
+      return !isMemberExempt(mDoc, meetingExemptStatuses, officerData, meeting.date);
+    });
+    if (eligibleForMeeting.length === 0) continue;
 
     if (meetingAbsentsNumeric.length > 0) {
       // Only process eligible affected members who were absent in this meeting
-      const affectedAbsentMembers = eligibleMemberIds.filter(memberId => 
+      const affectedAbsentMembers = eligibleForMeeting.filter(memberId => 
         meetingAbsentsNumeric.includes(memberId)
       );
 
@@ -201,7 +212,7 @@ async function recalculateAttendanceForMembers(memberIds, currentMeetingId, acti
     }
 
     // Reset meetingAbsents for eligible affected members who were present in this meeting
-    const affectedPresentMembers = eligibleMemberIds.filter(memberId => 
+    const affectedPresentMembers = eligibleForMeeting.filter(memberId => 
       !meetingAbsentsNumeric.includes(memberId)
     );
 
@@ -369,7 +380,8 @@ exports.getMeetingByDate = async (req, res) => {
 exports.saveAttendance = async (req, res) => {
   try {
     const { date, absentArray: rawAbsentArray } = req.body.absentData;
-    const allActiveMembers = await getActiveMemberIds();
+    const selectedDate = new Date(date);
+    const allActiveMembers = await getActiveMemberIds(selectedDate);
     const activeSet = new Set(allActiveMembers);
     const absentArray = Array.from(
       new Set((rawAbsentArray || []).map(Number).filter((id) => activeSet.has(id)))
@@ -387,8 +399,7 @@ exports.saveAttendance = async (req, res) => {
       { $set: { fines: [] } }
     );
 
-    // Parse the date and create date range for the entire day
-    const selectedDate = new Date(date);
+    // Create date range for the entire day
     const startOfDay = new Date(selectedDate);
     startOfDay.setHours(0, 0, 0, 0);
     const endOfDay = new Date(selectedDate);

@@ -5,7 +5,14 @@ const FinePayment = require('../models/FinePayment');
 const Meeting = require('../models/Meeting');
 const Loan = require('../models/Loan');
 const LoanInterestPayment = require('../models/LoanInterestPayment');
-const { getLoanSettings, calculateLoanInterest } = require('../utils/settingsHelper');
+const { Admin } = require('../models/Admin');
+const {
+  getLoanSettings,
+  calculateLoanInterest,
+  getExemptionSettings,
+  getExemptOfficerData,
+  isMemberExempt,
+} = require('../utils/settingsHelper');
 const { calculateYearlyMembershipCharge } = require('../utils/siblingsHelper');
 
 // Loan interest calculation delegating to shared configurable helper
@@ -74,6 +81,22 @@ async function buildBalanceText(member) {
     }
   }
   const startOfYear = new Date(currentYear, 0, 1);
+  const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
+    getExemptionSettings(),
+    Admin.findOne({}).lean(),
+  ]);
+  const membershipExemptOfficerData = getExemptOfficerData(
+    adminDoc,
+    membershipExemptStatuses
+  );
+  const hasYearSpecificPaidFree =
+    Array.isArray(member.paidFreeYears) && member.paidFreeYears.length > 0;
+  const effectiveExemptKeys = hasYearSpecificPaidFree
+    ? membershipExemptStatuses.filter((s) => s !== 'paid-free')
+    : membershipExemptStatuses;
+  const isMonthExemptFn = (yr, mo) =>
+    isMemberExempt(member, effectiveExemptKeys, membershipExemptOfficerData, yr, mo);
+
   const { expectedBase } = calculateYearlyMembershipCharge({
     year: currentYear,
     monthlyBase: 300,
@@ -81,6 +104,7 @@ async function buildBalanceText(member) {
     endMonthIndex,
     siblingsCount: member.siblingsCount || 0,
     siblingsHistory: member.siblingsHistory || [],
+    isMonthExemptFn,
   });
   let membershipCharge = expectedBase;
   const paidFreeCurrent = (member.paidFreeYears || []).find(

@@ -1,4 +1,5 @@
 const SystemSettings = require("../models/SystemSettings");
+const { getStatusForMonth } = require("./statusHelper");
 
 // Cache for frequently accessed settings
 const settingsCache = new Map();
@@ -333,17 +334,49 @@ const isMemberPaidFreeForYear = (member, year = new Date().getFullYear()) => {
 };
 
 // Check whether a member matches any exempt status, role, or Admin assignment
+// targetYearOrDate may be a calendar year (with optional 1-based targetMonth) OR a Date/date-string.
 const isMemberExempt = (
   member,
   exemptKeys = [],
   exemptOfficerData = null,
-  targetYear = new Date().getFullYear()
+  targetYearOrDate = new Date().getFullYear(),
+  targetMonth = null
 ) => {
   if (!member) return false;
-  if (exemptKeys.includes('paid-free') && isMemberPaidFreeForYear(member, targetYear)) {
+  const now = new Date();
+  let year = now.getFullYear();
+  let month = now.getMonth() + 1;
+
+  if (targetYearOrDate instanceof Date) {
+    const valid = !Number.isNaN(targetYearOrDate.getTime());
+    const d = valid ? targetYearOrDate : now;
+    year = d.getFullYear();
+    month = d.getMonth() + 1;
+  } else if (
+    typeof targetYearOrDate === "string" &&
+    targetYearOrDate.trim() !== "" &&
+    !/^\d{4}$/.test(targetYearOrDate.trim())
+  ) {
+    const parsed = new Date(targetYearOrDate);
+    const d = !Number.isNaN(parsed.getTime()) ? parsed : now;
+    year = d.getFullYear();
+    month = d.getMonth() + 1;
+  } else {
+    year = Number(targetYearOrDate) || now.getFullYear();
+    const parsedMonth = Number(targetMonth);
+    month =
+      Number.isInteger(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12
+        ? parsedMonth
+        : year === now.getFullYear()
+        ? now.getMonth() + 1
+        : 12;
+  }
+
+  if (exemptKeys.includes('paid-free') && isMemberPaidFreeForYear(member, year)) {
     return true;
   }
-  if (member.status && member.status !== 'paid-free' && exemptKeys.includes(member.status)) {
+  const effectiveStatus = getStatusForMonth(member, year, month);
+  if (effectiveStatus && effectiveStatus !== 'paid-free' && exemptKeys.includes(effectiveStatus)) {
     return true;
   }
   if (exemptOfficerData) {
@@ -707,8 +740,14 @@ const evaluateMembershipStanding = ({
     return { standing: 'active', isTerminated: false, isSuspended: false, reasons };
   }
 
-  // 1. Persisted manual termination / suspension status
-  if (member.status === 'canceled') {
+  // 1. Persisted manual termination / suspension status (evaluated for current calendar month)
+  const nowDate = new Date();
+  const activeMemberStatus = getStatusForMonth(
+    member,
+    nowDate.getFullYear(),
+    nowDate.getMonth() + 1
+  );
+  if (activeMemberStatus === 'canceled') {
     reasons.push({
       severity: 'terminated',
       code: 'manual-canceled',
@@ -720,7 +759,7 @@ const evaluateMembershipStanding = ({
       code: 'deactivated',
       text: member.dateOfDeath ? 'සාමාජිකයා මියගොස් ඇත' : 'සාමාජිකත්වය අක්‍රීය / අහෝසි කර ඇත',
     });
-  } else if (member.status === 'suspended') {
+  } else if (activeMemberStatus === 'suspended') {
     reasons.push({
       severity: 'suspended',
       code: 'manual-suspended',

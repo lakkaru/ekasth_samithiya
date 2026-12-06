@@ -12,7 +12,14 @@ import {
   Paper,
   Divider,
   Chip,
+  IconButton,
 } from "@mui/material"
+import {
+  Edit as EditIcon,
+  Delete as DeleteIcon,
+  Check as CheckIcon,
+  Close as CloseIcon,
+} from "@mui/icons-material"
 import DependentForm from "../../components/member/DependentForm"
 import PaidFreeYearsSection from "../../components/member/PaidFreeYearsSection"
 import Layout from "../../components/layout"
@@ -133,6 +140,42 @@ export default function UpdateMember() {
     dayjs().add(1, "month").format("YYYY-MM")
   )
 
+  // Monthly effective status history state
+  const [originalStatus, setOriginalStatus] = useState("regular")
+  const [statusHistory, setStatusHistory] = useState([])
+  const [statusEffectiveMonth, setStatusEffectiveMonth] = useState("")
+  const [statusHistoryModified, setStatusHistoryModified] = useState(false)
+  const [editingStatusIdx, setEditingStatusIdx] = useState(null)
+  const [editStatusMonth, setEditStatusMonth] = useState("")
+  const [editStatusValue, setEditStatusValue] = useState("regular")
+
+  const getDefaultStatusEffectiveMonth = (nextStatus) => {
+    if (nextStatus === "suspended" || nextStatus === "canceled") {
+      return dayjs().format("YYYY-MM")
+    }
+    return dayjs().add(1, "month").format("YYYY-MM")
+  }
+
+  const sortAndDedupeStatusHistory = (entries = []) => {
+    const byKey = new Map()
+    entries.forEach((entry) => {
+      if (!entry) return
+      const yr = Number(entry.effectiveYear)
+      const mo = Number(entry.effectiveMonth)
+      const st = String(entry.status || "").trim()
+      if (!Number.isInteger(yr) || !Number.isInteger(mo) || mo < 1 || mo > 12 || !st) return
+      byKey.set(yr * 100 + mo, {
+        ...entry,
+        effectiveYear: yr,
+        effectiveMonth: mo,
+        status: st,
+      })
+    })
+    return Array.from(byKey.values()).sort(
+      (a, b) => a.effectiveYear * 100 + a.effectiveMonth - (b.effectiveYear * 100 + b.effectiveMonth)
+    )
+  }
+
   // Calculate living siblings count from dependents (exclude deceased siblings)
   const getSiblingsCount = () => {
     return dependents.filter(dep =>
@@ -177,6 +220,11 @@ export default function UpdateMember() {
     setOriginalSiblingsCount(member.siblingsCount || 0)
     setSiblingsHistory(Array.isArray(member.siblingsHistory) ? member.siblingsHistory : [])
     setSiblingsEffectiveMonth(dayjs().add(1, "month").format("YYYY-MM"))
+    setOriginalStatus(member.status || "regular")
+    setStatusHistory(Array.isArray(member.statusHistory) ? member.statusHistory : [])
+    setStatusEffectiveMonth("")
+    setStatusHistoryModified(false)
+    setEditingStatusIdx(null)
 
     if (member.dependents && member.dependents.length > 0) {
       setDependents(member.dependents.map(dep => ({
@@ -293,20 +341,27 @@ export default function UpdateMember() {
       }))
       return
     }
-    if (name === "status" && value === "paid-free") {
-      const currentYear = new Date().getFullYear()
-      setMemberData(prev => {
-        const existing = Array.isArray(prev.paidFreeYears) ? prev.paidFreeYears : []
-        const hasCurrent = existing.some(entry => Number(entry.year) === currentYear)
-        return {
-          ...prev,
-          status: value,
-          paidFreeYears: hasCurrent
-            ? existing
-            : [...existing, { year: currentYear, amount: paidFreeAnnualFee }],
-        }
-      })
-      return
+    if (name === "status") {
+      if (value !== originalStatus && value !== "paid-free") {
+        setStatusEffectiveMonth(getDefaultStatusEffectiveMonth(value))
+      } else {
+        setStatusEffectiveMonth("")
+      }
+      if (value === "paid-free") {
+        const currentYear = new Date().getFullYear()
+        setMemberData(prev => {
+          const existing = Array.isArray(prev.paidFreeYears) ? prev.paidFreeYears : []
+          const hasCurrent = existing.some(entry => Number(entry.year) === currentYear)
+          return {
+            ...prev,
+            status: value,
+            paidFreeYears: hasCurrent
+              ? existing
+              : [...existing, { year: currentYear, amount: paidFreeAnnualFee }],
+          }
+        })
+        return
+      }
     }
     setMemberData(prev => ({
       ...prev,
@@ -360,6 +415,11 @@ export default function UpdateMember() {
     setOriginalSiblingsCount(0)
     setSiblingsHistory([])
     setSiblingsEffectiveMonth(dayjs().add(1, "month").format("YYYY-MM"))
+    setOriginalStatus("regular")
+    setStatusHistory([])
+    setStatusEffectiveMonth("")
+    setStatusHistoryModified(false)
+    setEditingStatusIdx(null)
     setMemberFound(false)
     setSearchMemberId("")
   }
@@ -457,6 +517,8 @@ export default function UpdateMember() {
         joiningExtraMonths: Number(editableMemberData.joiningExtraMonths) || 0,
         siblingsCount: getSiblingsCount(), // Auto-calculated from living siblings
         ...(getSiblingsCount() !== originalSiblingsCount ? { siblingsEffectiveMonth } : {}),
+        ...(memberData.status !== "paid-free" && statusEffectiveMonth ? { statusEffectiveMonth } : {}),
+        ...(statusHistoryModified ? { statusHistory } : {}),
         dependents: validDependents.map(d => ({
           ...d,
           birthday: d.birthday ? d.birthday.format("YYYY-MM-DD") : null,
@@ -469,12 +531,21 @@ export default function UpdateMember() {
       if (response.data.success) {
         const updatedFee = response.data.member?.joiningFee ?? (feeCalc ? feeCalc.totalFee : 0)
         const updatedSibCount = response.data.member?.siblingsCount ?? getSiblingsCount()
+        const savedStatus = response.data.member?.status || memberData.status
         setOriginalSiblingsCount(updatedSibCount)
         if (Array.isArray(response.data.member?.siblingsHistory)) {
           setSiblingsHistory(response.data.member.siblingsHistory)
         }
+        setOriginalStatus(savedStatus)
+        if (Array.isArray(response.data.member?.statusHistory)) {
+          setStatusHistory(response.data.member.statusHistory)
+        }
+        setStatusEffectiveMonth("")
+        setStatusHistoryModified(false)
+        setEditingStatusIdx(null)
         setMemberData(prev => ({
           ...prev,
+          status: savedStatus,
           siblingsCount: updatedSibCount,
           savedJoiningFee: Number(updatedFee || 0),
           paidFreeYears: Array.isArray(response.data.member?.paidFreeYears)
@@ -655,6 +726,172 @@ export default function UpdateMember() {
                   ))}
                 </TextField>
               </Grid2>
+              {memberData.status !== originalStatus &&
+                memberData.status !== "paid-free" &&
+                Boolean(statusEffectiveMonth) && (
+                  <Grid2 size={12}>
+                    <Alert severity="info">
+                      <Box
+                        sx={{
+                          display: "flex",
+                          flexDirection: { xs: "column", sm: "row" },
+                          gap: 2,
+                          alignItems: { sm: "center" },
+                        }}
+                      >
+                        <Typography variant="body2" sx={{ flex: 1 }}>
+                          සාමාජික තත්වය{" "}
+                          <strong>
+                            {statusOptions.find((o) => o.value === originalStatus)?.label || originalStatus}
+                          </strong>{" "}
+                          සිට{" "}
+                          <strong>
+                            {statusOptions.find((o) => o.value === memberData.status)?.label || memberData.status}
+                          </strong>{" "}
+                          දක්වා වෙනස් වී ඇත.
+                          {memberData.status === "suspended" || memberData.status === "canceled"
+                            ? " මෙය වහාම (මෙම මාසයේ සිට) බලපැවැත්වේ. අවශ්‍ය නම් මාසය වෙනස් කළ හැක."
+                            : " නව තත්වය පහත මාසයේ සිට බලපැවැත්වේ (පෙර මාසවල ගාස්තු සහ නිදහස් කිරීම් වෙනස් නොවේ)."}
+                        </Typography>
+                        <TextField
+                          type="month"
+                          size="small"
+                          label="බලපැවැත්වෙන මාසය"
+                          value={statusEffectiveMonth}
+                          onChange={(e) => setStatusEffectiveMonth(e.target.value)}
+                          slotProps={{ inputLabel: { shrink: true } }}
+                          sx={{ minWidth: 190, bgcolor: "#fff" }}
+                        />
+                      </Box>
+                    </Alert>
+                  </Grid2>
+                )}
+              {statusHistory.length > 0 && (
+                <Grid2 size={12}>
+                  <Box sx={{ p: 1.5, borderRadius: 1, bgcolor: "#f8fafc", border: "1px solid #e0e0e0" }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={600} display="block" sx={{ mb: 1 }}>
+                      සාමාජික තත්ව ඉතිහාසය:
+                    </Typography>
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
+                      {statusHistory.map((h, idx) => {
+                        const ymStr = `${h.effectiveYear}-${String(h.effectiveMonth).padStart(2, "0")}`
+                        const labelText = statusOptions.find((o) => o.value === h.status)?.label || h.status
+                        const isEditingRow = editingStatusIdx === idx
+                        return isEditingRow ? (
+                          <Box
+                            key={`${ymStr}-${idx}`}
+                            sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, bgcolor: "#fff", p: 1, borderRadius: 1, border: "1px solid #bbdefb" }}
+                          >
+                            <TextField
+                              type="month"
+                              size="small"
+                              label="මාසය"
+                              value={editStatusMonth}
+                              onChange={(e) => setEditStatusMonth(e.target.value)}
+                              slotProps={{ inputLabel: { shrink: true } }}
+                              sx={{ minWidth: 155 }}
+                            />
+                            <TextField
+                              select
+                              size="small"
+                              label="තත්වය"
+                              value={editStatusValue}
+                              onChange={(e) => setEditStatusValue(e.target.value)}
+                              sx={{ minWidth: 200 }}
+                            >
+                              {statusOptions
+                                .filter((o) => o.value !== "paid-free")
+                                .map((o) => (
+                                  <MenuItem key={o.value} value={o.value}>
+                                    {o.label}
+                                  </MenuItem>
+                                ))}
+                            </TextField>
+                            <IconButton
+                              size="small"
+                              color="primary"
+                              aria-label="Save status entry"
+                              onClick={() => {
+                                const m = String(editStatusMonth || "").match(/^(\d{4})-(\d{2})$/)
+                                if (!m) return
+                                const nextYr = parseInt(m[1], 10)
+                                const nextMo = parseInt(m[2], 10)
+                                const updated = statusHistory.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, effectiveYear: nextYr, effectiveMonth: nextMo, status: editStatusValue }
+                                    : item
+                                )
+                                const normalized = sortAndDedupeStatusHistory(updated)
+                                setStatusHistory(normalized)
+                                setStatusHistoryModified(true)
+                                setEditingStatusIdx(null)
+                                if (memberData.status !== "paid-free" && normalized.length > 0) {
+                                  const latest = normalized[normalized.length - 1].status
+                                  setMemberData((prev) => ({ ...prev, status: latest }))
+                                  setStatusEffectiveMonth("")
+                                }
+                              }}
+                            >
+                              <CheckIcon fontSize="small" />
+                            </IconButton>
+                            <IconButton
+                              size="small"
+                              aria-label="Cancel status edit"
+                              onClick={() => setEditingStatusIdx(null)}
+                            >
+                              <CloseIcon fontSize="small" />
+                            </IconButton>
+                          </Box>
+                        ) : (
+                          <Box
+                            key={`${ymStr}-${idx}`}
+                            sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}
+                          >
+                            <Chip
+                              size="small"
+                              variant="outlined"
+                              color={idx === statusHistory.length - 1 ? "primary" : "default"}
+                              label={`${ymStr} සිට: ${labelText}`}
+                            />
+                            <IconButton
+                              size="small"
+                              aria-label="Edit status entry"
+                              onClick={() => {
+                                setEditingStatusIdx(idx)
+                                setEditStatusMonth(ymStr)
+                                setEditStatusValue(h.status || "regular")
+                              }}
+                            >
+                              <EditIcon fontSize="small" />
+                            </IconButton>
+                            <IconButton
+                              size="small"
+                              color="error"
+                              disabled={statusHistory.length <= 1}
+                              aria-label="Delete status entry"
+                              onClick={() => {
+                                if (statusHistory.length <= 1) return
+                                const remaining = statusHistory.filter((_, i) => i !== idx)
+                                const normalized = sortAndDedupeStatusHistory(remaining)
+                                setStatusHistory(normalized)
+                                setStatusHistoryModified(true)
+                                setEditingStatusIdx(null)
+                                if (memberData.status !== "paid-free" && normalized.length > 0) {
+                                  const latest = normalized[normalized.length - 1].status
+                                  setMemberData((prev) => ({ ...prev, status: latest }))
+                                  setStatusEffectiveMonth("")
+                                }
+                              }}
+                            >
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          </Box>
+                        )
+                      })}
+                    </Box>
+                  </Box>
+                </Grid2>
+              )}
               <Grid2 size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth

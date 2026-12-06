@@ -580,6 +580,7 @@ export default function CommonWorkAttendance() {
             chartName={`${title || 'සාමූහික වැඩ'} - පැමිණීම`}
             saveAttendance={saveAttendance}
             initialAbsents={originalAbsents}
+            eventDate={currentWork?.date || selectedDate}
             loading={loading}
             readOnly={!isViceSecretary}
           />

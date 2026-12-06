@@ -108,6 +108,14 @@ const MemberSchema = new Schema(
       type: String,
       default: "regular", // regular or other statuses like 'inactive', etc.
     },
+    statusHistory: [
+      {
+        effectiveYear: { type: Number, required: true },
+        effectiveMonth: { type: Number, required: true, min: 1, max: 12 }, // 1 = Jan .. 12 = Dec
+        status: { type: String, required: true },
+        changedAt: { type: Date, default: Date.now },
+      },
+    ],
     paidFreeYears: [
       {
         year: { type: Number, required: true },
