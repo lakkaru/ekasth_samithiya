@@ -23,6 +23,7 @@ import {
 } from "@mui/icons-material"
 import DependentForm from "../../components/member/DependentForm"
 import PaidFreeYearsSection from "../../components/member/PaidFreeYearsSection"
+import { MEMBERSHIP_EVENT_META } from "../../components/member/MemberHistorySection"
 import Layout from "../../components/layout"
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers"
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
@@ -220,6 +221,68 @@ export default function UpdateMember() {
   const [editStatusMonth, setEditStatusMonth] = useState("")
   const [editStatusValue, setEditStatusValue] = useState("regular")
 
+  // Membership changes history state (deaths, transfers, deactivations)
+  const [membershipHistory, setMembershipHistory] = useState([])
+  const [transferHistory, setTransferHistory] = useState([])
+  const [membershipHistoryModified, setMembershipHistoryModified] = useState(false)
+  const [showAddMemHistForm, setShowAddMemHistForm] = useState(false)
+  const [editingMemHistIdx, setEditingMemHistIdx] = useState(null)
+  const [memHistForm, setMemHistForm] = useState({
+    eventType: "transfer-living",
+    date: dayjs().format("YYYY-MM-DD"),
+    memberName: "",
+    toName: "",
+    toRelationship: "",
+    details: "",
+  })
+
+  const memEventOptions = [
+    { value: "member-deceased", label: "සාමාජිකයා මියගොස් ඇත" },
+    { value: "transfer-after-death", label: "මරණයෙන් පසු මාරු කළා" },
+    { value: "transfer-living", label: "යැපෙන්නෙකුට මාරු කළා" },
+    { value: "deactivated", label: "සාමාජිකත්වය අක්‍රීය කළා" },
+    { value: "reactivated", label: "යළි සක්‍රීය කළා" },
+    { value: "other", label: "වෙනත් වෙනස් කිරීම" },
+  ]
+  const openEmptyMemHistForm = () => {
+    setMemHistForm({
+      eventType: "transfer-living",
+      date: dayjs().format("YYYY-MM-DD"),
+      memberName: "",
+      toName: "",
+      toRelationship: "",
+      details: "",
+    })
+    setEditingMemHistIdx(null)
+    setShowAddMemHistForm(true)
+  }
+  const handleSaveMemHistForm = () => {
+    const nextEntry = {
+      eventType: memHistForm.eventType || "other",
+      date: memHistForm.date ? new Date(memHistForm.date).toISOString() : new Date().toISOString(),
+      ...(memHistForm.memberName && String(memHistForm.memberName).trim()
+        ? { memberName: String(memHistForm.memberName).trim() }
+        : {}),
+      ...(memHistForm.toName && String(memHistForm.toName).trim()
+        ? { toName: String(memHistForm.toName).trim() }
+        : {}),
+      ...(memHistForm.toRelationship ? { toRelationship: memHistForm.toRelationship } : {}),
+      ...(memHistForm.details && String(memHistForm.details).trim()
+        ? { details: String(memHistForm.details).trim() }
+        : {}),
+    }
+    if (editingMemHistIdx !== null) {
+      setMembershipHistory((prev) =>
+        prev.map((item, idx) => (idx === editingMemHistIdx ? nextEntry : item))
+      )
+    } else {
+      setMembershipHistory((prev) => [...prev, nextEntry])
+    }
+    setMembershipHistoryModified(true)
+    setShowAddMemHistForm(false)
+    setEditingMemHistIdx(null)
+  }
+
   const getDefaultStatusEffectiveMonth = (nextStatus) => {
     if (nextStatus === "suspended" || nextStatus === "canceled") {
       return dayjs().format("YYYY-MM")
@@ -300,6 +363,11 @@ export default function UpdateMember() {
     setStatusEffectiveMonth("")
     setStatusHistoryModified(false)
     setEditingStatusIdx(null)
+    setMembershipHistory(Array.isArray(member.membershipHistory) ? member.membershipHistory : [])
+    setTransferHistory(Array.isArray(member.transferHistory) ? member.transferHistory : [])
+    setMembershipHistoryModified(false)
+    setShowAddMemHistForm(false)
+    setEditingMemHistIdx(null)
 
     if (member.dependents && member.dependents.length > 0) {
       setDependents(member.dependents.map(dep => ({
@@ -499,6 +567,11 @@ export default function UpdateMember() {
     setStatusEffectiveMonth("")
     setStatusHistoryModified(false)
     setEditingStatusIdx(null)
+    setMembershipHistory([])
+    setTransferHistory([])
+    setMembershipHistoryModified(false)
+    setShowAddMemHistForm(false)
+    setEditingMemHistIdx(null)
     setMemberFound(false)
     setSearchMemberId("")
   }
@@ -599,6 +672,7 @@ export default function UpdateMember() {
         ...(memberData.status !== "paid-free" && statusEffectiveMonth ? { statusEffectiveMonth } : {}),
         ...(statusHistoryModified ? { statusHistory } : {}),
         ...(dependentHistoryModified ? { dependentHistory } : {}),
+        ...(membershipHistoryModified ? { membershipHistory } : {}),
         dependents: validDependents.map(d => ({
           ...d,
           birthday: d.birthday ? d.birthday.format("YYYY-MM-DD") : null,
@@ -623,12 +697,18 @@ export default function UpdateMember() {
         if (Array.isArray(response.data.member?.statusHistory)) {
           setStatusHistory(response.data.member.statusHistory)
         }
+        if (Array.isArray(response.data.member?.membershipHistory)) {
+          setMembershipHistory(response.data.member.membershipHistory)
+        }
         setStatusEffectiveMonth("")
         setStatusHistoryModified(false)
         setEditingStatusIdx(null)
         setDependentHistoryModified(false)
         setShowAddDepHistForm(false)
         setEditingDepHistIdx(null)
+        setMembershipHistoryModified(false)
+        setShowAddMemHistForm(false)
+        setEditingMemHistIdx(null)
         setMemberData(prev => ({
           ...prev,
           status: savedStatus,
@@ -978,6 +1058,223 @@ export default function UpdateMember() {
                   </Box>
                 </Grid2>
               )}
+
+              <Grid2 size={12}>
+                <Box sx={{ p: 1.5, borderRadius: 1, bgcolor: "#fff8f6", border: "1px solid #f0d9d4" }}>
+                  <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1 }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                      සාමාජිකත්ව වෙනස්වීම් ඉතිහාසය (මරණ / යැපෙන්නන්ට මාරු කිරීම්):
+                    </Typography>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<AddIcon />}
+                      onClick={openEmptyMemHistForm}
+                      sx={{ textTransform: "none" }}
+                    >
+                      සටහනක් එක් කරන්න
+                    </Button>
+                  </Box>
+
+                  {(showAddMemHistForm || editingMemHistIdx !== null) && (
+                    <Box sx={{ mb: 1.5, p: 1.5, borderRadius: 1, bgcolor: "#fff", border: "1px solid #bbdefb" }}>
+                      <Grid2 container spacing={1.5} alignItems="center">
+                        <Grid2 size={{ xs: 12, sm: 4 }}>
+                          <TextField
+                            select
+                            fullWidth
+                            size="small"
+                            label="සිදුවීම"
+                            value={memHistForm.eventType}
+                            onChange={(e) => setMemHistForm((p) => ({ ...p, eventType: e.target.value }))}
+                          >
+                            {memEventOptions.map((o) => (
+                              <MenuItem key={o.value} value={o.value}>
+                                {o.label}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                        </Grid2>
+                        <Grid2 size={{ xs: 12, sm: 4 }}>
+                          <TextField
+                            type="date"
+                            fullWidth
+                            size="small"
+                            label="දිනය"
+                            value={memHistForm.date}
+                            onChange={(e) => setMemHistForm((p) => ({ ...p, date: e.target.value }))}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                          />
+                        </Grid2>
+                        <Grid2 size={{ xs: 12, sm: 4 }}>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            label="හිටපු / අදාළ සාමාජික නම"
+                            value={memHistForm.memberName}
+                            onChange={(e) => setMemHistForm((p) => ({ ...p, memberName: e.target.value }))}
+                          />
+                        </Grid2>
+                        <Grid2 size={{ xs: 12, sm: 4 }}>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            label="මාරු කළ යැපෙන්නාගේ නම (අදාළ නම්)"
+                            value={memHistForm.toName}
+                            onChange={(e) => setMemHistForm((p) => ({ ...p, toName: e.target.value }))}
+                          />
+                        </Grid2>
+                        <Grid2 size={{ xs: 12, sm: 4 }}>
+                          <TextField
+                            select
+                            fullWidth
+                            size="small"
+                            label="නෑකම (අදාළ නම්)"
+                            value={memHistForm.toRelationship}
+                            onChange={(e) => setMemHistForm((p) => ({ ...p, toRelationship: e.target.value }))}
+                          >
+                            <MenuItem value="">
+                              <em>තෝරන්න</em>
+                            </MenuItem>
+                            {depRelationshipOptions.map((rel) => (
+                              <MenuItem key={rel} value={rel}>
+                                {rel}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                        </Grid2>
+                        <Grid2 size={{ xs: 12, sm: 4 }}>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            label="විස්තර (විකල්ප)"
+                            value={memHistForm.details}
+                            onChange={(e) => setMemHistForm((p) => ({ ...p, details: e.target.value }))}
+                          />
+                        </Grid2>
+                        <Grid2 size={12}>
+                          <Box sx={{ display: "flex", gap: 1 }}>
+                            <Button
+                              size="small"
+                              variant="contained"
+                              startIcon={<CheckIcon />}
+                              onClick={handleSaveMemHistForm}
+                              sx={{ textTransform: "none" }}
+                            >
+                              සුරකින්න
+                            </Button>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              startIcon={<CloseIcon />}
+                              onClick={() => {
+                                setShowAddMemHistForm(false)
+                                setEditingMemHistIdx(null)
+                              }}
+                              sx={{ textTransform: "none" }}
+                            >
+                              අවලංගු කරන්න
+                            </Button>
+                          </Box>
+                        </Grid2>
+                      </Grid2>
+                    </Box>
+                  )}
+
+                  {membershipHistory.length === 0 && transferHistory.length === 0 && !memberData.dateOfDeath ? (
+                    <Typography variant="caption" color="text.secondary">
+                      සාමාජිකත්ව වෙනස්වීම් ඉතිහාස සටහන් නොමැත (අවශ්‍ය නම් ඉහත බොත්තමෙන් පැරණි මාරු කිරීම් හෝ මරණ සටහන් එක් කළ හැක).
+                    </Typography>
+                  ) : (
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
+                      {membershipHistory.map((evt, idx) => {
+                        const meta = MEMBERSHIP_EVENT_META[evt.eventType] || {
+                          label: evt.eventType,
+                          color: "default",
+                        }
+                        const dateText = evt.date ? dayjs(evt.date).format("YYYY-MM-DD") : "-"
+                        const namesText =
+                          evt.memberName && evt.toName
+                            ? `${evt.memberName} → ${evt.toName}${evt.toRelationship ? ` (${evt.toRelationship})` : ""}`
+                            : evt.toName
+                            ? `→ ${evt.toName}${evt.toRelationship ? ` (${evt.toRelationship})` : ""}`
+                            : evt.memberName || ""
+                        return (
+                          <Box
+                            key={evt._id || idx}
+                            sx={{
+                              display: "flex",
+                              flexWrap: "wrap",
+                              alignItems: "center",
+                              gap: 1,
+                              p: 0.75,
+                              borderRadius: 1,
+                              bgcolor: "#fff",
+                              border: "1px solid #f0e4e1",
+                            }}
+                          >
+                            <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                              {dateText}
+                            </Typography>
+                            <Chip size="small" label={meta.label} color={meta.color} variant="outlined" />
+                            {namesText && (
+                              <Typography variant="body2" fontWeight={600}>
+                                {namesText}
+                              </Typography>
+                            )}
+                            {evt.details && (
+                              <Typography variant="caption" color="text.secondary">
+                                • {evt.details}
+                              </Typography>
+                            )}
+                            <Box sx={{ ml: "auto", display: "flex", gap: 0.25 }}>
+                              <IconButton
+                                size="small"
+                                aria-label="Edit membership history"
+                                onClick={() => {
+                                  setEditingMemHistIdx(idx)
+                                  setShowAddMemHistForm(false)
+                                  setMemHistForm({
+                                    eventType: evt.eventType || "other",
+                                    date: evt.date ? dayjs(evt.date).format("YYYY-MM-DD") : dayjs().format("YYYY-MM-DD"),
+                                    memberName: evt.memberName || "",
+                                    toName: evt.toName || "",
+                                    toRelationship: evt.toRelationship || "",
+                                    details: evt.details || "",
+                                  })
+                                }}
+                              >
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                              <IconButton
+                                size="small"
+                                color="error"
+                                aria-label="Delete membership history"
+                                onClick={() => {
+                                  setMembershipHistory((prev) => prev.filter((_, i) => i !== idx))
+                                  setMembershipHistoryModified(true)
+                                  if (editingMemHistIdx === idx) setEditingMemHistIdx(null)
+                                }}
+                              >
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            </Box>
+                          </Box>
+                        )
+                      })}
+                      {membershipHistory.length === 0 && memberData.dateOfDeath && (
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1, p: 0.75, bgcolor: "#fff", borderRadius: 1, border: "1px solid #f0e4e1" }}>
+                          <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                            {dayjs(memberData.dateOfDeath).format("YYYY-MM-DD")}
+                          </Typography>
+                          <Chip size="small" label="සාමාජිකයා මියගොස් ඇත" color="error" variant="outlined" />
+                          <Typography variant="body2" fontWeight={600}>{memberData.name}</Typography>
+                        </Box>
+                      )}
+                    </Box>
+                  )}
+                </Box>
+              </Grid2>
               <Grid2 size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth

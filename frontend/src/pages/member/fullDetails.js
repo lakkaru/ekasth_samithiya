@@ -635,6 +635,11 @@ export default function FullDetails() {
                 return (
                   <>
                     <Typography>{statusLabel}</Typography>
+                    {member.memberDetails?.dateOfDeath && !deact.isDeactivated && (
+                      <Typography variant="caption" color="error" display="block" sx={{ fontWeight: 700 }}>
+                        {`මියගොස් ඇත: ${formatLoanDate(member.memberDetails.dateOfDeath)}`}
+                      </Typography>
+                    )}
                     {member.scheduledStatusChange && !deact.isDeactivated && (
                       <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600 }}>
                         {`${member.scheduledStatusChange.effectiveYear}-${String(member.scheduledStatusChange.effectiveMonth).padStart(2, "0")} සිට: ${STATUS_LABELS[member.scheduledStatusChange.status] || member.scheduledStatusChange.status}`}
@@ -691,29 +696,21 @@ export default function FullDetails() {
                   <strong>WhatsApp:</strong> {formatPhoneNumber(member.memberDetails.whatsApp)}
                 </Typography>
               </Grid>
-              {member.memberDetails.membershipTransferredDate && (() => {
-                const history = Array.isArray(member.memberDetails.transferHistory)
-                  ? member.memberDetails.transferHistory
-                  : []
-                const latestTransfer = history[history.length - 1]
-                const namesLabel = latestTransfer
-                  ? [latestTransfer.fromName, latestTransfer.toName].filter(Boolean).join(" → ")
-                  : ""
-                return (
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      <strong>සාමාජිකත්වය මාරු කළ දිනය:</strong>{" "}
-                      {formatLoanDate(member.memberDetails.membershipTransferredDate)}
-                      {namesLabel ? ` (${namesLabel})` : ""}
-                    </Typography>
-                  </Grid>
-                )
-              })()}
             </Grid>
             <MemberHistorySection
               mode="status"
               statusHistory={member.memberDetails.statusHistory}
               paidFreeYears={member.memberDetails.paidFreeYears}
+              compact
+            />
+            <MemberHistorySection
+              mode="membership"
+              membershipHistory={member.memberDetails.membershipHistory}
+              transferHistory={member.memberDetails.transferHistory}
+              dateOfDeath={member.memberDetails.dateOfDeath}
+              deactivatedAt={member.memberDetails.deactivated_at}
+              membershipTransferredDate={member.memberDetails.membershipTransferredDate}
+              memberName={member.memberDetails.name}
               compact
             />
           </>

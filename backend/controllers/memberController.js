@@ -109,6 +109,51 @@ function normalizeDependentHistory(rawList = []) {
   return out;
 }
 
+const VALID_MEMBERSHIP_EVENT_TYPES = new Set([
+  "member-deceased",
+  "transfer-after-death",
+  "transfer-living",
+  "deactivated",
+  "reactivated",
+  "other",
+]);
+
+function normalizeMembershipHistory(rawList = []) {
+  if (!Array.isArray(rawList)) return [];
+  const out = [];
+  for (const item of rawList) {
+    if (!item) continue;
+    const eventType = String(item.eventType || "").trim();
+    if (!VALID_MEMBERSHIP_EVENT_TYPES.has(eventType)) continue;
+    const dateVal =
+      item.date && !Number.isNaN(new Date(item.date).getTime())
+        ? new Date(item.date)
+        : new Date();
+    const entry = {
+      eventType,
+      date: dateVal,
+      recordedAt:
+        item.recordedAt && !Number.isNaN(new Date(item.recordedAt).getTime())
+          ? new Date(item.recordedAt)
+          : new Date(),
+    };
+    if (item.memberName && String(item.memberName).trim()) {
+      entry.memberName = String(item.memberName).trim();
+    }
+    if (item.toName && String(item.toName).trim()) {
+      entry.toName = String(item.toName).trim();
+    }
+    if (item.toRelationship && String(item.toRelationship).trim()) {
+      entry.toRelationship = String(item.toRelationship).trim();
+    }
+    if (item.details && String(item.details).trim()) {
+      entry.details = String(item.details).trim();
+    }
+    out.push(entry);
+  }
+  return out;
+}
+
 // Normalize paidFreeYears array: deduplicate by year (last entry wins) and sort ascending
 function normalizePaidFreeYears(rawList, defaultFee = 15000) {
   if (!Array.isArray(rawList)) return [];
@@ -141,7 +186,7 @@ async function getMembershipDetails(identifier, { byObjectId = false } = {}) {
   const member = await Member.findOne(query)
     .populate("dependents", "name relationship dateOfDeath") // Populate dependents with necessary fields
     .select(
-      "_id member_id name mobile whatsApp dateOfDeath dependents area status statusHistory paidFreeYears roles siblingsCount siblingsHistory dependentHistory due2023 deactivated_at joined_date membershipTransferredDate transferHistory meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
+      "_id member_id name mobile whatsApp dateOfDeath dependents area status statusHistory paidFreeYears roles siblingsCount siblingsHistory dependentHistory due2023 deactivated_at joined_date membershipTransferredDate transferHistory membershipHistory meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
     );
 
   if (!member) {
@@ -1311,6 +1356,10 @@ exports.getMember = async (req, res) => {
       siblingsHistory: member.siblingsHistory || [],
       dependentHistory: member.dependentHistory || [],
       transferHistory: member.transferHistory || [],
+      membershipHistory: member.membershipHistory || [],
+      membershipTransferredDate: member.membershipTransferredDate || null,
+      dateOfDeath: member.dateOfDeath || null,
+      deactivated_at: member.deactivated_at || null,
       due2023: member.due2023,
       meetingAbsents: member.meetingAbsents,
       dependents: member.dependents.map((dependent) => dependent),
@@ -1693,20 +1742,45 @@ exports.updateDiedStatus = async (req, res) => {
   }
 
   try {
-    // Use Mongoose's `findOneAndUpdate` to update the died status
-    const updatedMember = await Member.findOneAndUpdate(
-      { _id }, // Filter condition
-      { $set: { dateOfDeath } }, // Update the `died` field
-      { new: true, runValidators: true } // Return the updated document and run validators
-    );
-
-    // If no member is found, return a 404 error
-    if (!updatedMember) {
+    const existingMember = await Member.findById(_id);
+    if (!existingMember) {
       return res.status(404).json({
         success: false,
         message: "Member not found.",
       });
     }
+
+    const dodStr = parsedDateOfDeath.toISOString().slice(0, 10);
+    const existingMemHist = Array.isArray(existingMember.membershipHistory)
+      ? existingMember.membershipHistory
+      : [];
+    const hasSameDeathEntry = existingMemHist.some(
+      (e) =>
+        e.eventType === "member-deceased" &&
+        e.date &&
+        new Date(e.date).toISOString().slice(0, 10) === dodStr
+    );
+
+    const updateOps = {
+      $set: { dateOfDeath: parsedDateOfDeath },
+    };
+    if (!hasSameDeathEntry) {
+      updateOps.$push = {
+        membershipHistory: {
+          eventType: "member-deceased",
+          date: parsedDateOfDeath,
+          memberName: existingMember.name,
+          details: "සාමාජිකයා මියගොස් ඇත",
+          recordedAt: new Date(),
+        },
+      };
+    }
+
+    const updatedMember = await Member.findOneAndUpdate(
+      { _id },
+      updateOps,
+      { new: true, runValidators: true }
+    );
 
     // Respond with the updated member
     res.status(200).json({
@@ -2770,6 +2844,7 @@ exports.createMember = async (req, res) => {
       statusEffectiveMonth,
       statusHistory,
       dependentHistory,
+      membershipHistory,
     } = req.body;
 
     // Validate required fields
@@ -3105,6 +3180,8 @@ exports.transferMembershipToDependent = async (req, res) => {
     const prevSiblingsCount = member.siblingsCount || 0;
 
     const previousMemberName = member.name;
+    const wasDeceased = Boolean(member.dateOfDeath);
+    const previousDeathDate = member.dateOfDeath || null;
     member.name = dependent.name;
     member.birthday = dependent.birthday;
     member.nic = normalizeOptionalNic(dependent.nic);
@@ -3127,7 +3204,9 @@ exports.transferMembershipToDependent = async (req, res) => {
       action: "transferred",
       dependentName: dependent.name,
       relationship: dependent.relationship,
-      details: "සාමාජිකත්වය මාරු කිරීම",
+      details: wasDeceased
+        ? "සාමාජිකයා මියයාමෙන් පසු සාමාජිකත්වය මාරු කිරීම"
+        : "සාමාජිකත්වය මාරු කිරීම",
       changedAt: effectiveTransferDate,
     });
     if (formerMemberRelationship) {
@@ -3145,9 +3224,45 @@ exports.transferMembershipToDependent = async (req, res) => {
         transferredDate: effectiveTransferDate,
         fromName: previousMemberName,
         toName: dependent.name,
+        toRelationship: dependent.relationship,
+        reason: wasDeceased ? "death-transfer" : "living-transfer",
+        ...(previousDeathDate ? { previousMemberDateOfDeath: previousDeathDate } : {}),
+        ...(formerMemberRelationship ? { formerMemberRelationship } : {}),
         recordedAt: new Date(),
       },
     ];
+    member.membershipHistory = member.membershipHistory || [];
+    if (wasDeceased && previousDeathDate) {
+      const dodStr = new Date(previousDeathDate).toISOString().slice(0, 10);
+      const hasDeathEntry = member.membershipHistory.some(
+        (e) =>
+          e.eventType === "member-deceased" &&
+          e.date &&
+          new Date(e.date).toISOString().slice(0, 10) === dodStr
+      );
+      if (!hasDeathEntry) {
+        member.membershipHistory.push({
+          eventType: "member-deceased",
+          date: previousDeathDate,
+          memberName: previousMemberName,
+          details: "සාමාජිකයා මියගොස් ඇත",
+          recordedAt: new Date(),
+        });
+      }
+    }
+    member.membershipHistory.push({
+      eventType: wasDeceased ? "transfer-after-death" : "transfer-living",
+      date: effectiveTransferDate,
+      memberName: previousMemberName,
+      toName: dependent.name,
+      toRelationship: dependent.relationship,
+      details: wasDeceased
+        ? "සාමාජිකයා මියයාමෙන් පසු යැපෙන්නෙකුට සාමාජිකත්වය මාරු කිරීම"
+        : formerMemberRelationship
+        ? `හිටපු සාමාජිකයා යැපෙන්නෙකු ලෙස (${formerMemberRelationship})`
+        : "සාමාජිකත්වය යැපෙන්නෙකුට මාරු කිරීම",
+      recordedAt: new Date(),
+    });
 
     await member.save();
     await Dependant.findByIdAndDelete(dependent_id);
@@ -3195,6 +3310,7 @@ exports.updateMember = async (req, res) => {
       statusEffectiveMonth,
       statusHistory,
       dependentHistory,
+      membershipHistory,
     } = req.body;
     const normalizedNic = normalizeOptionalNic(nic);
 
@@ -3523,6 +3639,10 @@ exports.updateMember = async (req, res) => {
         }
       : {};
 
+    const membershipHistoryUpdate = Array.isArray(membershipHistory)
+      ? { membershipHistory: normalizeMembershipHistory(membershipHistory) }
+      : {};
+
     // Update member
     const updateOps = {
       $set: {
@@ -3541,6 +3661,7 @@ exports.updateMember = async (req, res) => {
         ...siblingsHistoryUpdate,
         ...statusHistoryUpdate,
         ...depHistorySetUpdate,
+        ...membershipHistoryUpdate,
         ...paidFreeUpdate,
         ...joiningUpdate,
       },
@@ -3573,6 +3694,7 @@ exports.updateMember = async (req, res) => {
         siblingsHistory: updatedMember.siblingsHistory,
         statusHistory: updatedMember.statusHistory,
         dependentHistory: updatedMember.dependentHistory,
+        membershipHistory: updatedMember.membershipHistory,
         membershipCategory: updatedMember.membershipCategory,
         joiningFee: updatedMember.joiningFee,
         joiningReferenceDate: updatedMember.joiningReferenceDate,

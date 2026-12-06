@@ -152,14 +152,20 @@ export default function MemberDetailView({ open, onClose, memberId, member: memb
                 const activeStatus = getActiveStatusFromHistory(member)
                 const scheduledChange = getScheduledStatusFromHistory(member)
                 return (
-                  <Box sx={{ mb: 1 }}>
+                  <Box sx={{ mb: 1, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
                     <Chip
                       label={MEMBER_STATUS_LABELS[activeStatus] || statusTranslations[activeStatus] || activeStatus}
                       color={getStatusColor(activeStatus)}
-                      sx={{ mb: scheduledChange ? 0.75 : 1 }}
                     />
+                    {member.dateOfDeath && (
+                      <Chip
+                        color="error"
+                        size="small"
+                        label={`මියගොස් ඇත — ${dayjs(member.dateOfDeath).format("YYYY-MM-DD")}`}
+                      />
+                    )}
                     {scheduledChange && (
-                      <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600 }}>
+                      <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600, width: "100%" }}>
                         {`${scheduledChange.effectiveYear}-${String(scheduledChange.effectiveMonth).padStart(2, "0")} සිට: ${MEMBER_STATUS_LABELS[scheduledChange.status] || scheduledChange.status}`}
                       </Typography>
                     )}
@@ -170,6 +176,16 @@ export default function MemberDetailView({ open, onClose, memberId, member: memb
                 mode="status"
                 statusHistory={member.statusHistory}
                 paidFreeYears={member.paidFreeYears}
+                compact
+              />
+              <MemberHistorySection
+                mode="membership"
+                membershipHistory={member.membershipHistory}
+                transferHistory={member.transferHistory}
+                dateOfDeath={member.dateOfDeath}
+                deactivatedAt={member.deactivated_at}
+                membershipTransferredDate={member.membershipTransferredDate}
+                memberName={member.name}
                 compact
               />
             </Box>
@@ -246,27 +262,6 @@ export default function MemberDetailView({ open, onClose, memberId, member: memb
                   {member.joined_date ? dayjs(member.joined_date).format("YYYY-MM-DD") : "-"}
                 </Typography>
               </Grid2>
-
-              {member.membershipTransferredDate && (
-                <Grid2 size={{ xs: 12, sm: 6 }}>
-                  <Typography variant="body2" color="text.secondary">සාමාජිකත්වය මාරු කළ දිනය</Typography>
-                  <Typography variant="body1">
-                    {dayjs(member.membershipTransferredDate).format("YYYY-MM-DD")}
-                  </Typography>
-                </Grid2>
-              )}
-
-              {Array.isArray(member.transferHistory) && member.transferHistory.length > 0 && (
-                <Grid2 size={12}>
-                  <Typography variant="body2" color="text.secondary">සාමාජිකත්ව මාරු ඉතිහාසය</Typography>
-                  {member.transferHistory.map((entry, idx) => (
-                    <Typography key={entry._id || idx} variant="body2">
-                      • {[entry.fromName, entry.toName].filter(Boolean).join(" → ")} —{" "}
-                      {entry.transferredDate ? dayjs(entry.transferredDate).format("YYYY-MM-DD") : "-"}
-                    </Typography>
-                  ))}
-                </Grid2>
-              )}
               
               <Grid2 size={12}>
                 <Typography variant="body2" color="text.secondary">

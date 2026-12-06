@@ -440,6 +440,16 @@ const MemberHomePage = () => {
                   paidFreeYears={memberData?.paidFreeYears}
                   compact
                 />
+                <MemberHistorySection
+                  mode="membership"
+                  membershipHistory={memberData?.membershipHistory}
+                  transferHistory={memberData?.transferHistory}
+                  dateOfDeath={memberData?.dateOfDeath}
+                  deactivatedAt={memberData?.deactivated_at}
+                  membershipTransferredDate={memberData?.membershipTransferredDate}
+                  memberName={memberData?.name}
+                  compact
+                />
               </CardContent>
             </Card>
           </Grid2>

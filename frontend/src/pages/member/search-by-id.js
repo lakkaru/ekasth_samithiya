@@ -146,6 +146,12 @@ export default function SearchById() {
                     paidFreeYears={selectedMember.paidFreeYears}
                     dependentHistory={selectedMember.dependentHistory}
                     siblingsHistory={selectedMember.siblingsHistory}
+                    membershipHistory={selectedMember.membershipHistory}
+                    transferHistory={selectedMember.transferHistory}
+                    dateOfDeath={selectedMember.dateOfDeath}
+                    deactivatedAt={selectedMember.deactivated_at}
+                    membershipTransferredDate={selectedMember.membershipTransferredDate}
+                    memberName={selectedMember.name}
                     compact
                   />
                 </Box>

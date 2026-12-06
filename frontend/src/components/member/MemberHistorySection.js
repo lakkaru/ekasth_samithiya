@@ -3,6 +3,7 @@ import { Box, Typography, Chip } from "@mui/material"
 import {
   History as HistoryIcon,
   Group as GroupIcon,
+  SwapHoriz as SwapHorizIcon,
 } from "@mui/icons-material"
 import dayjs from "dayjs"
 
@@ -16,6 +17,15 @@ export const MEMBER_STATUS_LABELS = {
   canceled: "අවලංගු කරන ලද",
 }
 
+export const MEMBERSHIP_EVENT_META = {
+  "member-deceased": { label: "සාමාජිකයා මියගොස් ඇත", color: "error" },
+  "transfer-after-death": { label: "මරණයෙන් පසු මාරු කළා", color: "warning" },
+  "transfer-living": { label: "යැපෙන්නෙකුට මාරු කළා", color: "secondary" },
+  deactivated: { label: "සාමාජිකත්වය අක්‍රීය කළා", color: "error" },
+  reactivated: { label: "යළි සක්‍රීය කළා", color: "success" },
+  other: { label: "වෙනස් කිරීම", color: "default" },
+}
+
 const DEPENDENT_ACTION_META = {
   added: { label: "එක් කළා", color: "success" },
   removed: { label: "ඉවත් කළා", color: "error" },
@@ -26,6 +36,12 @@ const DEPENDENT_ACTION_META = {
 
 const formatYM = (year, month) =>
   `${year}-${String(month).padStart(2, "0")}`
+
+const toDateKey = (val) => {
+  if (!val) return ""
+  const d = dayjs(val)
+  return d.isValid() ? d.format("YYYY-MM-DD") : ""
+}
 
 export const getActiveStatusFromHistory = (member, refDate = new Date()) => {
   if (!member) return "regular"
@@ -69,25 +85,156 @@ export const getScheduledStatusFromHistory = (member, refDate = new Date()) => {
   return sorted.find((e) => e.effectiveYear * 100 + e.effectiveMonth > currentKey) || null
 }
 
+export const buildUnifiedMembershipEvents = ({
+  membershipHistory = [],
+  transferHistory = [],
+  dateOfDeath = null,
+  deactivatedAt = null,
+  membershipTransferredDate = null,
+  memberName = "",
+}) => {
+  const events = []
+  const seenKeys = new Set()
+
+  const addEvent = (evt) => {
+    const dKey = toDateKey(evt.date)
+    const isTransfer =
+      evt.eventType === "transfer-after-death" || evt.eventType === "transfer-living"
+    const dedupeKey = isTransfer
+      ? `transfer|${dKey}|${evt.memberName || ""}|${evt.toName || ""}`
+      : `${evt.eventType}|${dKey}`
+    if (seenKeys.has(dedupeKey)) return
+    seenKeys.add(dedupeKey)
+    events.push(evt)
+  }
+
+  // 1. Explicit membershipHistory entries
+  if (Array.isArray(membershipHistory)) {
+    membershipHistory.forEach((item) => {
+      if (!item || !item.eventType) return
+      addEvent({
+        _id: item._id,
+        eventType: item.eventType,
+        date: item.date,
+        memberName: item.memberName || "",
+        toName: item.toName || "",
+        toRelationship: item.toRelationship || "",
+        details: item.details || "",
+      })
+    })
+  }
+
+  // 2. Fallback from legacy transferHistory entries
+  if (Array.isArray(transferHistory)) {
+    transferHistory.forEach((tr) => {
+      if (!tr) return
+      const isDeathTransfer =
+        tr.reason === "death-transfer" || Boolean(tr.previousMemberDateOfDeath)
+      if (tr.previousMemberDateOfDeath) {
+        addEvent({
+          eventType: "member-deceased",
+          date: tr.previousMemberDateOfDeath,
+          memberName: tr.fromName || "",
+          toName: "",
+          toRelationship: "",
+          details: "සාමාජිකයා මියගොස් ඇත",
+        })
+      }
+      addEvent({
+        eventType: isDeathTransfer ? "transfer-after-death" : "transfer-living",
+        date: tr.transferredDate || tr.recordedAt,
+        memberName: tr.fromName || "",
+        toName: tr.toName || "",
+        toRelationship: tr.toRelationship || "",
+        details: isDeathTransfer
+          ? "සාමාජිකයා මියයාමෙන් පසු යැපෙන්නෙකුට සාමාජිකත්වය මාරු කිරීම"
+          : tr.formerMemberRelationship
+          ? `හිටපු සාමාජිකයා යැපෙන්නෙකු ලෙස (${tr.formerMemberRelationship})`
+          : "සාමාජිකත්වය යැපෙන්නෙකුට මාරු කිරීම",
+      })
+    })
+  }
+
+  // 3. Fallback from top-level dateOfDeath
+  if (dateOfDeath) {
+    addEvent({
+      eventType: "member-deceased",
+      date: dateOfDeath,
+      memberName: memberName || "",
+      toName: "",
+      toRelationship: "",
+      details: "සාමාජිකයා මියගොස් ඇත",
+    })
+  }
+
+  // 4. Fallback from top-level deactivated_at
+  if (deactivatedAt) {
+    addEvent({
+      eventType: "deactivated",
+      date: deactivatedAt,
+      memberName: memberName || "",
+      toName: "",
+      toRelationship: "",
+      details: "සාමාජිකත්වය අක්‍රීය කර ඇත",
+    })
+  }
+
+  // 5. Fallback from top-level membershipTransferredDate if no transfer recorded yet
+  const hasTransferEvent = events.some(
+    (e) => e.eventType === "transfer-after-death" || e.eventType === "transfer-living"
+  )
+  if (membershipTransferredDate && !hasTransferEvent) {
+    addEvent({
+      eventType: "transfer-living",
+      date: membershipTransferredDate,
+      memberName: "",
+      toName: memberName || "",
+      toRelationship: "",
+      details: "සාමාජිකත්වය යැපෙන්නෙකුට මාරු කිරීම",
+    })
+  }
+
+  return events.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
+}
+
 export default function MemberHistorySection({
   statusHistory = [],
   paidFreeYears = [],
   dependentHistory = [],
   siblingsHistory = [],
-  mode = "both", // "both" | "status" | "dependents"
+  membershipHistory = [],
+  transferHistory = [],
+  dateOfDeath = null,
+  deactivatedAt = null,
+  membershipTransferredDate = null,
+  memberName = "",
+  mode = "both", // "both" | "all" | "status" | "membership" | "dependents"
   compact = false,
 }) {
+  const unifiedMembershipEvents = buildUnifiedMembershipEvents({
+    membershipHistory,
+    transferHistory,
+    dateOfDeath,
+    deactivatedAt,
+    membershipTransferredDate,
+    memberName,
+  })
+
   const showStatusBlock =
-    (mode === "both" || mode === "status") &&
+    (mode === "both" || mode === "all" || mode === "status") &&
     ((Array.isArray(statusHistory) && statusHistory.length > 0) ||
       (Array.isArray(paidFreeYears) && paidFreeYears.length > 0))
 
+  const showMembershipBlock =
+    (mode === "both" || mode === "all" || mode === "membership") &&
+    unifiedMembershipEvents.length > 0
+
   const showDependentsBlock =
-    (mode === "both" || mode === "dependents") &&
+    (mode === "both" || mode === "all" || mode === "dependents") &&
     ((Array.isArray(dependentHistory) && dependentHistory.length > 0) ||
       (Array.isArray(siblingsHistory) && siblingsHistory.length > 0))
 
-  if (!showStatusBlock && !showDependentsBlock) {
+  if (!showStatusBlock && !showMembershipBlock && !showDependentsBlock) {
     return null
   }
 
@@ -196,6 +343,81 @@ export default function MemberHistorySection({
               ))}
             </Box>
           )}
+        </Box>
+      )}
+
+      {showMembershipBlock && (
+        <Box
+          sx={{
+            p: compact ? 1.25 : 1.75,
+            borderRadius: 1.5,
+            bgcolor: "#fff8f6",
+            border: "1px solid #f0d9d4",
+          }}
+        >
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 1 }}>
+            <SwapHorizIcon fontSize="small" color="primary" />
+            <Typography variant="caption" color="text.secondary" fontWeight={700}>
+              සාමාජිකත්ව වෙනස්වීම් ඉතිහාසය
+            </Typography>
+          </Box>
+
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
+            {unifiedMembershipEvents.map((evt, idx) => {
+              const meta = MEMBERSHIP_EVENT_META[evt.eventType] || {
+                label: evt.eventType,
+                color: "default",
+              }
+              const dateText = evt.date ? dayjs(evt.date).format("YYYY-MM-DD") : "-"
+              const namesText =
+                evt.memberName && evt.toName
+                  ? `${evt.memberName} → ${evt.toName}${evt.toRelationship ? ` (${evt.toRelationship})` : ""}`
+                  : evt.toName
+                  ? `→ ${evt.toName}${evt.toRelationship ? ` (${evt.toRelationship})` : ""}`
+                  : evt.memberName || ""
+
+              return (
+                <Box
+                  key={evt._id || `${evt.eventType}-${dateText}-${idx}`}
+                  sx={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: 1,
+                    p: 0.75,
+                    borderRadius: 1,
+                    bgcolor: "#fff",
+                    border: "1px solid #f0e4e1",
+                  }}
+                >
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ minWidth: 78, fontWeight: 600 }}
+                  >
+                    {dateText}
+                  </Typography>
+                  <Chip
+                    size="small"
+                    label={meta.label}
+                    color={meta.color}
+                    variant="outlined"
+                    sx={{ fontWeight: 600 }}
+                  />
+                  {namesText && (
+                    <Typography variant="body2" fontWeight={600}>
+                      {namesText}
+                    </Typography>
+                  )}
+                  {evt.details && (
+                    <Typography variant="caption" color="text.secondary">
+                      • {evt.details}
+                    </Typography>
+                  )}
+                </Box>
+              )
+            })}
+          </Box>
         </Box>
       )}
 
