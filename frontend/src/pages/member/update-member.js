@@ -127,11 +127,16 @@ export default function UpdateMember() {
   const [dependents, setDependents] = useState([
     { name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }
   ])
+  const [originalSiblingsCount, setOriginalSiblingsCount] = useState(0)
+  const [siblingsHistory, setSiblingsHistory] = useState([])
+  const [siblingsEffectiveMonth, setSiblingsEffectiveMonth] = useState(() =>
+    dayjs().add(1, "month").format("YYYY-MM")
+  )
 
-  // Calculate siblings count from dependents
+  // Calculate living siblings count from dependents (exclude deceased siblings)
   const getSiblingsCount = () => {
-    return dependents.filter(dep => 
-      dep.relationship === "සහෝදරයා" || dep.relationship === "සහෝදරිය"
+    return dependents.filter(dep =>
+      (dep.relationship === "සහෝදරයා" || dep.relationship === "සහෝදරිය") && !dep.dateOfDeath
     ).length
   }
 
@@ -169,6 +174,9 @@ export default function UpdateMember() {
       dateOfDeath: safeDateParse(member.dateOfDeath),
       deactivated_at: safeDateParse(member.deactivated_at),
     })
+    setOriginalSiblingsCount(member.siblingsCount || 0)
+    setSiblingsHistory(Array.isArray(member.siblingsHistory) ? member.siblingsHistory : [])
+    setSiblingsEffectiveMonth(dayjs().add(1, "month").format("YYYY-MM"))
 
     if (member.dependents && member.dependents.length > 0) {
       setDependents(member.dependents.map(dep => ({
@@ -349,6 +357,9 @@ export default function UpdateMember() {
       deactivated_at: null,
     })
     setDependents([{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }])
+    setOriginalSiblingsCount(0)
+    setSiblingsHistory([])
+    setSiblingsEffectiveMonth(dayjs().add(1, "month").format("YYYY-MM"))
     setMemberFound(false)
     setSearchMemberId("")
   }
@@ -444,7 +455,8 @@ export default function UpdateMember() {
           ? editableMemberData.joiningReferenceDate.format("YYYY-MM-DD")
           : null,
         joiningExtraMonths: Number(editableMemberData.joiningExtraMonths) || 0,
-        siblingsCount: getSiblingsCount(), // Auto-calculated from dependents
+        siblingsCount: getSiblingsCount(), // Auto-calculated from living siblings
+        ...(getSiblingsCount() !== originalSiblingsCount ? { siblingsEffectiveMonth } : {}),
         dependents: validDependents.map(d => ({
           ...d,
           birthday: d.birthday ? d.birthday.format("YYYY-MM-DD") : null,
@@ -456,8 +468,14 @@ export default function UpdateMember() {
       
       if (response.data.success) {
         const updatedFee = response.data.member?.joiningFee ?? (feeCalc ? feeCalc.totalFee : 0)
+        const updatedSibCount = response.data.member?.siblingsCount ?? getSiblingsCount()
+        setOriginalSiblingsCount(updatedSibCount)
+        if (Array.isArray(response.data.member?.siblingsHistory)) {
+          setSiblingsHistory(response.data.member.siblingsHistory)
+        }
         setMemberData(prev => ({
           ...prev,
+          siblingsCount: updatedSibCount,
           savedJoiningFee: Number(updatedFee || 0),
           paidFreeYears: Array.isArray(response.data.member?.paidFreeYears)
             ? response.data.member.paidFreeYears
@@ -904,6 +922,15 @@ export default function UpdateMember() {
                           showDateOfDeath={true}
                           onChange={e => {
                             const { name, value } = e.target
+                            if (
+                              name === "dateOfDeath" &&
+                              value &&
+                              dayjs(value).isValid() &&
+                              (dependents[idx]?.relationship === "සහෝදරයා" ||
+                                dependents[idx]?.relationship === "සහෝදරිය")
+                            ) {
+                              setSiblingsEffectiveMonth(dayjs(value).add(1, "month").format("YYYY-MM"))
+                            }
                             setDependents(prev => prev.map((d, i) => {
                               if (i === idx) {
                                 // Handle date fields specially
@@ -926,6 +953,49 @@ export default function UpdateMember() {
                       >
                         තවත් අයෙකු එක් කරන්න
                       </Button>
+                      {getSiblingsCount() !== originalSiblingsCount && (
+                        <Alert severity="info" sx={{ mt: 2 }}>
+                          <Box
+                            sx={{
+                              display: "flex",
+                              flexDirection: { xs: "column", sm: "row" },
+                              gap: 2,
+                              alignItems: { sm: "center" },
+                            }}
+                          >
+                            <Typography variant="body2" sx={{ flex: 1 }}>
+                              සහෝදර/සහෝදරියන් ගණන {originalSiblingsCount} සිට {getSiblingsCount()} දක්වා වෙනස් වී ඇත.
+                              නව +30% මාසික ගාස්තුව පහත මාසයේ සිට අදාළ වේ (පෙර මාසවල ගාස්තු වෙනස් නොවේ).
+                            </Typography>
+                            <TextField
+                              type="month"
+                              size="small"
+                              label="බලපැවැත්වෙන මාසය"
+                              value={siblingsEffectiveMonth}
+                              onChange={e => setSiblingsEffectiveMonth(e.target.value)}
+                              slotProps={{ inputLabel: { shrink: true } }}
+                              sx={{ minWidth: 190, bgcolor: "#fff" }}
+                            />
+                          </Box>
+                        </Alert>
+                      )}
+                      {siblingsHistory.length > 0 && (
+                        <Box sx={{ mt: 2, p: 1.5, borderRadius: 1, bgcolor: "#fff", border: "1px solid #e0e0e0" }}>
+                          <Typography variant="caption" color="text.secondary" fontWeight={600} display="block" sx={{ mb: 0.5 }}>
+                            සහෝදර/සහෝදරියන් ගාස්තු ඉතිහාසය:
+                          </Typography>
+                          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+                            {siblingsHistory.map((h, i) => (
+                              <Chip
+                                key={`${h.effectiveYear}-${h.effectiveMonth}-${i}`}
+                                size="small"
+                                variant="outlined"
+                                label={`${h.effectiveYear}-${String(h.effectiveMonth).padStart(2, "0")} සිට: ${h.count}`}
+                              />
+                            ))}
+                          </Box>
+                        </Box>
+                      )}
                     </Box>
                   </Grid2>
                 )

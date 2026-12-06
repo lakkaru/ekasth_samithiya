@@ -31,6 +31,16 @@ const {
   calculateLoanInterest,
   calculateJoiningFee,
 } = require("../utils/settingsHelper");
+const {
+  isSiblingRelationship,
+  countLivingSiblings,
+  getNextYearMonth,
+  parseYearMonthString,
+  getSiblingsCountForMonth,
+  upsertSiblingsHistoryEntry,
+  calculateYearlyMembershipCharge,
+  getNextScheduledSiblingsChange,
+} = require("../utils/siblingsHelper");
 
 const normalizeOptionalNic = nic => {
   if (nic === null || nic === undefined) return undefined;
@@ -70,7 +80,7 @@ async function getMembershipDetails(identifier, { byObjectId = false } = {}) {
   const member = await Member.findOne(query)
     .populate("dependents", "name relationship dateOfDeath") // Populate dependents with necessary fields
     .select(
-      "_id member_id name mobile whatsApp dateOfDeath dependents area status paidFreeYears roles siblingsCount due2023 deactivated_at joined_date membershipTransferredDate transferHistory meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
+      "_id member_id name mobile whatsApp dateOfDeath dependents area status paidFreeYears roles siblingsCount siblingsHistory due2023 deactivated_at joined_date membershipTransferredDate transferHistory meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
     );
 
   if (!member) {
@@ -88,9 +98,9 @@ async function membershipRateForMember(siblingsCount, monthlyRate) {
   }
 }
 
-// Resolve billable months for a calendar year, prorating from joined_date for
-// genuine post-import members (joinYear >= 2025 with no prior ledger activity).
-function getBillableMonthsForYear({
+// Resolve billable calendar month range [startMonthIndex, endMonthIndex) (0-based)
+// for a calendar year, prorating from joined_date for genuine post-import members.
+function getBillableMonthRangeForYear({
   year,
   currentYear = new Date().getFullYear(),
   currentMonth = new Date().getMonth(),
@@ -99,31 +109,40 @@ function getBillableMonthsForYear({
 }) {
   const fullYearMonths = year === currentYear ? currentMonth : 12;
   if (!joinedDate || hasPriorActivityBeforeJoin) {
-    return fullYearMonths;
+    return { startMonthIndex: 0, endMonthIndex: fullYearMonths };
   }
   const parsedJoined = new Date(joinedDate);
   if (Number.isNaN(parsedJoined.getTime())) {
-    return fullYearMonths;
+    return { startMonthIndex: 0, endMonthIndex: fullYearMonths };
   }
   const joinYear = parsedJoined.getFullYear();
   const joinMonth = parsedJoined.getMonth(); // 0 = Jan ... 11 = Dec
   // All 2024-12 joined_date records are from the initial system import
   if (joinYear < 2025) {
-    return fullYearMonths;
+    return { startMonthIndex: 0, endMonthIndex: fullYearMonths };
   }
   if (year < joinYear) {
-    return 0;
+    return { startMonthIndex: 0, endMonthIndex: 0 };
   }
   if (year === joinYear) {
-    return Math.max(0, fullYearMonths - joinMonth);
+    return {
+      startMonthIndex: Math.min(fullYearMonths, joinMonth),
+      endMonthIndex: fullYearMonths,
+    };
   }
-  return fullYearMonths;
+  return { startMonthIndex: 0, endMonthIndex: fullYearMonths };
+}
+
+function getBillableMonthsForYear(params) {
+  const { startMonthIndex, endMonthIndex } = getBillableMonthRangeForYear(params);
+  return Math.max(0, endMonthIndex - startMonthIndex);
 }
 
 // Compute multi-year carry-forward membership & fine balances uniformly
 // across single-member full details and society-wide due-list endpoints.
 function computeYearlyCarryForward({
   siblingsCount = 0,
+  siblingsHistory = [],
   isExemptFromMembership = false,
   opening2024Due = 0,
   paymentsByYear = {},
@@ -182,23 +201,33 @@ function computeYearlyCarryForward({
     const yi = parseInt(y, 10);
     const isPaidFreeYear = paidFreeByYear.has(yi);
     const monthlyBase = rateByYear.get(yi) ?? 0;
-    const yearMemberRate = isExemptFromMembership
-      ? 0
-      : siblingsCount > 0
-      ? monthlyBase + monthlyBase * 0.3 * siblingsCount
-      : monthlyBase;
-    const monthsElapsed = getBillableMonthsForYear({
+    const { startMonthIndex, endMonthIndex } = getBillableMonthRangeForYear({
       year: yi,
       currentYear,
       currentMonth,
       joinedDate,
       hasPriorActivityBeforeJoin,
     });
-    const expectedBase = isPaidFreeYear
-      ? paidFreeByYear.get(yi)
-      : isExemptFromMembership
-      ? 0
-      : yearMemberRate * monthsElapsed;
+
+    let yearMemberRate = 0;
+    let expectedBase = 0;
+    let monthlyRateSegments = [];
+
+    if (isPaidFreeYear) {
+      expectedBase = paidFreeByYear.get(yi);
+    } else if (!isExemptFromMembership) {
+      const chargeResult = calculateYearlyMembershipCharge({
+        year: yi,
+        monthlyBase,
+        startMonthIndex,
+        endMonthIndex,
+        siblingsCount,
+        siblingsHistory,
+      });
+      yearMemberRate = chargeResult.effectiveRate;
+      expectedBase = chargeResult.expectedBase;
+      monthlyRateSegments = chargeResult.segments;
+    }
 
     const yearPayments = paymentsByYear[y] || {};
     const memPaid = yearPayments.memAmount || 0;
@@ -221,6 +250,7 @@ function computeYearlyCarryForward({
     yearlyCarryForward[y] = {
       isPaidFreeYear,
       monthlyBaseRate: yearMemberRate,
+      monthlyRateSegments,
       expectedBase,
       openingMem,
       openingFine,
@@ -1118,7 +1148,7 @@ exports.getMember = async (req, res) => {
     );
 
     const currentMonth = new Date().getMonth();
-    const billableMonths = getBillableMonthsForYear({
+    const { startMonthIndex, endMonthIndex } = getBillableMonthRangeForYear({
       year: currentYear,
       currentYear,
       currentMonth,
@@ -1133,12 +1163,15 @@ exports.getMember = async (req, res) => {
     if (paidFreeCurrent) {
       membershipCharge = Number(paidFreeCurrent.amount) || 0;
     } else if (!isExemptFromMembership) {
-      if (member.siblingsCount > 0) {
-        membershipCharge =
-          (monthlyBaseRate * member.siblingsCount * 0.3 + monthlyBaseRate) * billableMonths;
-      } else {
-        membershipCharge = monthlyBaseRate * billableMonths;
-      }
+      const chargeResult = calculateYearlyMembershipCharge({
+        year: currentYear,
+        monthlyBase: monthlyBaseRate,
+        startMonthIndex,
+        endMonthIndex,
+        siblingsCount: member.siblingsCount || 0,
+        siblingsHistory: member.siblingsHistory || [],
+      });
+      membershipCharge = chargeResult.expectedBase;
     }
     const membershipDue = membershipCharge - totalMembershipPayments;
     // Respond with member details
@@ -1410,7 +1443,7 @@ exports.getMemberDueById = async (req, res) => {
 
     // Find member by ID
     const member = await Member.findOne({ member_id: member_id }).select(
-      "_id member_id name due2023 fines siblingsCount status paidFreeYears roles joined_date"
+      "_id member_id name due2023 fines siblingsCount siblingsHistory status paidFreeYears roles joined_date"
     );
     if (!member) {
       return res.status(404).json({ error: "Member not found." });
@@ -1475,7 +1508,7 @@ exports.getMemberDueById = async (req, res) => {
     );
 
     const currentMonth = new Date().getMonth();
-    const billableMonths = getBillableMonthsForYear({
+    const { startMonthIndex, endMonthIndex } = getBillableMonthRangeForYear({
       year: currentYear,
       currentYear,
       currentMonth,
@@ -1490,12 +1523,15 @@ exports.getMemberDueById = async (req, res) => {
     if (paidFreeCurrent) {
       membershipCharge = Number(paidFreeCurrent.amount) || 0;
     } else if (!isExemptFromMembership) {
-      if (member.siblingsCount > 0) {
-        membershipCharge =
-          (monthlyBaseRate * member.siblingsCount * 0.3 + monthlyBaseRate) * billableMonths;
-      } else {
-        membershipCharge = monthlyBaseRate * billableMonths;
-      }
+      const chargeResult = calculateYearlyMembershipCharge({
+        year: currentYear,
+        monthlyBase: monthlyBaseRate,
+        startMonthIndex,
+        endMonthIndex,
+        siblingsCount: member.siblingsCount || 0,
+        siblingsHistory: member.siblingsHistory || [],
+      });
+      membershipCharge = chargeResult.expectedBase;
     }
     const membershipDue = membershipCharge - totalMembershipPayments;
 
@@ -1627,6 +1663,7 @@ exports.updateDependentDiedStatus = async (req, res) => {
   // }
 
   try {
+    const existingDep = await Dependant.findById(_id);
     // Use Mongoose's `findOneAndUpdate` to update the died status
     const updatedDependent = await Dependant.findOneAndUpdate(
       { _id }, // Filter condition
@@ -1640,6 +1677,31 @@ exports.updateDependentDiedStatus = async (req, res) => {
         success: false,
         message: "Member not found.",
       });
+    }
+
+    // If this dependent is a sibling, adjust parent member's siblingsCount & siblingsHistory from next month
+    if (isSiblingRelationship(updatedDependent.relationship)) {
+      const parentMember = await Member.findOne({ dependents: updatedDependent._id }).populate("dependents");
+      if (parentMember) {
+        const newLivingCount = countLivingSiblings(parentMember.dependents);
+        const prevCount = parentMember.siblingsCount || 0;
+        if (newLivingCount !== prevCount) {
+          const refRaw = dateOfDeath || existingDep?.dateOfDeath;
+          const parsedRef = refRaw ? new Date(refRaw) : new Date();
+          const { effectiveYear, effectiveMonth } = getNextYearMonth(
+            !Number.isNaN(parsedRef.getTime()) ? parsedRef : new Date()
+          );
+          parentMember.siblingsHistory = upsertSiblingsHistoryEntry({
+            existingHistory: parentMember.siblingsHistory,
+            previousCount: prevCount,
+            newCount: newLivingCount,
+            effectiveYear,
+            effectiveMonth,
+          });
+          parentMember.siblingsCount = newLivingCount;
+          await parentMember.save();
+        }
+      }
     }
 
     // Respond with the updated dependent
@@ -1795,9 +1857,11 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
   const member_Id = member._id;
     // Get monthly membership rate for current year
     const currentYear = new Date().getFullYear();
+    const currentMonth1Based = new Date().getMonth() + 1;
     const monthlyRate = await getMonthlyRateForYear(currentYear);
+    const activeSiblingsCount = getSiblingsCountForMonth(member, currentYear, currentMonth1Based);
     const membershipRate = await membershipRateForMember(
-      member.siblingsCount,
+      activeSiblingsCount,
       monthlyRate
     );
 
@@ -1882,6 +1946,7 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
     const { yearlyCarryForward, currentMembershipDue, currentFineDue } =
       computeYearlyCarryForward({
         siblingsCount: member.siblingsCount || 0,
+        siblingsHistory: member.siblingsHistory || [],
         isExemptFromMembership,
         opening2024Due,
         paymentsByYear,
@@ -2055,6 +2120,29 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
       console.error('Error fetching upcoming membership rate:', err);
     }
 
+    const nextSiblingsChange = getNextScheduledSiblingsChange(
+      member,
+      currentYear,
+      currentMonth1Based
+    );
+    let scheduledSiblingsChange = null;
+    if (nextSiblingsChange) {
+      const futureBaseRate =
+        nextSiblingsChange.effectiveYear === currentYear
+          ? monthlyRate
+          : await getMonthlyRateForYear(nextSiblingsChange.effectiveYear);
+      const futureMemberRate = await membershipRateForMember(
+        nextSiblingsChange.count,
+        futureBaseRate
+      );
+      scheduledSiblingsChange = {
+        effectiveYear: nextSiblingsChange.effectiveYear,
+        effectiveMonth: nextSiblingsChange.effectiveMonth,
+        count: nextSiblingsChange.count,
+        monthlyRate: futureMemberRate,
+      };
+    }
+
     return {
       memberDetails: member,
       membershipRate,
@@ -2069,6 +2157,7 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
       loanEligibility,
       upcomingMembershipYear: currentYear + 1,
       upcomingMembershipRate,
+      scheduledSiblingsChange,
     };
 }
 
@@ -2538,6 +2627,7 @@ exports.createMember = async (req, res) => {
       membershipCategory,
       joiningReferenceDate,
       joiningExtraMonths,
+      siblingsEffectiveMonth,
     } = req.body;
 
     // Validate required fields
@@ -2646,6 +2736,23 @@ exports.createMember = async (req, res) => {
         ? normalizePaidFreeYears(paidFreeYears, await getPaidFreeAnnualFee())
         : [];
 
+    const initialSiblingsCount =
+      Array.isArray(dependents) && dependents.length > 0
+        ? countLivingSiblings(dependents)
+        : Number(siblingsCount) || 0;
+    const nowDate = new Date();
+    const initialSiblingsHistory =
+      initialSiblingsCount > 0
+        ? [
+            {
+              effectiveYear: nowDate.getFullYear(),
+              effectiveMonth: nowDate.getMonth() + 1,
+              count: initialSiblingsCount,
+              changedAt: nowDate,
+            },
+          ]
+        : [];
+
     const newMember = new Member({
       member_id,
       name: name.trim(),
@@ -2657,7 +2764,8 @@ exports.createMember = async (req, res) => {
       email: email?.toLowerCase(),
       nic,
       birthday: birthday ? new Date(birthday) : undefined,
-      siblingsCount: siblingsCount || 0,
+      siblingsCount: initialSiblingsCount,
+      siblingsHistory: initialSiblingsHistory,
       status: status || "regular",
       paidFreeYears: normalizedPaidFreeYears,
       ...joiningMeta,
@@ -2832,13 +2940,32 @@ exports.transferMembershipToDependent = async (req, res) => {
       remainingDependents.push(savedFormerMember._id);
     }
 
+    const remainingDepDocs =
+      remainingDependents.length > 0
+        ? await Dependant.find({ _id: { $in: remainingDependents } })
+            .select("relationship dateOfDeath")
+            .lean()
+        : [];
+    const newLivingSiblingsCount = countLivingSiblings(remainingDepDocs);
+    const prevSiblingsCount = member.siblingsCount || 0;
+
     const previousMemberName = member.name;
     member.name = dependent.name;
     member.birthday = dependent.birthday;
     member.nic = normalizeOptionalNic(dependent.nic);
     member.dateOfDeath = null;
     member.dependents = remainingDependents;
-    member.siblingsCount = 0;
+    if (newLivingSiblingsCount !== prevSiblingsCount) {
+      const { effectiveYear, effectiveMonth } = getNextYearMonth(effectiveTransferDate);
+      member.siblingsHistory = upsertSiblingsHistoryEntry({
+        existingHistory: member.siblingsHistory,
+        previousCount: prevSiblingsCount,
+        newCount: newLivingSiblingsCount,
+        effectiveYear,
+        effectiveMonth,
+      });
+    }
+    member.siblingsCount = newLivingSiblingsCount;
     member.membershipTransferredDate = effectiveTransferDate;
     member.transferHistory = [
       ...(Array.isArray(member.transferHistory) ? member.transferHistory : []),
@@ -2892,6 +3019,7 @@ exports.updateMember = async (req, res) => {
       membershipCategory,
       joiningReferenceDate,
       joiningExtraMonths,
+      siblingsEffectiveMonth,
     } = req.body;
     const normalizedNic = normalizeOptionalNic(nic);
 
@@ -3073,6 +3201,34 @@ exports.updateMember = async (req, res) => {
           }
         : {};
 
+    const updatedDepDocs =
+      dependentIds.length > 0
+        ? await Dependant.find({ _id: { $in: dependentIds } })
+            .select("relationship dateOfDeath")
+            .lean()
+        : [];
+    const nextSiblingsCount =
+      dependents !== undefined
+        ? countLivingSiblings(updatedDepDocs)
+        : siblingsCount !== undefined
+        ? Math.max(0, Number(siblingsCount) || 0)
+        : existingMember.siblingsCount || 0;
+    const prevSiblingsCount = existingMember.siblingsCount || 0;
+    let siblingsHistoryUpdate = {};
+    if (nextSiblingsCount !== prevSiblingsCount) {
+      const parsedEff = parseYearMonthString(siblingsEffectiveMonth);
+      const { effectiveYear, effectiveMonth } = parsedEff || getNextYearMonth(new Date());
+      siblingsHistoryUpdate = {
+        siblingsHistory: upsertSiblingsHistoryEntry({
+          existingHistory: existingMember.siblingsHistory,
+          previousCount: prevSiblingsCount,
+          newCount: nextSiblingsCount,
+          effectiveYear,
+          effectiveMonth,
+        }),
+      };
+    }
+
     // Update member
     const updateOps = {
       $set: {
@@ -3085,9 +3241,10 @@ exports.updateMember = async (req, res) => {
         email: email?.toLowerCase(),
         nic: normalizedNic,
         birthday: birthday ? new Date(birthday) : undefined,
-        siblingsCount: siblingsCount || 0,
+        siblingsCount: nextSiblingsCount,
         status: status || "regular",
         dependents: dependentIds,
+        ...siblingsHistoryUpdate,
         ...paidFreeUpdate,
         ...joiningUpdate,
       },
@@ -3111,6 +3268,8 @@ exports.updateMember = async (req, res) => {
         area: updatedMember.area,
         status: updatedMember.status,
         paidFreeYears: updatedMember.paidFreeYears,
+        siblingsCount: updatedMember.siblingsCount,
+        siblingsHistory: updatedMember.siblingsHistory,
         membershipCategory: updatedMember.membershipCategory,
         joiningFee: updatedMember.joiningFee,
         joiningReferenceDate: updatedMember.joiningReferenceDate,
@@ -3865,7 +4024,7 @@ exports.getAllMembersDue = async (req, res) => {
             ],
         })
             .sort({ member_id: 1 })
-            .select('_id member_id name siblingsCount due2023 fines status paidFreeYears roles joined_date meetingAbsents joiningFee')
+            .select('_id member_id name siblingsCount siblingsHistory due2023 fines status paidFreeYears roles joined_date meetingAbsents joiningFee')
             .lean();
 
         const memberObjectIds = activeMembers.map((m) => m._id);
@@ -4055,6 +4214,7 @@ exports.getAllMembersDue = async (req, res) => {
             const memberPaymentsByYear = paymentsByMemberId.get(key) || {};
             const { currentMembershipDue, currentFineDue } = computeYearlyCarryForward({
                 siblingsCount: member.siblingsCount || 0,
+                siblingsHistory: member.siblingsHistory || [],
                 isExemptFromMembership,
                 opening2024Due: Number(member.due2023 || 0),
                 paymentsByYear: memberPaymentsByYear,
@@ -4140,7 +4300,7 @@ exports.getMembersWithSiblings = async (req, res) => {
         const result = members.map(m => {
             const allDeps = m.dependents || [];
             const siblings = allDeps.filter(d => {
-                if (!d || !d.relationship) return false;
+                if (!d || !d.relationship || d.dateOfDeath) return false;
                 const rel = d.relationship.toLowerCase();
                 return siblingKeywords.some(k => rel.includes(k.toLowerCase()));
             });

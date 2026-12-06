@@ -279,13 +279,34 @@ export default function FullDetails() {
     )
   }
 
-  const renderMembershipHeader = (expectedBase, openingMem) => (
-    <>
-      <div>සාමාජික මුදල් ගෙවීම්</div>
-      <div style={{ fontSize: "0.82rem", fontWeight: 400 }}>{`(${formatCurrency(expectedBase)})`}</div>
-      {renderCarryBadge(openingMem, "+ පෙර හිඟ", "- පෙර ඉතිරි")}
-    </>
-  )
+  const MONTH_SHORT_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+  const formatRateSegments = (segments) => {
+    if (!Array.isArray(segments) || segments.length <= 1) return null
+    return segments
+      .map(seg => {
+        const startLabel = MONTH_SHORT_NAMES[seg.startMonth - 1] || seg.startMonth
+        const endLabel = MONTH_SHORT_NAMES[seg.endMonth - 1] || seg.endMonth
+        const rangeLabel = seg.startMonth === seg.endMonth ? startLabel : `${startLabel}–${endLabel}`
+        return `${rangeLabel}: ${seg.monthlyRate}`
+      })
+      .join(" | ")
+  }
+
+  const renderMembershipHeader = (expectedBase, openingMem, rateSegments) => {
+    const segmentSummary = formatRateSegments(rateSegments)
+    return (
+      <>
+        <div>සාමාජික මුදල් ගෙවීම්</div>
+        <div style={{ fontSize: "0.82rem", fontWeight: 400 }}>{`(${formatCurrency(expectedBase)})`}</div>
+        {segmentSummary && (
+          <div style={{ fontSize: "0.72rem", fontWeight: 500, color: "#1565c0" }}>
+            {segmentSummary}
+          </div>
+        )}
+        {renderCarryBadge(openingMem, "+ පෙර හිඟ", "- පෙර ඉතිරි")}
+      </>
+    )
+  }
 
   const renderFineChargedHeader = (openingFine) => (
     <>
@@ -625,6 +646,11 @@ export default function FullDetails() {
           ) : null}
           <Grid item xs={12} sm={3}>
             <Typography>මාසික සාමාජික මුදල: {member.membershipRate}</Typography>
+            {member.scheduledSiblingsChange && (
+              <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600 }}>
+                {`${member.scheduledSiblingsChange.effectiveYear}-${String(member.scheduledSiblingsChange.effectiveMonth).padStart(2, "0")} සිට: රු. ${member.scheduledSiblingsChange.monthlyRate}`}
+              </Typography>
+            )}
           </Grid>
         </Grid>
         {member.memberDetails && (
@@ -761,13 +787,14 @@ export default function FullDetails() {
       </Paper>
       {allLedgerYears.map(year => {
         const { rows, footerRow, openingMem, openingFine, expectedForYear } = buildYearLedger(year)
+        const monthlyRateSegments = carryForwardMap[year]?.monthlyRateSegments || []
 
         const yearColumns = [
           { id: "date", label: "දිනය", minWidth: 95, align: "center" },
           { id: "fineType", label: "කාරණය", minWidth: 160, align: "left" },
           {
             id: "memAmount",
-            label: renderMembershipHeader(expectedForYear, openingMem),
+            label: renderMembershipHeader(expectedForYear, openingMem, monthlyRateSegments),
             minWidth: 135,
             align: "center",
           },

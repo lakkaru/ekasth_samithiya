@@ -6,6 +6,7 @@ const Meeting = require('../models/Meeting');
 const Loan = require('../models/Loan');
 const LoanInterestPayment = require('../models/LoanInterestPayment');
 const { getLoanSettings, calculateLoanInterest } = require('../utils/settingsHelper');
+const { calculateYearlyMembershipCharge } = require('../utils/siblingsHelper');
 
 // Loan interest calculation delegating to shared configurable helper
 async function interestCalculation(loanDate, loanAmount, remainingAmount, lastIntPaymentDate, paymentDate, loanSettings = null) {
@@ -59,23 +60,29 @@ async function buildBalanceText(member) {
   // Calculate up to LAST month (e.g. if Feb, charge for 1 month: Jan)
   // getMonth() is 0-indexed (Jan=0, Feb=1), so it effectively gives the count of full past months
   const currentMonth = new Date().getMonth();
-  let monthsToCharge = currentMonth;
+  let startMonthIndex = 0;
+  let endMonthIndex = currentMonth;
   if (member.joined_date && Number(member.due2023 || 0) === 0) {
     const joined = new Date(member.joined_date);
     if (!Number.isNaN(joined.getTime()) && joined.getFullYear() >= 2025) {
       if (currentYear < joined.getFullYear()) {
-        monthsToCharge = 0;
+        startMonthIndex = 0;
+        endMonthIndex = 0;
       } else if (currentYear === joined.getFullYear()) {
-        monthsToCharge = Math.max(0, currentMonth - joined.getMonth());
+        startMonthIndex = Math.min(currentMonth, joined.getMonth());
       }
     }
   }
   const startOfYear = new Date(currentYear, 0, 1);
-
-  let membershipCharge = 300 * monthsToCharge;
-  if (member.siblingsCount > 0) {
-    membershipCharge = (300 * member.siblingsCount * 0.3 + 300) * monthsToCharge;
-  }
+  const { expectedBase } = calculateYearlyMembershipCharge({
+    year: currentYear,
+    monthlyBase: 300,
+    startMonthIndex,
+    endMonthIndex,
+    siblingsCount: member.siblingsCount || 0,
+    siblingsHistory: member.siblingsHistory || [],
+  });
+  let membershipCharge = expectedBase;
   const paidFreeCurrent = (member.paidFreeYears || []).find(
     (e) => Number(e.year) === currentYear
   );

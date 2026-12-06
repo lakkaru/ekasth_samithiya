@@ -92,6 +92,14 @@ const MemberSchema = new Schema(
       type: Number,
       default: 0,
     },
+    siblingsHistory: [
+      {
+        effectiveYear: { type: Number, required: true },
+        effectiveMonth: { type: Number, required: true, min: 1, max: 12 }, // 1 = Jan .. 12 = Dec
+        count: { type: Number, required: true, min: 0 },
+        changedAt: { type: Date, default: Date.now },
+      },
+    ],
     deactivated_at: {
       type: Date,
       default: null,
