@@ -544,9 +544,12 @@ export default function FullDetails() {
               }}
               onKeyDown={e => {
                 if (e.key === "Enter" && memberId && !isSearching) {
+                  e.target.blur()
                   getMemberById()
                 }
               }}
+              onWheel={e => e.target.blur()}
+              inputProps={{ onWheel: e => e.currentTarget.blur() }}
               fullWidth
             />
           </Grid>

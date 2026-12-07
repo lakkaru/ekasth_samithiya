@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useState, useMemo } from "react"
 import {
+  Autocomplete,
   Box,
   Button,
   TextField,
@@ -244,11 +245,55 @@ export default function UpdateMember() {
     { value: "reactivated", label: "යළි සක්‍රීය කළා" },
     { value: "other", label: "වෙනත් වෙනස් කිරීම" },
   ]
+  const existingPersonOptions = useMemo(() => {
+    const byName = new Map()
+    const upsertOption = (rawName, roleLabel = "", relationship = "") => {
+      const cleanName = String(rawName || "").trim()
+      if (!cleanName) return
+      const displayLabel = roleLabel ? `${cleanName} (${roleLabel})` : cleanName
+      if (!byName.has(cleanName)) {
+        byName.set(cleanName, { name: cleanName, label: displayLabel, relationship })
+      } else {
+        const existing = byName.get(cleanName)
+        if (!existing.relationship && relationship) {
+          byName.set(cleanName, {
+            name: cleanName,
+            label: existing.label === cleanName ? displayLabel : existing.label,
+            relationship,
+          })
+        }
+      }
+    }
+
+    if (memberData.name) {
+      upsertOption(memberData.name, "වත්මන් සාමාජික", "")
+    }
+    (dependents || []).forEach((dep) => {
+      if (dep && dep.name) {
+        upsertOption(dep.name, dep.relationship || "යැපෙන්නා", dep.relationship || "")
+      }
+    })
+    ;(transferHistory || []).forEach((tr) => {
+      if (tr?.fromName) upsertOption(tr.fromName, "හිටපු සාමාජික", "")
+      if (tr?.toName) upsertOption(tr.toName, tr.toRelationship || "", tr.toRelationship || "")
+    })
+    ;(membershipHistory || []).forEach((evt) => {
+      if (evt?.memberName) upsertOption(evt.memberName)
+      if (evt?.toName) upsertOption(evt.toName, evt.toRelationship || "", evt.toRelationship || "")
+    })
+    return Array.from(byName.values())
+  }, [memberData.name, dependents, transferHistory, membershipHistory])
+
   const openEmptyMemHistForm = () => {
+    const defaultEvent = memberData.dateOfDeath ? "member-deceased" : "transfer-living"
+    const defaultDate =
+      defaultEvent === "member-deceased" && memberData.dateOfDeath
+        ? dayjs(memberData.dateOfDeath).format("YYYY-MM-DD")
+        : dayjs().format("YYYY-MM-DD")
     setMemHistForm({
-      eventType: "transfer-living",
-      date: dayjs().format("YYYY-MM-DD"),
-      memberName: "",
+      eventType: defaultEvent,
+      date: defaultDate,
+      memberName: memberData.name || "",
       toName: "",
       toRelationship: "",
       details: "",
@@ -1086,7 +1131,18 @@ export default function UpdateMember() {
                             size="small"
                             label="සිදුවීම"
                             value={memHistForm.eventType}
-                            onChange={(e) => setMemHistForm((p) => ({ ...p, eventType: e.target.value }))}
+                            onChange={(e) => {
+                              const nextEvt = e.target.value
+                              setMemHistForm((p) => ({
+                                ...p,
+                                eventType: nextEvt,
+                                ...(nextEvt === "member-deceased" &&
+                                memberData.dateOfDeath &&
+                                editingMemHistIdx === null
+                                  ? { date: dayjs(memberData.dateOfDeath).format("YYYY-MM-DD") }
+                                  : {}),
+                              }))
+                            }}
                           >
                             {memEventOptions.map((o) => (
                               <MenuItem key={o.value} value={o.value}>
@@ -1107,21 +1163,67 @@ export default function UpdateMember() {
                           />
                         </Grid2>
                         <Grid2 size={{ xs: 12, sm: 4 }}>
-                          <TextField
-                            fullWidth
-                            size="small"
-                            label="හිටපු / අදාළ සාමාජික නම"
-                            value={memHistForm.memberName}
-                            onChange={(e) => setMemHistForm((p) => ({ ...p, memberName: e.target.value }))}
+                          <Autocomplete
+                            freeSolo
+                            options={existingPersonOptions}
+                            getOptionLabel={(opt) => (typeof opt === "string" ? opt : opt?.name || "")}
+                            renderOption={(props, opt) => (
+                              <li {...props} key={opt.name}>
+                                {opt.label}
+                              </li>
+                            )}
+                            inputValue={memHistForm.memberName}
+                            onInputChange={(_, newInputValue) =>
+                              setMemHistForm((p) => ({ ...p, memberName: newInputValue }))
+                            }
+                            onChange={(_, newVal) => {
+                              const chosenName =
+                                typeof newVal === "string" ? newVal : newVal?.name || ""
+                              setMemHistForm((p) => ({ ...p, memberName: chosenName }))
+                            }}
+                            renderInput={(params) => (
+                              <TextField
+                                {...params}
+                                fullWidth
+                                size="small"
+                                label="හිටපු / අදාළ සාමාජික නම"
+                              />
+                            )}
                           />
                         </Grid2>
                         <Grid2 size={{ xs: 12, sm: 4 }}>
-                          <TextField
-                            fullWidth
-                            size="small"
-                            label="මාරු කළ යැපෙන්නාගේ නම (අදාළ නම්)"
-                            value={memHistForm.toName}
-                            onChange={(e) => setMemHistForm((p) => ({ ...p, toName: e.target.value }))}
+                          <Autocomplete
+                            freeSolo
+                            options={existingPersonOptions}
+                            getOptionLabel={(opt) => (typeof opt === "string" ? opt : opt?.name || "")}
+                            renderOption={(props, opt) => (
+                              <li {...props} key={opt.name}>
+                                {opt.label}
+                              </li>
+                            )}
+                            inputValue={memHistForm.toName}
+                            onInputChange={(_, newInputValue) =>
+                              setMemHistForm((p) => ({ ...p, toName: newInputValue }))
+                            }
+                            onChange={(_, newVal) => {
+                              const chosenName =
+                                typeof newVal === "string" ? newVal : newVal?.name || ""
+                              const chosenRel =
+                                newVal && typeof newVal === "object" ? newVal.relationship || "" : ""
+                              setMemHistForm((p) => ({
+                                ...p,
+                                toName: chosenName,
+                                ...(chosenRel ? { toRelationship: chosenRel } : {}),
+                              }))
+                            }}
+                            renderInput={(params) => (
+                              <TextField
+                                {...params}
+                                fullWidth
+                                size="small"
+                                label="මාරු කළ යැපෙන්නාගේ නම (අදාළ නම්)"
+                              />
+                            )}
                           />
                         </Grid2>
                         <Grid2 size={{ xs: 12, sm: 4 }}>
