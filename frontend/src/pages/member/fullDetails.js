@@ -724,7 +724,12 @@ export default function FullDetails() {
           </>
         )}
       </Paper>
-      {member.membershipStanding && member.membershipStanding.standing !== "active" && (
+      {member.membershipStanding &&
+        member.membershipStanding.standing !== "active" &&
+        !member.memberDetails?.deactivated_at &&
+        !member.memberDetails?.dateOfDeath &&
+        member.memberDetails?.status !== "canceled" &&
+        member.memberDetails?.activeStatus !== "canceled" && (
         <Alert
           severity={member.membershipStanding.isTerminated ? "error" : "warning"}
           sx={{
