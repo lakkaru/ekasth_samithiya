@@ -5,10 +5,18 @@ import {
   Alert,
   Box,
   Button,
+  Chip,
+  FormControl,
   IconButton,
   InputAdornment,
+  InputLabel,
   LinearProgress,
+  ListSubheader,
+  MenuItem,
+  Select,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from "@mui/material"
 import {
@@ -22,6 +30,7 @@ import dayjs from "dayjs"
 import { navigate } from "gatsby"
 
 import api from "../../utils/api"
+import { groupByYear } from "../../utils/groupByYear"
 //un authorized access preventing
 import loadable from "@loadable/component"
 const AuthComponent = loadable(() =>
@@ -56,16 +65,34 @@ export default function Receipts() {
   const [deletingId, setDeletingId] = useState(null)
   const [dateSwitchWarning, setDateSwitchWarning] = useState("")
   const [searchMemberId, setSearchMemberId] = useState("")
+  const [receiptDates, setReceiptDates] = useState([])
+  const [loadingDates, setLoadingDates] = useState(false)
+  const [searchMode, setSearchMode] = useState("date") // "date" | "all"
+  const [memberSearchResult, setMemberSearchResult] = useState(null)
+  const [loadingMemberSearch, setLoadingMemberSearch] = useState(false)
+  const [memberSearchError, setMemberSearchError] = useState("")
+  const [lastSearchedMemberId, setLastSearchedMemberId] = useState("")
 
   const inputRef = useRef(null)
   const paymentsCacheRef = useRef(new Map())
   const activeDateKeyRef = useRef(dayjs().format("YYYY-MM-DD"))
   const activeAbortRef = useRef(null)
+  const initialDateSelectedRef = useRef(false)
 
   const selectedDateKey =
     paymentDate && paymentDate.isValid() ? paymentDate.format("YYYY-MM-DD") : ""
 
   const isTreasurer = roles.includes("treasurer")
+
+  const groupedReceiptDates = useMemo(
+    () => groupByYear(receiptDates, item => item?.date),
+    [receiptDates]
+  )
+
+  const receiptDateKeysSet = useMemo(
+    () => new Set(receiptDates.map(d => d.date)),
+    [receiptDates]
+  )
 
   //un authorized access preventing
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
@@ -125,6 +152,36 @@ export default function Receipts() {
     }
   }, [])
 
+  const fetchReceiptDates = useCallback(async () => {
+    setLoadingDates(true)
+    try {
+      const response = await api.get(`${baseUrl}/account/receipt-dates`)
+      const dates = Array.isArray(response.data?.dates) ? response.data.dates : []
+      setReceiptDates(dates)
+      return dates
+    } catch (error) {
+      console.error("Error fetching receipt dates:", error)
+      return []
+    } finally {
+      setLoadingDates(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isAuthenticated) return
+    let active = true
+    fetchReceiptDates().then(dates => {
+      if (!active) return
+      if (!isTreasurer && !initialDateSelectedRef.current && dates.length > 0) {
+        initialDateSelectedRef.current = true
+        setPaymentDate(dayjs(dates[0].date))
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [isAuthenticated, isTreasurer, fetchReceiptDates])
+
   useEffect(() => {
     if (!paymentDate || !paymentDate.isValid()) return
 
@@ -136,6 +193,33 @@ export default function Receipts() {
       }
     }
   }, [paymentDate, fetchPaymentsForDate])
+
+  const searchReceiptsAcrossAllDates = useCallback(async (overrideId) => {
+    const rawId = typeof overrideId === "string" || typeof overrideId === "number"
+      ? String(overrideId).trim()
+      : searchMemberId.trim()
+    const parsed = Number(rawId)
+    if (!rawId || !Number.isInteger(parsed) || parsed <= 0) {
+      setMemberSearchError("කරුණාකර වලංගු සාමාජික අංකයක් ඇතුළත් කරන්න")
+      setMemberSearchResult(null)
+      return
+    }
+    setLoadingMemberSearch(true)
+    setMemberSearchError("")
+    try {
+      const response = await api.get(
+        `${baseUrl}/account/receipts/by-member?member_id=${encodeURIComponent(rawId)}`
+      )
+      setMemberSearchResult(response.data)
+      setLastSearchedMemberId(rawId)
+    } catch (error) {
+      console.error("Error searching member receipts:", error)
+      setMemberSearchError("සාමාජික ගෙවීම් සෙවීමේදී දෝෂයක් ඇති විය. කරුණාකර නැවත උත්සාහ කරන්න.")
+      setMemberSearchResult(null)
+    } finally {
+      setLoadingMemberSearch(false)
+    }
+  }, [searchMemberId])
 
   const getMemberDueId = e => {
     if (e.target.value) {
@@ -169,8 +253,12 @@ export default function Receipts() {
 
       const response = await api.post(`${baseUrl}/account/receipts`, paymentData)
       
-      // Refresh payments list (bypass cache so newly added payment appears immediately)
-      await fetchPaymentsForDate(paymentDate, { useCache: false })
+      // Refresh payments list and recorded dates history (bypass cache so newly added payment appears immediately)
+      paymentsCacheRef.current.clear()
+      await Promise.all([
+        fetchPaymentsForDate(paymentDate, { useCache: false }),
+        fetchReceiptDates(),
+      ])
 
       // Reset form
       if (inputRef.current) {
@@ -189,12 +277,20 @@ export default function Receipts() {
   }
 
   const handleDelete = async (date, targetMemberId) => {
-    setDeletingId(targetMemberId)
+    const deleteKey = `${date}|${targetMemberId}`
+    setDeletingId(deleteKey)
     try {
-      await api.delete(`${baseUrl}/account/receipts/${date}/${targetMemberId}`)
+      await api.delete(`${baseUrl}/account/receipts/${encodeURIComponent(date)}/${targetMemberId}`)
       
-      // Refresh payments list
-      await fetchPaymentsForDate(paymentDate, { useCache: false })
+      // Clear cache and refresh current date payments & recorded dates history
+      paymentsCacheRef.current.clear()
+      await Promise.all([
+        fetchPaymentsForDate(paymentDate, { useCache: false }),
+        fetchReceiptDates(),
+      ])
+      if (searchMode === "all" && lastSearchedMemberId) {
+        await searchReceiptsAcrossAllDates(lastSearchedMemberId)
+      }
     } catch (error) {
       console.error("Error deleting payment:", error)
     } finally {
@@ -250,17 +346,80 @@ export default function Receipts() {
         <Button
           variant="contained"
           color="error"
-          disabled={loadingPayments || savingData || deletingId === payment.member_Id}
+          disabled={loadingPayments || savingData || deletingId === `${payment.date}|${payment.member_Id}`}
           onClick={() => handleDelete(
             payment.date,
             payment.member_Id
           )}
         >
-          {deletingId === payment.member_Id ? "Deleting..." : "Delete"}
+          {deletingId === `${payment.date}|${payment.member_Id}` ? "Deleting..." : "Delete"}
         </Button>
       ) : null,
     })),
     ...(filteredPayments.length > 0 || !searchTerm ? [totalsRow] : []),
+  ]
+
+  const allMemberColumnsArray = [
+    { id: "dateLabel", label: "ගෙවූ දිනය" },
+    { id: "memPayment", label: "සාමාජික මුදල්" },
+    { id: "finePayment", label: "හිග මුදල්" },
+    { id: "totPayment", label: "එකතුව" },
+    { id: "actions", label: "" },
+  ]
+
+  const allMemberReceipts = memberSearchResult?.receipts || []
+  const allMemberTotals = memberSearchResult?.totals || {
+    memPayment: 0,
+    finePayment: 0,
+    total: 0,
+  }
+  const allMemberDataArray = [
+    ...allMemberReceipts.map(r => {
+      const delKey = `${r.dateKey}|${r.member_Id}`
+      return {
+        dateLabel: (r.dateKey || "").replace(/-/g, "/"),
+        memPayment: parseFloat(r.memPayment || 0).toFixed(2),
+        finePayment: parseFloat(r.finePayment || 0).toFixed(2),
+        totPayment: parseFloat(r.totPayment || 0).toFixed(2),
+        actions: (
+          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => {
+                setSearchMode("date")
+                setSearchMemberId("")
+                setPaymentDate(dayjs(r.dateKey))
+              }}
+            >
+              දිනය බලන්න
+            </Button>
+            {isTreasurer && (
+              <Button
+                size="small"
+                variant="contained"
+                color="error"
+                disabled={loadingMemberSearch || savingData || deletingId === delKey}
+                onClick={() => handleDelete(r.dateKey, r.member_Id)}
+              >
+                {deletingId === delKey ? "Deleting..." : "Delete"}
+              </Button>
+            )}
+          </Box>
+        ),
+      }
+    }),
+    ...(allMemberReceipts.length > 0
+      ? [
+          {
+            dateLabel: "එකතුව",
+            memPayment: parseFloat(allMemberTotals.memPayment || 0).toFixed(2),
+            finePayment: parseFloat(allMemberTotals.finePayment || 0).toFixed(2),
+            totPayment: parseFloat(allMemberTotals.total || 0).toFixed(2),
+            actions: "",
+          },
+        ]
+      : []),
   ]
 
   //calculate membership due if previous due is negative
@@ -294,7 +453,6 @@ export default function Receipts() {
     } else {
       setDateSwitchWarning("")
     }
-    setSearchMemberId("")
     setPaymentDate(newDate)
   }
     
@@ -367,13 +525,38 @@ export default function Receipts() {
           }}
         >
           <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={searchMode}
+              onChange={(e, nextMode) => {
+                if (!nextMode) return
+                setSearchMode(nextMode)
+                setMemberSearchError("")
+                if (nextMode === "all") {
+                  const trimmed = searchMemberId.trim()
+                  const num = Number(trimmed)
+                  if (trimmed && Number.isInteger(num) && num > 0) {
+                    searchReceiptsAcrossAllDates(trimmed)
+                  }
+                }
+              }}
+            >
+              <ToggleButton value="date">මෙම දිනයේ</ToggleButton>
+              <ToggleButton value="all">සියලු දිනවල</ToggleButton>
+            </ToggleButtonGroup>
             <TextField
               size="small"
-              label="සාමාජික අංකය සොයන්න"
+              label={searchMode === "all" ? "සාමාජික අංකය (සියලු දින)" : "සාමාජික අංකය සොයන්න"}
               placeholder="උදා: 212"
               value={searchMemberId}
               onChange={e => setSearchMemberId(e.target.value)}
-              sx={{ minWidth: { xs: "100%", sm: 240 } }}
+              onKeyDown={e => {
+                if (e.key === "Enter" && searchMode === "all") {
+                  searchReceiptsAcrossAllDates()
+                }
+              }}
+              sx={{ minWidth: { xs: "100%", sm: 220 } }}
               slotProps={{
                 input: {
                   startAdornment: (
@@ -386,7 +569,12 @@ export default function Receipts() {
                       <IconButton
                         size="small"
                         aria-label="Clear search"
-                        onClick={() => setSearchMemberId("")}
+                        onClick={() => {
+                          setSearchMemberId("")
+                          setMemberSearchResult(null)
+                          setMemberSearchError("")
+                          setLastSearchedMemberId("")
+                        }}
                       >
                         <ClearIcon fontSize="small" />
                       </IconButton>
@@ -395,7 +583,17 @@ export default function Receipts() {
                 },
               }}
             />
-            {payments.length > 0 && (
+            {searchMode === "all" && (
+              <Button
+                variant="contained"
+                size="small"
+                onClick={() => searchReceiptsAcrossAllDates()}
+                disabled={loadingMemberSearch || !searchMemberId.trim()}
+              >
+                සොයන්න
+              </Button>
+            )}
+            {searchMode === "date" && payments.length > 0 && (
               <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>
                 {searchTerm
                   ? `ගැලපෙන: ${filteredPayments.length} / ${payments.length}`
@@ -403,17 +601,49 @@ export default function Receipts() {
               </Typography>
             )}
           </Box>
-          <LocalizationProvider dateAdapter={AdapterDayjs}>
-            <DemoContainer components={["DatePicker"]}>
-              <DatePicker
-                label={"ගෙවන දිනය"}
-                value={paymentDate}
-                onChange={handleDateChange}
-                format="YYYY/MM/DD"
-                maxDate={dayjs()}
-              />
-            </DemoContainer>
-          </LocalizationProvider>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
+            {receiptDates.length > 0 && (
+              <FormControl size="small" sx={{ minWidth: 250 }} disabled={loadingDates}>
+                <InputLabel id="paid-dates-history-label">පසුගිය ගෙවීම් දිනය</InputLabel>
+                <Select
+                  labelId="paid-dates-history-label"
+                  label="පසුගිය ගෙවීම් දිනය"
+                  value={selectedDateKey && receiptDateKeysSet.has(selectedDateKey) ? selectedDateKey : ""}
+                  onChange={e => {
+                    if (e.target.value) {
+                      setSearchMode("date")
+                      handleDateChange(dayjs(e.target.value))
+                    }
+                  }}
+                >
+                  {groupedReceiptDates.flatMap(([year, items]) => [
+                    <ListSubheader key={`year-${year}`} sx={{ fontWeight: "bold", lineHeight: "32px" }}>
+                      {year}
+                    </ListSubheader>,
+                    ...items.map(item => (
+                      <MenuItem key={item.date} value={item.date} sx={{ pl: 3 }}>
+                        {item.date.replace(/-/g, "/")} ({item.memberCount} | රු. {Number(item.totalAmount || 0).toLocaleString()})
+                      </MenuItem>
+                    )),
+                  ])}
+                </Select>
+              </FormControl>
+            )}
+            <LocalizationProvider dateAdapter={AdapterDayjs}>
+              <DemoContainer components={["DatePicker"]}>
+                <DatePicker
+                  label={"ගෙවන දිනය"}
+                  value={paymentDate}
+                  onChange={newDate => {
+                    if (searchMode === "all") setSearchMode("date")
+                    handleDateChange(newDate)
+                  }}
+                  format="YYYY/MM/DD"
+                  maxDate={dayjs()}
+                />
+              </DemoContainer>
+            </LocalizationProvider>
+          </Box>
         </Box>
         {dateSwitchWarning && (
           <Alert severity="warning" onClose={() => setDateSwitchWarning("")} sx={{ mb: 1.5 }}>
@@ -434,28 +664,119 @@ export default function Receipts() {
           </Alert>
         )}
         <hr />
-        {loadingPayments && (
-          <Box sx={{ mb: 1.5 }}>
-            <LinearProgress />
-            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
-              {selectedDateKey
-                ? `${selectedDateKey} දිනයේ ගෙවීම් පූරණය වෙමින් පවතී...`
-                : "ගෙවීම් පූරණය වෙමින් පවතී..."}
-            </Typography>
-          </Box>
-        )}
-        {searchTerm && filteredPayments.length === 0 && !loadingPayments ? (
-          <Alert severity="info">
-            සාමාජික අංකය "{searchTerm}" සඳහා ගෙවීම් වාර්තා හමු නොවීය
-          </Alert>
+        {searchMode === "all" ? (
+          <>
+            {loadingMemberSearch && (
+              <Box sx={{ mb: 1.5 }}>
+                <LinearProgress />
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                  සාමාජික ගෙවීම් ඉතිහාසය සොයමින් පවතී...
+                </Typography>
+              </Box>
+            )}
+            {memberSearchError && (
+              <Alert severity="error" onClose={() => setMemberSearchError("")} sx={{ mb: 1.5 }}>
+                {memberSearchError}
+              </Alert>
+            )}
+            {!memberSearchResult && !loadingMemberSearch && !memberSearchError && (
+              <Alert severity="info">
+                සියලු දිනවල ගෙවීම් බැලීමට සාමාජික අංකය ඇතුළත් කර &quot;සොයන්න&quot; ඔබන්න.
+              </Alert>
+            )}
+            {memberSearchResult && !memberSearchResult.found && !loadingMemberSearch && (
+              <Alert severity="info">
+                සාමාජික අංකය &quot;{lastSearchedMemberId}&quot; හමු නොවීය
+              </Alert>
+            )}
+            {memberSearchResult && memberSearchResult.found && !loadingMemberSearch && (
+              <>
+                <Box
+                  sx={{
+                    mb: 2,
+                    p: 1.5,
+                    borderRadius: 1.5,
+                    bgcolor: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 1.5,
+                  }}
+                >
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                    #{memberSearchResult.member.member_id} — {memberSearchResult.member.name}
+                  </Typography>
+                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      label={`ගෙවීම් දින: ${allMemberReceipts.length}`}
+                    />
+                    <Chip
+                      size="small"
+                      color="primary"
+                      label={`මුළු එකතුව: රු. ${Number(allMemberTotals.total || 0).toFixed(2)}`}
+                    />
+                  </Box>
+                </Box>
+                {allMemberReceipts.length === 0 ? (
+                  <Alert severity="info">මෙම සාමාජිකයා සඳහා ගෙවීම් වාර්තා හමු නොවීය</Alert>
+                ) : (
+                  <StickyHeadTable
+                    key={`all-member-${lastSearchedMemberId}-${allMemberReceipts.length}`}
+                    columnsArray={allMemberColumnsArray}
+                    dataArray={allMemberDataArray}
+                    headingAlignment={"left"}
+                    dataAlignment={"left"}
+                  />
+                )}
+              </>
+            )}
+          </>
         ) : (
-          <StickyHeadTable
-            key={`${selectedDateKey || "invalid-date"}-${searchTerm}`}
-            columnsArray={columnsArray}
-            dataArray={dataArray}
-            headingAlignment={"left"}
-            dataAlignment={"left"}
-          />
+          <>
+            {loadingPayments && (
+              <Box sx={{ mb: 1.5 }}>
+                <LinearProgress />
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                  {selectedDateKey
+                    ? `${selectedDateKey} දිනයේ ගෙවීම් පූරණය වෙමින් පවතී...`
+                    : "ගෙවීම් පූරණය වෙමින් පවතී..."}
+                </Typography>
+              </Box>
+            )}
+            {searchTerm && filteredPayments.length === 0 && !loadingPayments ? (
+              <Alert
+                severity="info"
+                action={
+                  /^\d+$/.test(searchTerm) ? (
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={() => {
+                        setSearchMode("all")
+                        searchReceiptsAcrossAllDates(searchTerm)
+                      }}
+                    >
+                      සියලු දිනවල සොයන්න
+                    </Button>
+                  ) : null
+                }
+              >
+                සාමාජික අංකය &quot;{searchTerm}&quot; සඳහා ගෙවීම් වාර්තා හමු නොවීය
+              </Alert>
+            ) : (
+              <StickyHeadTable
+                key={`${selectedDateKey || "invalid-date"}-${searchTerm}`}
+                columnsArray={columnsArray}
+                dataArray={dataArray}
+                headingAlignment={"left"}
+                dataAlignment={"left"}
+              />
+            )}
+          </>
         )}
       </section>
     </Layout>

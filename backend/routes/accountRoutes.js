@@ -1,12 +1,18 @@
 const express = require("express");
 const router = express.Router();
-const { createReceipts, getReceiptsByDate, deleteReceipt } = require("../controllers/accountController");
+const { createReceipts, getReceiptsByDate, getReceiptDates, getReceiptsByMember, deleteReceipt } = require("../controllers/accountController");
 const { addExpense, getExpenses, getExpenseSummary, getExpenseById, updateExpense, deleteExpense, getAllExpenses } = require("../controllers/expenseController");
 const { addIncome, getIncomes, getIncomeById, updateIncome, deleteIncome, getIncomeStats } = require("../controllers/incomeController");
 const authMiddleware = require("../middleware/authMiddleware");
 
 // Get receipts by date
 router.get("/receipts", authMiddleware(['treasurer', 'auditor', 'chairman']), getReceiptsByDate);
+
+// Get distinct recorded payment dates
+router.get("/receipt-dates", authMiddleware(['treasurer', 'auditor', 'chairman']), getReceiptDates);
+
+// Search receipts across all dates by member ID
+router.get("/receipts/by-member", authMiddleware(['treasurer', 'auditor', 'chairman']), getReceiptsByMember);
 
 // Create new receipt
 router.post("/receipts", authMiddleware(['treasurer']), createReceipts);
