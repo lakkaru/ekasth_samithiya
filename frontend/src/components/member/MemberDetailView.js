@@ -188,6 +188,11 @@ export default function MemberDetailView({ open, onClose, memberId, member: memb
                 memberName={member.name}
                 compact
               />
+              <MemberHistorySection
+                mode="officer"
+                officerHistory={member.officerHistory}
+                compact
+              />
             </Box>
 
             <Divider sx={{ my: 2 }} />

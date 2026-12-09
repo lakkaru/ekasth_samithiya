@@ -716,6 +716,11 @@ export default function FullDetails() {
               memberName={member.memberDetails.name}
               compact
             />
+            <MemberHistorySection
+              mode="officer"
+              officerHistory={member.memberDetails.officerHistory}
+              compact
+            />
           </>
         )}
       </Paper>

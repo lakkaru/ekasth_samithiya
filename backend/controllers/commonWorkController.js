@@ -1,6 +1,7 @@
 const CommonWork = require("../models/CommonWork");
 const Member = require("../models/Member");
 const { Admin } = require("../models/Admin");
+const { getAdminForYear } = require("../utils/adminHelper");
 const {
   getFineSettings,
   getExemptionSettings,
@@ -10,9 +11,12 @@ const {
 
 // Get active member IDs for common work (excludes exempt statuses and configured exempt officers)
 async function getActiveMemberIdsForCommonWork(referenceDate = new Date()) {
+  const refDate = referenceDate instanceof Date && !Number.isNaN(referenceDate.getTime())
+    ? referenceDate
+    : new Date();
   const [{ commonWorkExemptStatuses }, adminDoc] = await Promise.all([
     getExemptionSettings(),
-    Admin.findOne({}),
+    getAdminForYear(refDate.getFullYear()),
   ]);
   const officerData = getExemptOfficerData(adminDoc, commonWorkExemptStatuses);
 

@@ -3,53 +3,98 @@ const router = express.Router();
 const { Admin, AdminUser } = require('../models/Admin');
 const Member = require('../models/Member');
 const { syncMemberOfficerRolesFromAdmin } = require('../utils/officerRoleHelper');
+const {
+  MAIN_OFFICER_FIELDS,
+  parseYearParam,
+  cloneAdminStructureFields,
+} = require('../utils/adminHelper');
 
-// Get admin structure
+// Get all configured effective years for admin structures
+router.get('/years', async (req, res) => {
+  try {
+    const currentYear = new Date().getFullYear();
+    const docs = await Admin.find({ year: { $ne: null } })
+      .select('year')
+      .sort({ year: -1 })
+      .lean();
+    const yearsSet = new Set(docs.map((d) => Number(d.year)).filter(Number.isInteger));
+    yearsSet.add(currentYear);
+    const years = Array.from(yearsSet).sort((a, b) => b - a);
+    res.json({ success: true, years, currentYear });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Get admin structure for a specific effective year (defaults to current calendar year)
 router.get('/admin-structure', async (req, res) => {
   try {
-    const adminUsers = await AdminUser.find({});
-    let admin = await Admin.findOne({});
-    
-    // Initialize admin document if it doesn't exist
-    if (!admin) {
-      admin = new Admin({});
-      await admin.save();
-    }
-    
-    // Get main officers from Admin collection
-    const mainOfficers = [];
-    const officerRoles = ['chairman', 'secretary', 'viceChairman', 'viceSecretary', 'treasurer', 'loanTreasurer', 'auditor', 'speakerHandler', 'cemeteryInspector'];
-    
-    for (const role of officerRoles) {
-      if (admin[role] && admin[role].memberId) {
-        // Get additional member details
-        const memberData = await Member.findOne({ member_id: admin[role].memberId })
-          .select('member_id name area phone mobile whatsApp');
-        
-        if (memberData) {
-          mainOfficers.push({
-            role: role,
-            member_id: admin[role].memberId,
-            name: admin[role].name,
-            area: memberData.area,
-            phone: memberData.phone,
-            mobile: memberData.mobile,
-            whatsApp: memberData.whatsApp,
-            roles: [role] // For compatibility with frontend
-          });
-        }
+    const currentYear = new Date().getFullYear();
+    const targetYear = parseYearParam(req.query.year, currentYear);
+
+    const [adminUsers, allYearDocs] = await Promise.all([
+      AdminUser.find({}),
+      Admin.find({}).lean(),
+    ]);
+
+    const yearsSet = new Set(
+      allYearDocs.map((d) => Number(d.year)).filter((y) => Number.isInteger(y))
+    );
+    yearsSet.add(currentYear);
+    const availableYears = Array.from(yearsSet).sort((a, b) => b - a);
+
+    let adminDoc = allYearDocs.find((d) => Number(d.year) === targetYear) || null;
+    if (!adminDoc && targetYear === currentYear) {
+      // Fall back to legacy undated Admin doc if present and tag it for currentYear
+      const legacy = allYearDocs.find((d) => d.year === undefined || d.year === null);
+      if (legacy) {
+        adminDoc = await Admin.findByIdAndUpdate(
+          legacy._id,
+          { $set: { year: currentYear } },
+          { new: true }
+        ).lean();
+      } else {
+        const created = new Admin({ year: currentYear });
+        await created.save();
+        adminDoc = created.toObject();
       }
     }
-    
+
+    const existsForYear = Boolean(adminDoc);
+    const admin = adminDoc || { year: targetYear, areaAdmins: [] };
+
+    // Get main officers from Admin collection for targetYear
+    const mainOfficers = [];
+    for (const role of MAIN_OFFICER_FIELDS) {
+      if (admin[role] && admin[role].memberId) {
+        const memberData = await Member.findOne({ member_id: admin[role].memberId })
+          .select('member_id name area phone mobile whatsApp')
+          .lean();
+
+        mainOfficers.push({
+          role: role,
+          member_id: admin[role].memberId,
+          name: admin[role].name || memberData?.name || '',
+          area: memberData?.area || '',
+          phone: memberData?.phone,
+          mobile: memberData?.mobile,
+          whatsApp: memberData?.whatsApp,
+          roles: [role], // For compatibility with frontend
+          year: targetYear,
+        });
+      }
+    }
+
     // Get area officers
     let areaOfficers = [];
-    admin.areaAdmins.forEach(areaAdmin => {
+    (admin.areaAdmins || []).forEach((areaAdmin) => {
       if (areaAdmin.memberId) {
         areaOfficers.push({
           memberId: areaAdmin.memberId,
           name: areaAdmin.name,
           area: areaAdmin.area,
-          role: 'area-admin'
+          role: 'area-admin',
+          year: targetYear,
         });
       }
       if (areaAdmin.helper1 && areaAdmin.helper1.memberId) {
@@ -57,7 +102,8 @@ router.get('/admin-structure', async (req, res) => {
           memberId: areaAdmin.helper1.memberId,
           name: areaAdmin.helper1.name,
           area: areaAdmin.area,
-          role: 'area-helper-1'
+          role: 'area-helper-1',
+          year: targetYear,
         });
       }
       if (areaAdmin.helper2 && areaAdmin.helper2.memberId) {
@@ -65,87 +111,146 @@ router.get('/admin-structure', async (req, res) => {
           memberId: areaAdmin.helper2.memberId,
           name: areaAdmin.helper2.name,
           area: areaAdmin.area,
-          role: 'area-helper-2'
+          role: 'area-helper-2',
+          year: targetYear,
         });
       }
     });
-    
+
     // Fetch phone numbers for area officers
-    const memberIds = areaOfficers.map(officer => officer.memberId);
-    const membersWithPhone = await Member.find({ 
-      member_id: { $in: memberIds } 
-    }).select('member_id phone mobile whatsApp');
-    
-    // Add phone data to area officers
-    areaOfficers = areaOfficers.map(officer => {
-      const memberData = membersWithPhone.find(m => m.member_id === officer.memberId);
+    const memberIds = areaOfficers.map((officer) => officer.memberId);
+    const membersWithPhone =
+      memberIds.length > 0
+        ? await Member.find({ member_id: { $in: memberIds } })
+            .select('member_id phone mobile whatsApp')
+            .lean()
+        : [];
+
+    areaOfficers = areaOfficers.map((officer) => {
+      const memberData = membersWithPhone.find((m) => m.member_id === officer.memberId);
       return {
         ...officer,
         phone: memberData?.phone,
         mobile: memberData?.mobile,
-        whatsApp: memberData?.whatsApp
+        whatsApp: memberData?.whatsApp,
       };
     });
-    
+
     res.json({
+      year: targetYear,
+      currentYear,
+      isCurrentYear: targetYear === currentYear,
+      existsForYear,
+      availableYears,
       adminUsers,
       admin,
-      mainOfficers, // Send main officers instead of membersWithRoles
-      areaOfficers
+      mainOfficers,
+      areaOfficers,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// Update member roles - now updates Admin collection for main officers
+// Copy all officer and area admin appointments from sourceYear to targetYear
+router.post('/copy-year', async (req, res) => {
+  try {
+    const currentYear = new Date().getFullYear();
+    const sourceYear = parseYearParam(req.body.sourceYear, null);
+    const targetYear = parseYearParam(req.body.targetYear, null);
+    const overwrite = Boolean(req.body.overwrite);
+
+    if (!sourceYear || !targetYear) {
+      return res.status(400).json({ error: 'Valid sourceYear and targetYear are required' });
+    }
+    if (sourceYear === targetYear) {
+      return res.status(400).json({ error: 'sourceYear and targetYear must be different' });
+    }
+
+    const sourceDoc = await Admin.findOne({ year: sourceYear }).lean();
+    if (!sourceDoc) {
+      return res.status(404).json({ error: `No officer structure found for year ${sourceYear}` });
+    }
+
+    const existingTarget = await Admin.findOne({ year: targetYear });
+    if (existingTarget && !overwrite) {
+      return res.status(400).json({
+        error: `${targetYear} සඳහා දැනටමත් නිලධාරි ලේඛනයක් පවතී`,
+      });
+    }
+
+    const clonedFields = cloneAdminStructureFields(sourceDoc);
+    let savedDoc;
+    if (existingTarget) {
+      Object.assign(existingTarget, clonedFields);
+      savedDoc = await existingTarget.save();
+    } else {
+      savedDoc = await Admin.create({ year: targetYear, ...clonedFields });
+    }
+
+    if (targetYear === currentYear) {
+      await syncMemberOfficerRolesFromAdmin(savedDoc, Member);
+    }
+
+    res.json({
+      success: true,
+      message: `${sourceYear} වසරේ නිලධාරි සැකැස්ම ${targetYear} වසරට පිටපත් කරන ලදී`,
+      year: targetYear,
+      admin: savedDoc,
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Update member roles for a specific effective year (defaults to current year)
 router.put('/assign-role', async (req, res) => {
   try {
+    const currentYear = new Date().getFullYear();
     const { member_id, roles, name } = req.body;
-    
-    // Check if member exists
+    const targetYear = parseYearParam(req.body.year, currentYear);
+
     const member = await Member.findOne({ member_id });
     if (!member) {
       return res.status(404).json({ error: 'Member not found' });
     }
 
-    // Get or create admin document
-    let admin = await Admin.findOne({});
+    let admin = await Admin.findOne({ year: targetYear });
     if (!admin) {
-      admin = new Admin({});
+      admin = new Admin({ year: targetYear });
     }
 
-    // Remove member from all current positions first
-    const officerRoles = ['chairman', 'secretary', 'viceChairman', 'viceSecretary', 'treasurer', 'loanTreasurer', 'auditor', 'speakerHandler', 'cemeteryInspector'];
-    officerRoles.forEach(role => {
+    // Remove member from all current positions for targetYear first
+    MAIN_OFFICER_FIELDS.forEach((role) => {
       if (admin[role] && admin[role].memberId === member_id) {
         admin[role] = { memberId: null, name: "" };
       }
     });
 
-    // Assign new roles (excluding 'member' base role)
-    const officerRolesOnly = roles.filter(role => role !== 'member');
-    
+    const officerRolesOnly = (roles || []).filter((role) => role !== 'member');
     for (const role of officerRolesOnly) {
-      if (officerRoles.includes(role)) {
+      if (MAIN_OFFICER_FIELDS.includes(role)) {
         admin[role] = {
           memberId: member_id,
-          name: name
+          name: name,
         };
       }
     }
 
     await admin.save();
-    await syncMemberOfficerRolesFromAdmin(admin, Member);
+    if (targetYear === currentYear) {
+      await syncMemberOfficerRolesFromAdmin(admin, Member);
+    }
 
-    res.json({ 
-      success: true, 
-      message: 'Roles updated in Admin collection', 
+    res.json({
+      success: true,
+      year: targetYear,
+      message: `Roles updated for ${targetYear}`,
       member: {
         member_id,
         name,
-        roles: officerRolesOnly
-      }
+        roles: officerRolesOnly,
+      },
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -155,13 +260,13 @@ router.put('/assign-role', async (req, res) => {
 // Get suitable officers
 router.get('/suitable-officers', async (req, res) => {
   try {
-    const members = await Member.find({ 
+    const members = await Member.find({
       status: { $ne: 'inactive' },
       deactivated_at: null,
-      dateOfDeath: null
+      dateOfDeath: null,
     })
-    .select('member_id name area roles phone mobile whatsApp email')
-    .sort({ name: 1 });
+      .select('member_id name area roles phone mobile whatsApp email')
+      .sort({ name: 1 });
     res.json(members);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -172,8 +277,7 @@ router.get('/suitable-officers', async (req, res) => {
 router.get('/members-by-area/:area', async (req, res) => {
   try {
     let { area } = req.params;
-    
-    // Handle grouped areas - map administrative areas to member areas
+
     let areaQuery = {};
     if (area === 'වලව් ගංගොඩ') {
       areaQuery = { area: { $in: ['වලව් ගංගොඩ 1', 'වලව් ගංගොඩ 2'] } };
@@ -182,40 +286,41 @@ router.get('/members-by-area/:area', async (req, res) => {
     } else {
       areaQuery = { area };
     }
-    
-    const members = await Member.find({ 
+
+    const members = await Member.find({
       ...areaQuery,
       status: { $ne: 'inactive' },
       deactivated_at: null,
-      dateOfDeath: null
+      dateOfDeath: null,
     })
-    .select('member_id name area roles phone mobile')
-    .sort({ name: 1 });
-    
+      .select('member_id name area roles phone mobile')
+      .sort({ name: 1 });
+
     res.json(members);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// Assign area admin or helper
+// Assign area admin or helper for a specific effective year (defaults to current year)
 router.put('/assign-area-role', async (req, res) => {
   try {
+    const currentYear = new Date().getFullYear();
     const { member_id, name, area, role } = req.body;
-    
-    let admin = await Admin.findOne({});
+    const targetYear = parseYearParam(req.body.year, currentYear);
+
+    let admin = await Admin.findOne({ year: targetYear });
     if (!admin) {
-      admin = new Admin({});
-      await admin.save();
+      admin = new Admin({ year: targetYear });
     }
-    
-    let areaAdmin = admin.areaAdmins.find(aa => aa.area === area);
+
+    let areaAdmin = admin.areaAdmins.find((aa) => aa.area === area);
     if (!areaAdmin) {
       areaAdmin = { area, memberId: null, name: "", helper1: {}, helper2: {} };
       admin.areaAdmins.push(areaAdmin);
     }
-    
-    const areaAdminIndex = admin.areaAdmins.findIndex(aa => aa.area === area);
+
+    const areaAdminIndex = admin.areaAdmins.findIndex((aa) => aa.area === area);
     if (role === 'area-admin') {
       admin.areaAdmins[areaAdminIndex].memberId = member_id;
       admin.areaAdmins[areaAdminIndex].name = name;
@@ -224,29 +329,35 @@ router.put('/assign-area-role', async (req, res) => {
     } else if (role === 'area-helper-2') {
       admin.areaAdmins[areaAdminIndex].helper2 = { memberId: member_id, name };
     }
-    
+
     await admin.save();
-    res.json({ success: true, message: `Assigned ${name} as ${role} for ${area}` });
+    res.json({
+      success: true,
+      year: targetYear,
+      message: `Assigned ${name} as ${role} for ${area} (${targetYear})`,
+    });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// Remove area admin or helper
+// Remove area admin or helper for a specific effective year (defaults to current year)
 router.delete('/remove-area-role', async (req, res) => {
   try {
+    const currentYear = new Date().getFullYear();
     const { area, role } = req.body;
-    
-    const admin = await Admin.findOne({});
+    const targetYear = parseYearParam(req.body.year, currentYear);
+
+    const admin = await Admin.findOne({ year: targetYear });
     if (!admin) {
-      return res.status(404).json({ error: 'Admin document not found' });
+      return res.status(404).json({ error: `Admin document not found for year ${targetYear}` });
     }
-    
-    const areaAdminIndex = admin.areaAdmins.findIndex(aa => aa.area === area);
+
+    const areaAdminIndex = admin.areaAdmins.findIndex((aa) => aa.area === area);
     if (areaAdminIndex === -1) {
       return res.status(404).json({ error: 'Area admin record not found' });
     }
-    
+
     if (role === 'area-admin') {
       admin.areaAdmins[areaAdminIndex].memberId = null;
       admin.areaAdmins[areaAdminIndex].name = "";
@@ -255,9 +366,13 @@ router.delete('/remove-area-role', async (req, res) => {
     } else if (role === 'area-helper-2') {
       admin.areaAdmins[areaAdminIndex].helper2 = {};
     }
-    
+
     await admin.save();
-    res.json({ success: true, message: `Removed ${role} for ${area}` });
+    res.json({
+      success: true,
+      year: targetYear,
+      message: `Removed ${role} for ${area} (${targetYear})`,
+    });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

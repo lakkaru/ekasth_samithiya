@@ -267,6 +267,7 @@ const getExemptOfficerData = (adminDoc, exemptKeys = [], targetArea = null) => {
   }
 
   return {
+    hasAdminDoc: Boolean(adminDoc),
     exemptOfficerRoles,
     exemptOfficerMemberIds: Array.from(exemptOfficerMemberIds),
     exemptAreaAdmin,
@@ -380,13 +381,14 @@ const isMemberExempt = (
     return true;
   }
   if (exemptOfficerData) {
+    if (exemptOfficerData.exemptOfficerMemberIds.includes(member.member_id)) {
+      return true;
+    }
     if (
+      !exemptOfficerData.hasAdminDoc &&
       Array.isArray(member.roles) &&
       member.roles.some((r) => exemptOfficerData.exemptOfficerRoles.includes(r))
     ) {
-      return true;
-    }
-    if (exemptOfficerData.exemptOfficerMemberIds.includes(member.member_id)) {
       return true;
     }
   }

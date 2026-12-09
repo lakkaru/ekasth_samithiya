@@ -17,7 +17,18 @@ async function isLastActiveSuperAdmin(officer) {
 // Get all officers (both active and inactive so dashboard stats and list reflect all)
 exports.getAllOfficers = async (req, res) => {
   try {
-    const officers = await AdminUser.find({}).select('-password').sort({ createdAt: -1 });
+    const query = {};
+    if (req.query.year) {
+      const yr = parseInt(req.query.year, 10);
+      if (Number.isInteger(yr)) {
+        query.$or = [
+          { effectiveYear: yr },
+          { effectiveYear: null },
+          { effectiveYear: { $exists: false } },
+        ];
+      }
+    }
+    const officers = await AdminUser.find(query).select('-password').sort({ createdAt: -1 });
     res.status(200).json({
       success: true,
       officers: officers,
@@ -62,7 +73,7 @@ exports.getOfficerById = async (req, res) => {
 // Create new officer
 exports.createOfficer = async (req, res) => {
   try {
-    const { member_id, name, role, password } = req.body;
+    const { member_id, name, role, password, effectiveYear } = req.body;
 
     // Validate required fields
     if (!member_id || !name || !role || !password) {
@@ -90,12 +101,18 @@ exports.createOfficer = async (req, res) => {
       });
     }
 
+    const parsedYear =
+      role === 'super-admin' || effectiveYear === undefined || effectiveYear === null || effectiveYear === ''
+        ? null
+        : parseInt(effectiveYear, 10);
+
     // Create new officer
     const newOfficer = new AdminUser({
       member_id,
       name,
       role,
       password, // Will be hashed by the pre-save hook
+      effectiveYear: Number.isInteger(parsedYear) ? parsedYear : null,
     });
 
     await newOfficer.save();
@@ -122,7 +139,7 @@ exports.createOfficer = async (req, res) => {
 exports.updateOfficer = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, role, isActive, password } = req.body;
+    const { name, role, isActive, password, effectiveYear } = req.body;
 
     const officer = await AdminUser.findById(id);
     if (!officer) {
@@ -146,6 +163,16 @@ exports.updateOfficer = async (req, res) => {
     if (role !== undefined) officer.role = role;
     if (isActive !== undefined) officer.isActive = isActive;
     if (password) officer.password = password;
+    if (effectiveYear !== undefined) {
+      if ((role || officer.role) === 'super-admin' || effectiveYear === null || effectiveYear === '') {
+        officer.effectiveYear = null;
+      } else {
+        const parsedYear = parseInt(effectiveYear, 10);
+        if (Number.isInteger(parsedYear)) {
+          officer.effectiveYear = parsedYear;
+        }
+      }
+    }
 
     await officer.save();
     const { password: _, ...officerData } = officer.toObject();

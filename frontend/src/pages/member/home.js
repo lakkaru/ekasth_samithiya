@@ -450,6 +450,11 @@ const MemberHomePage = () => {
                   memberName={memberData?.name}
                   compact
                 />
+                <MemberHistorySection
+                  mode="officer"
+                  officerHistory={memberData?.officerHistory}
+                  compact
+                />
               </CardContent>
             </Card>
           </Grid2>

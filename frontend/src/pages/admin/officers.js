@@ -63,7 +63,8 @@ const OfficersPage = () => {
     name: '',
     role: '',
     password: '',
-    isActive: true
+    isActive: true,
+    effectiveYear: new Date().getFullYear()
   })
 
   const roles = [
@@ -108,7 +109,8 @@ const OfficersPage = () => {
         name: '',
         role: '',
         password: '',
-        isActive: true
+        isActive: true,
+        effectiveYear: new Date().getFullYear()
       })
     } else if (type === 'edit' && officer) {
       setFormData({
@@ -116,7 +118,8 @@ const OfficersPage = () => {
         name: officer.name,
         role: officer.role,
         password: '',
-        isActive: officer.isActive
+        isActive: officer.isActive,
+        effectiveYear: officer.effectiveYear ?? ''
       })
     }
     setOpenDialog(true)
@@ -136,15 +139,23 @@ const OfficersPage = () => {
 
   const handleSubmit = async () => {
     try {
+      const normalizedYear =
+        formData.role === 'super-admin' || formData.effectiveYear === '' || formData.effectiveYear === null
+          ? null
+          : Number(formData.effectiveYear)
+
       if (dialogType === 'add') {
-        await api.post('/officer/create', formData)
+        await api.post('/officer/create', {
+          ...formData,
+          effectiveYear: normalizedYear,
+        })
         setSnackbar({
           open: true,
           message: 'Officer created successfully!',
           severity: 'success'
         })
       } else if (dialogType === 'edit') {
-        const updateData = { ...formData }
+        const updateData = { ...formData, effectiveYear: normalizedYear }
         if (!updateData.password) {
           delete updateData.password
         }
@@ -274,6 +285,7 @@ const OfficersPage = () => {
                         <TableCell><strong>Officer</strong></TableCell>
                         <TableCell><strong>Member ID</strong></TableCell>
                         <TableCell><strong>Role</strong></TableCell>
+                        <TableCell><strong>වසර (Year)</strong></TableCell>
                         <TableCell><strong>Status</strong></TableCell>
                         <TableCell><strong>Actions</strong></TableCell>
                       </TableRow>
@@ -304,6 +316,18 @@ const OfficersPage = () => {
                                 <Chip
                                   label={roleInfo.label}
                                   color="primary"
+                                  variant="outlined"
+                                  size="small"
+                                />
+                              </TableCell>
+                              <TableCell>
+                                <Chip
+                                  label={
+                                    officer.role === 'super-admin'
+                                      ? 'ස්ථිර'
+                                      : officer.effectiveYear || 'සියලුම වසර'
+                                  }
+                                  color={officer.effectiveYear ? 'info' : 'default'}
                                   variant="outlined"
                                   size="small"
                                 />
@@ -408,7 +432,14 @@ const OfficersPage = () => {
                     select
                     label="Role"
                     value={formData.role}
-                    onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                    onChange={(e) => {
+                      const nextRole = e.target.value
+                      setFormData({
+                        ...formData,
+                        role: nextRole,
+                        effectiveYear: nextRole === 'super-admin' ? '' : formData.effectiveYear,
+                      })
+                    }}
                     margin="normal"
                     required
                   >
@@ -418,6 +449,21 @@ const OfficersPage = () => {
                       </MenuItem>
                     ))}
                   </TextField>
+                  <TextField
+                    fullWidth
+                    type="number"
+                    label="පත්කළ වසර (Effective Year)"
+                    value={formData.role === 'super-admin' ? '' : formData.effectiveYear}
+                    onChange={(e) => setFormData({ ...formData, effectiveYear: e.target.value })}
+                    margin="normal"
+                    disabled={formData.role === 'super-admin'}
+                    helperText={
+                      formData.role === 'super-admin'
+                        ? 'Super Admin ස්ථිර ගිණුමකි (වසර අදාළ නොවේ)'
+                        : 'උදා: 2026 (හිස්ව තැබුවහොත් සියලුම වසර සඳහා වලංගු වේ)'
+                    }
+                    inputProps={{ min: 2000, max: 2100 }}
+                  />
                   <TextField
                     fullWidth
                     label={dialogType === 'edit' ? 'New Password (leave empty to keep current)' : 'Password'}

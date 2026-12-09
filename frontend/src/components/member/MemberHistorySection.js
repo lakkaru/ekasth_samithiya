@@ -4,6 +4,7 @@ import {
   History as HistoryIcon,
   Group as GroupIcon,
   SwapHoriz as SwapHorizIcon,
+  AdminPanelSettings as AdminIcon,
 } from "@mui/icons-material"
 import dayjs from "dayjs"
 
@@ -24,6 +25,20 @@ export const MEMBERSHIP_EVENT_META = {
   deactivated: { label: "සාමාජිකත්වය අක්‍රීය කළා", color: "error" },
   reactivated: { label: "යළි සක්‍රීය කළා", color: "success" },
   other: { label: "වෙනස් කිරීම", color: "default" },
+}
+
+export const OFFICER_ROLE_LABELS = {
+  chairman: "සභාපති",
+  secretary: "ලේකම්",
+  "vice-chairman": "උප සභාපති",
+  "vice-secretary": "උප ලේකම්",
+  treasurer: "භාණ්ඩාගාරික",
+  "loan-treasurer": "ණය භාණ්ඩාගාරික",
+  auditor: "විගණකරු",
+  "speaker-handler": "ශබ්ද විකාශන භාරකරු",
+  "cemetery-inspector": "සුසාන භූමි පරීක්ෂක",
+  "area-admin": "ප්‍රදේශ පරිපාලක",
+  "area-helper": "ප්‍රදේශ සහායක",
 }
 
 const DEPENDENT_ACTION_META = {
@@ -204,11 +219,12 @@ export default function MemberHistorySection({
   siblingsHistory = [],
   membershipHistory = [],
   transferHistory = [],
+  officerHistory = [],
   dateOfDeath = null,
   deactivatedAt = null,
   membershipTransferredDate = null,
   memberName = "",
-  mode = "both", // "both" | "all" | "status" | "membership" | "dependents"
+  mode = "both", // "both" | "all" | "status" | "membership" | "dependents" | "officer"
   compact = false,
 }) {
   const unifiedMembershipEvents = buildUnifiedMembershipEvents({
@@ -234,7 +250,15 @@ export default function MemberHistorySection({
     ((Array.isArray(dependentHistory) && dependentHistory.length > 0) ||
       (Array.isArray(siblingsHistory) && siblingsHistory.length > 0))
 
-  if (!showStatusBlock && !showMembershipBlock && !showDependentsBlock) {
+  const sortedOfficerHistory = Array.isArray(officerHistory)
+    ? [...officerHistory].sort((a, b) => Number(b.year || 0) - Number(a.year || 0))
+    : []
+
+  const showOfficerBlock =
+    (mode === "both" || mode === "all" || mode === "officer") &&
+    sortedOfficerHistory.length > 0
+
+  if (!showStatusBlock && !showMembershipBlock && !showDependentsBlock && !showOfficerBlock) {
     return null
   }
 
@@ -534,6 +558,42 @@ export default function MemberHistorySection({
               ))}
             </Box>
           )}
+        </Box>
+      )}
+
+      {showOfficerBlock && (
+        <Box
+          sx={{
+            p: compact ? 1.25 : 1.75,
+            borderRadius: 1.5,
+            bgcolor: "#f0fdf4",
+            border: "1px solid #bbf7d0",
+          }}
+        >
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 0.75 }}>
+            <AdminIcon fontSize="small" color="success" />
+            <Typography variant="caption" color="text.secondary" fontWeight={700}>
+              නිලතල ඉතිහාසය
+            </Typography>
+          </Box>
+          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+            {sortedOfficerHistory.map((entry, idx) => {
+              const roleTexts = (entry.roles || []).map((r) => {
+                const roleLabel = OFFICER_ROLE_LABELS[r.role] || r.role
+                return r.area ? `${roleLabel} (${r.area})` : roleLabel
+              })
+              return (
+                <Chip
+                  key={`${entry.year}-${idx}`}
+                  size="small"
+                  variant={entry.year === now.getFullYear() ? "filled" : "outlined"}
+                  color={entry.year === now.getFullYear() ? "success" : "default"}
+                  label={`${entry.year}: ${roleTexts.join(", ")}`}
+                  sx={{ fontWeight: entry.year === now.getFullYear() ? 600 : 400 }}
+                />
+              )
+            })}
+          </Box>
         </Box>
       )}
     </Box>

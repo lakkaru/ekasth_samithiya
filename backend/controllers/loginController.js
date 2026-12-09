@@ -3,6 +3,7 @@ const bcrypt = require("bcrypt");
 const Member = require("../models/Member");
 const { Admin, AdminUser } = require("../models/Admin");
 const { resolveMemberRolesWithAdmin } = require("../utils/officerRoleHelper");
+const { getAdminForYear } = require("../utils/adminHelper");
 
 //login member or admin
 exports.login = async (req, res) => {
@@ -28,8 +29,15 @@ exports.login = async (req, res) => {
     let hasPassword = false;
 
     // First check AdminUser collection
+    const currentYear = new Date().getFullYear();
     const adminUser = await AdminUser.findOne({ member_id, isActive: true });
-    if (adminUser) {
+    const isAdminUserEffective =
+      adminUser &&
+      (adminUser.role === "super-admin" ||
+        adminUser.effectiveYear === null ||
+        adminUser.effectiveYear === undefined ||
+        Number(adminUser.effectiveYear) === currentYear);
+    if (isAdminUserEffective) {
       userExists = true;
       if (adminUser.password) {
         hasPassword = true;
@@ -53,7 +61,7 @@ exports.login = async (req, res) => {
           if (isMatch) {
             user = member;
             userType = "member";
-            const admin = await Admin.findOne({}).lean();
+            const admin = await getAdminForYear(currentYear);
             roles = resolveMemberRolesWithAdmin(member, admin);
           }
         }

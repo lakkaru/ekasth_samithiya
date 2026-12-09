@@ -3,6 +3,7 @@ const bcrypt = require("bcrypt");
 const Funeral = require("../models/Funeral");
 const Member = require("../models/Member");
 const { getFineSettings, getExemptionSettings, getExemptOfficerData, isMemberExempt } = require('../utils/settingsHelper');
+const { getAdminForYear } = require('../utils/adminHelper');
 const { Admin } = require("../models/Admin");
 
 //getLast cemetery Assignment member and removed members for next duty assignments
@@ -310,9 +311,12 @@ exports.updateFuneralAbsents = async (req, res) => {
           ...(currentFuneral.removedMembers || []).map(member => member.member_id)
         ];
 
-        // Get members with exempt status, role, or Admin office from System Settings
+        // Get members with exempt status, role, or Admin office from System Settings for the funeral year
+        const funeralYear = currentFuneral.date
+          ? new Date(currentFuneral.date).getFullYear()
+          : new Date().getFullYear();
         const { funeralAttendanceExemptStatuses } = await getExemptionSettings();
-        const adminStructure = await Admin.findOne({});
+        const adminStructure = await getAdminForYear(funeralYear);
         const officerData = getExemptOfficerData(
           adminStructure,
           funeralAttendanceExemptStatuses,
@@ -493,9 +497,12 @@ exports.updateMemberExtraDueFines = async (req, res) => {
       deceased_id: dueData.deceased_id,
     }).select("_id date");
 
+    const funeralYear = funeralDoc?.date
+      ? new Date(funeralDoc.date).getFullYear()
+      : new Date().getFullYear();
     const [{ extraDonationExemptStatuses }, adminStructure] = await Promise.all([
       getExemptionSettings(),
-      Admin.findOne({}),
+      getAdminForYear(funeralYear),
     ]);
     const extraDonationOfficerData = getExemptOfficerData(
       adminStructure,

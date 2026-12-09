@@ -62,6 +62,10 @@ const adminUserSchema = new mongoose.Schema(
       ],
       required: true,
     },
+    effectiveYear: {
+      type: Number,
+      default: null,
+    },
     isActive: {
       type: Boolean,
       default: true,
@@ -85,9 +89,10 @@ adminUserSchema.pre("save", async function (next) {
   }
 });
 
-// Main admin schema (keeping for organizational structure)
+// Main admin schema (one document per effective calendar year)
 const adminSchema = new mongoose.Schema(
   {
+    year: { type: Number, unique: true, sparse: true, index: true },
     chairman: { type: mainAdminSchema, default: () => ({}) },
     secretary: { type: mainAdminSchema, default: () => ({}) },
     viceChairman: { type: mainAdminSchema, default: () => ({}) },

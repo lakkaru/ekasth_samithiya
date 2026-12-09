@@ -1,6 +1,7 @@
 const Meeting = require("../models/Meeting");
 const Member = require("../models/Member");
 const { Admin } = require("../models/Admin");
+const { getAdminForYear, getAdminByYearContext } = require("../utils/adminHelper");
 const {
   getExemptionSettings,
   getFineSettings,
@@ -9,9 +10,12 @@ const {
 } = require("../utils/settingsHelper");
 
 async function getActiveMemberIds(referenceDate = new Date()) {
+  const refDate = referenceDate instanceof Date && !Number.isNaN(referenceDate.getTime())
+    ? referenceDate
+    : new Date();
   const [{ meetingExemptStatuses }, adminDoc] = await Promise.all([
     getExemptionSettings(),
-    Admin.findOne({}),
+    getAdminForYear(refDate.getFullYear()),
   ]);
   const officerData = getExemptOfficerData(adminDoc, meetingExemptStatuses);
 
@@ -145,14 +149,23 @@ async function recalculateAttendanceForMembers(memberIds, currentMeetingId, acti
     { meetingAbsents: 0 }
   );
 
-  const [{ meetingExemptStatuses }, adminDoc, targetMemberDocs] = await Promise.all([
+  const [{ meetingExemptStatuses }, adminCtx, targetMemberDocs] = await Promise.all([
     getExemptionSettings(),
-    Admin.findOne({}),
+    getAdminByYearContext(),
     Member.find({ member_id: { $in: numericMemberIds } })
       .select("member_id status statusHistory paidFreeYears roles deactivated_at")
       .lean(),
   ]);
-  const officerData = getExemptOfficerData(adminDoc, meetingExemptStatuses);
+  const officerDataByYear = new Map();
+  const getOfficerDataForYear = (yr) => {
+    if (!officerDataByYear.has(yr)) {
+      officerDataByYear.set(
+        yr,
+        getExemptOfficerData(adminCtx.forYear(yr), meetingExemptStatuses)
+      );
+    }
+    return officerDataByYear.get(yr);
+  };
   const memberByIdMap = new Map(targetMemberDocs.map((m) => [m.member_id, m]));
   const activeSet = activeMemberIds ? new Set(activeMemberIds) : null;
 
@@ -164,13 +177,15 @@ async function recalculateAttendanceForMembers(memberIds, currentMeetingId, acti
   // Recalculate attendance for eligible affected members only
   for (const meeting of allMeetings) {
     const meetingAbsentsNumeric = (meeting.absents || []).map(Number);
+    const meetingYear = meeting.date ? new Date(meeting.date).getFullYear() : new Date().getFullYear();
+    const meetingOfficerData = getOfficerDataForYear(meetingYear);
     const eligibleForMeeting = numericMemberIds.filter((id) => {
       if (activeSet && String(meeting._id) === String(currentMeetingId) && !activeSet.has(id)) {
         return false;
       }
       const mDoc = memberByIdMap.get(id);
       if (!mDoc || mDoc.deactivated_at) return false;
-      return !isMemberExempt(mDoc, meetingExemptStatuses, officerData, meeting.date);
+      return !isMemberExempt(mDoc, meetingExemptStatuses, meetingOfficerData, meeting.date);
     });
     if (eligibleForMeeting.length === 0) continue;
 

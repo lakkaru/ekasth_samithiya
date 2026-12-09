@@ -148,6 +148,7 @@ export default function SearchById() {
                     siblingsHistory={selectedMember.siblingsHistory}
                     membershipHistory={selectedMember.membershipHistory}
                     transferHistory={selectedMember.transferHistory}
+                    officerHistory={selectedMember.officerHistory}
                     dateOfDeath={selectedMember.dateOfDeath}
                     deactivatedAt={selectedMember.deactivated_at}
                     membershipTransferredDate={selectedMember.membershipTransferredDate}

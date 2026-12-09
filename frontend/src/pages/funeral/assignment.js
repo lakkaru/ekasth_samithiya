@@ -209,7 +209,8 @@ export default function Assignment() {
 
       // Fetch area admin info
       if (funeral.member_id?.area) {
-        await fetchAreaAdminInfoForArea(funeral.member_id.area)
+        const funeralYear = funeral.date ? dayjs(funeral.date).year() : selectedDate?.year()
+        await fetchAreaAdminInfoForArea(funeral.member_id.area, funeralYear)
       }
     } catch (error) {
       if (error.response?.status === 404) {
@@ -226,10 +227,11 @@ export default function Assignment() {
   }
 
   // Fetch area admin info for a given area
-  const fetchAreaAdminInfoForArea = async (area) => {
+  const fetchAreaAdminInfoForArea = async (area, yearParam) => {
     if (area) {
       try {
-        const adminResponse = await api.get(`${baseUrl}/admin-management/admin-structure`)
+        const targetYear = yearParam || (selectedDate ? dayjs(selectedDate).year() : new Date().getFullYear())
+        const adminResponse = await api.get(`${baseUrl}/admin-management/admin-structure?year=${targetYear}`)
         const adminData = adminResponse.data
         
         if (adminData && adminData.admin) {
@@ -350,8 +352,9 @@ export default function Assignment() {
         // Fetch admins and area admins from Admin model
         const fetchAdmins = async () => {
           try {
-            // Get all admins/officers from Admin model
-            const adminResponse = await api.get(`${baseUrl}/admin-management/admin-structure`)
+            // Get all admins/officers from Admin model for the funeral year
+            const targetYear = selectedDate ? dayjs(selectedDate).year() : new Date().getFullYear()
+            const adminResponse = await api.get(`${baseUrl}/admin-management/admin-structure?year=${targetYear}`)
             const adminData = adminResponse.data
             
             // Extract member IDs of exempt officers for exclusion from assignments
@@ -674,8 +677,9 @@ export default function Assignment() {
   const fetchAreaAdminInfo = async () => {
     if (member.area) {
       try {
-        // Get all admin data from Admin model
-        const adminResponse = await api.get(`${baseUrl}/admin-management/admin-structure`)
+        // Get all admin data from Admin model for the funeral year
+        const targetYear = selectedDate ? dayjs(selectedDate).year() : new Date().getFullYear()
+        const adminResponse = await api.get(`${baseUrl}/admin-management/admin-structure?year=${targetYear}`)
         const adminData = adminResponse.data
         
         if (adminData && adminData.admin) {

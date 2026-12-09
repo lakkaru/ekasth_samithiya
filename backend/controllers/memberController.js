@@ -51,6 +51,12 @@ const {
   getNextScheduledStatusChange,
   getDefaultEffectiveYearMonthForStatus,
 } = require("../utils/statusHelper");
+const {
+  getAdminForYear,
+  getAdminByYearContext,
+  getMemberOfficerHistory,
+  parseYearParam,
+} = require("../utils/adminHelper");
 
 const normalizeOptionalNic = nic => {
   if (nic === null || nic === undefined) return undefined;
@@ -1250,10 +1256,11 @@ exports.getMember = async (req, res) => {
       0 // Initial value for the total
     );
     //calculating membership due for this year
-    const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
+    const [{ membershipExemptStatuses }, adminCtx] = await Promise.all([
       getExemptionSettings(),
-      Admin.findOne({}),
+      getAdminByYearContext(),
     ]);
+    const adminDoc = adminCtx.forYear(currentYear);
     const membershipExemptOfficerData = getExemptOfficerData(adminDoc, membershipExemptStatuses);
     const hasYearSpecificPaidFree =
       Array.isArray(member.paidFreeYears) && member.paidFreeYears.length > 0;
@@ -1357,6 +1364,7 @@ exports.getMember = async (req, res) => {
       dependentHistory: member.dependentHistory || [],
       transferHistory: member.transferHistory || [],
       membershipHistory: member.membershipHistory || [],
+      officerHistory: getMemberOfficerHistory(member.member_id, adminCtx.allAdminDocs),
       membershipTransferredDate: member.membershipTransferredDate || null,
       dateOfDeath: member.dateOfDeath || null,
       deactivated_at: member.deactivated_at || null,
@@ -1631,10 +1639,11 @@ exports.getMemberDueById = async (req, res) => {
     );
 
     //calculating membership due for this year
-    const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
+    const [{ membershipExemptStatuses }, adminCtx] = await Promise.all([
       getExemptionSettings(),
-      Admin.findOne({}),
+      getAdminByYearContext(),
     ]);
+    const adminDoc = adminCtx.forYear(currentYear);
     const membershipExemptOfficerData = getExemptOfficerData(adminDoc, membershipExemptStatuses);
     const hasYearSpecificPaidFree =
       Array.isArray(member.paidFreeYears) && member.paidFreeYears.length > 0;
@@ -1934,27 +1943,22 @@ exports.getActiveMembers = async (req, res) => {
 //get admins for funeral
 exports.getAdminsForFuneral = async (req, res) => {
   try {
-    const { area } = req.query;
+    const { area, year, date } = req.query;
+    const targetYear = date
+      ? parseReferenceDate(date).getFullYear()
+      : parseYearParam(year, new Date().getFullYear());
     // Generalize the area for matching
-    const baseArea = area.replace(/\s*\d+$/, "").trim();
+    const baseArea = String(area || "").replace(/\s*\d+$/, "").trim();
 
-    const result = await Admin.findOne(
-      { "areaAdmins.area": { $regex: `^${baseArea}`, $options: "i" } }, // Match the area admin
-      {
-        chairman: 1,
-        secretary: 1,
-        viceChairman: 1,
-        viceSecretary: 1,
-        treasurer: 1,
-        loanTreasurer: 1,
-        auditor: 1,
-        speakerHandler: 1,
-        cemeteryInspector: 1,
-        "areaAdmins.$": 1, // Return only the matching areaAdmin
-      }
-    ).lean();
+    const result = await getAdminForYear(targetYear);
+    const matchedAreaAdmin =
+      result && Array.isArray(result.areaAdmins) && baseArea
+        ? result.areaAdmins.find(
+            (aa) => aa?.area && new RegExp(`^${baseArea}`, "i").test(aa.area)
+          )
+        : null;
 
-    if (result) {
+    if (result && (!baseArea || matchedAreaAdmin)) {
       // Collect all member IDs from main admins
       const memberIds = [
         result.chairman?.memberId,
@@ -1969,8 +1973,8 @@ exports.getAdminsForFuneral = async (req, res) => {
       ];
 
       // If an areaAdmin is found, add its memberId and helpers' memberIds
-      if (result.areaAdmins && result.areaAdmins.length > 0) {
-        const { memberId, helper1, helper2 } = result.areaAdmins[0];
+      if (matchedAreaAdmin) {
+        const { memberId, helper1, helper2 } = matchedAreaAdmin;
         memberIds.push(memberId, helper1?.memberId, helper2?.memberId);
       }
 
@@ -2057,17 +2061,30 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
 
     const [
       { membershipExemptStatuses, meetingExemptStatuses },
-      adminDoc,
+      adminCtx,
       membershipRuleSettings,
       allMeetingDatesDocs,
     ] = await Promise.all([
       getExemptionSettings(),
-      Admin.findOne({}),
+      getAdminByYearContext(),
       getMembershipRuleSettings(),
       Meeting.find({}).select("date").lean(),
     ]);
-    const membershipExemptOfficerData = getExemptOfficerData(adminDoc, membershipExemptStatuses);
-    const meetingExemptOfficerData = getExemptOfficerData(adminDoc, meetingExemptStatuses);
+    const currentYearAdminDoc = adminCtx.forYear(currentYear);
+    const membershipOfficerByYear = new Map();
+    const getMembershipOfficerDataForYear = (yr) => {
+      if (!membershipOfficerByYear.has(yr)) {
+        membershipOfficerByYear.set(
+          yr,
+          getExemptOfficerData(adminCtx.forYear(yr), membershipExemptStatuses)
+        );
+      }
+      return membershipOfficerByYear.get(yr);
+    };
+    const meetingExemptOfficerData = getExemptOfficerData(
+      currentYearAdminDoc,
+      meetingExemptStatuses
+    );
     const isMeetingExempt = isMemberExempt(
       member,
       meetingExemptStatuses,
@@ -2084,7 +2101,7 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
       isMemberExempt(
         member,
         effectiveMembershipExemptKeys,
-        membershipExemptOfficerData,
+        getMembershipOfficerDataForYear(yr),
         yr,
         mo
       );
@@ -2369,6 +2386,7 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
       upcomingMembershipYear: currentYear + 1,
       upcomingMembershipRate,
       scheduledSiblingsChange,
+      officerHistory: getMemberOfficerHistory(member.member_id, adminCtx.allAdminDocs),
     };
 }
 
@@ -2424,7 +2442,7 @@ exports.getMemberIdsForFuneralAttendance = async (req, res) => {
     const referenceDate = parseReferenceDate(req.query.date);
     const [{ funeralAttendanceExemptStatuses }, adminDoc] = await Promise.all([
       getExemptionSettings(),
-      Admin.findOne({}),
+      getAdminForYear(referenceDate.getFullYear()),
     ]);
     const officerData = getExemptOfficerData(
       adminDoc,
@@ -2510,7 +2528,7 @@ exports.getMembersForMeetingAttendance = async (req, res) => {
     const referenceDate = parseReferenceDate(req.query.date);
     const [{ meetingExemptStatuses }, adminDoc] = await Promise.all([
       getExemptionSettings(),
-      Admin.findOne({}),
+      getAdminForYear(referenceDate.getFullYear()),
     ]);
     const officerData = getExemptOfficerData(
       adminDoc,
@@ -2548,7 +2566,7 @@ exports.getDueForMeetingSign = async (req, res) => {
 
     const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
       getExemptionSettings(),
-      Admin.findOne({}),
+      getAdminForYear(currentYear),
     ]);
     const membershipExemptOfficerData = getExemptOfficerData(adminDoc, membershipExemptStatuses);
 
@@ -3056,9 +3074,12 @@ exports.getMemberForUpdate = async (req, res) => {
     }
 
     // Find member and populate dependents
-    const member = await Member.findOne({ member_id })
-      .populate('dependents')
-      .select('-password'); // Exclude password field
+    const [member, allAdminDocs] = await Promise.all([
+      Member.findOne({ member_id })
+        .populate('dependents')
+        .select('-password'), // Exclude password field
+      Admin.find({}).lean(),
+    ]);
 
     if (!member) {
       return res.status(404).json({
@@ -3066,9 +3087,12 @@ exports.getMemberForUpdate = async (req, res) => {
       });
     }
 
+    const memberObj = member.toObject();
+    memberObj.officerHistory = getMemberOfficerHistory(member.member_id, allAdminDocs);
+
     res.status(200).json({
       success: true,
-      member: member
+      member: memberObj
     });
 
   } catch (error) {
@@ -4067,9 +4091,10 @@ exports.getMembersForCollection = async (req, res) => {
     const includeAdmins = req.query.includeAdmins === 'true' || req.query.includeAdmins === '1';
     const includeFree = req.query.includeFree === 'true' || req.query.includeFree === '1';
 
-    // Get admin document and exemption settings
+    // Build base query and resolve Admin document for the collection date's year
+    const referenceDate = parseReferenceDate(req.query.date);
     const [adminDoc, { collectionExemptStatuses }] = await Promise.all([
-      Admin.findOne({}),
+      getAdminForYear(referenceDate.getFullYear()),
       getExemptionSettings(),
     ]);
     const collectionOfficerData = getExemptOfficerData(
@@ -4088,8 +4113,6 @@ exports.getMembersForCollection = async (req, res) => {
     );
     const mainOfficerIdSet = new Set(mainOfficerOnlyIds);
 
-    // Build base query
-    const referenceDate = parseReferenceDate(req.query.date);
     const baseQuery = { area: area }
 
     // Exclude deactivated and deceased members from collection lists.
@@ -4312,16 +4335,16 @@ exports.getMembersForCollectionMarking = async (req, res) => {
       ]
     }
 
+    const referenceDate = parseReferenceDate(req.query.date);
     const [{ extraDonationExemptStatuses }, adminDoc] = await Promise.all([
       getExemptionSettings(),
-      Admin.findOne({}),
+      getAdminForYear(referenceDate.getFullYear()),
     ]);
     const officerData = getExemptOfficerData(
       adminDoc,
       extraDonationExemptStatuses,
       area
     );
-    const referenceDate = parseReferenceDate(req.query.date);
 
     const markingQuery = {
       area: area,
@@ -4371,7 +4394,7 @@ exports.getMembersForCommonWorkDocument = async (req, res) => {
       allMembers,
     ] = await Promise.all([
       getExemptionSettings(),
-      Admin.findOne({}),
+      getAdminForYear(referenceDate.getFullYear()),
       Member.find({})
         .select("member_id name area status statusHistory paidFreeYears roles deactivated_at dateOfDeath")
         .sort("member_id"),
@@ -4497,7 +4520,7 @@ exports.getAllMembersDue = async (req, res) => {
 
         const [
             { membershipExemptStatuses, meetingExemptStatuses },
-            adminDoc,
+            adminCtx,
             membershipRuleSettings,
             allMembershipPayments,
             allFinePayments,
@@ -4507,7 +4530,7 @@ exports.getAllMembersDue = async (req, res) => {
             activeLoans,
         ] = await Promise.all([
             getExemptionSettings(),
-            Admin.findOne({}).lean(),
+            getAdminByYearContext(),
             getMembershipRuleSettings(),
             MembershipPayment.find({ memberId: { $in: memberObjectIds } })
                 .select('memberId date amount')
@@ -4531,8 +4554,21 @@ exports.getAllMembersDue = async (req, res) => {
                 .lean(),
         ]);
 
-        const membershipExemptOfficerData = getExemptOfficerData(adminDoc, membershipExemptStatuses);
-        const meetingExemptOfficerData = getExemptOfficerData(adminDoc, meetingExemptStatuses);
+        const currentYearAdminDoc = adminCtx.forYear(currentYear);
+        const membershipOfficerByYear = new Map();
+        const getMembershipOfficerDataForYear = (yr) => {
+            if (!membershipOfficerByYear.has(yr)) {
+                membershipOfficerByYear.set(
+                    yr,
+                    getExemptOfficerData(adminCtx.forYear(yr), membershipExemptStatuses)
+                );
+            }
+            return membershipOfficerByYear.get(yr);
+        };
+        const meetingExemptOfficerData = getExemptOfficerData(
+            currentYearAdminDoc,
+            meetingExemptStatuses
+        );
         const meetingDates = allMeetings.map((m) => m.date);
 
         const funeralDateMap = new Map(allFunerals.map((f) => [String(f._id), f.date]));
@@ -4670,7 +4706,7 @@ exports.getAllMembersDue = async (req, res) => {
                 isMemberExempt(
                     member,
                     effectiveMembershipExemptKeys,
-                    membershipExemptOfficerData,
+                    getMembershipOfficerDataForYear(yr),
                     yr,
                     mo
                 );

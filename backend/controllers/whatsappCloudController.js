@@ -6,6 +6,7 @@ const Meeting = require('../models/Meeting');
 const Loan = require('../models/Loan');
 const LoanInterestPayment = require('../models/LoanInterestPayment');
 const { Admin } = require('../models/Admin');
+const { getAdminForYear } = require('../utils/adminHelper');
 const {
   getLoanSettings,
   calculateLoanInterest,
@@ -83,7 +84,7 @@ async function buildBalanceText(member) {
   const startOfYear = new Date(currentYear, 0, 1);
   const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
     getExemptionSettings(),
-    Admin.findOne({}).lean(),
+    getAdminForYear(currentYear),
   ]);
   const membershipExemptOfficerData = getExemptOfficerData(
     adminDoc,

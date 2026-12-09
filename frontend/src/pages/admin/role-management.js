@@ -27,12 +27,21 @@ import {
   Add as AddIcon,
   AdminPanelSettings as AdminIcon,
   LocationOn as LocationIcon,
+  ContentCopy as CopyIcon,
+  CalendarMonth as CalendarIcon,
 } from "@mui/icons-material"
 import Layout from "../../components/layout"
 import AuthComponent from "../../components/common/AuthComponent"
 import api from "../../utils/api"
 
 const RoleManagement = () => {
+  const currentCalendarYear = new Date().getFullYear()
+  const [selectedYear, setSelectedYear] = useState(currentCalendarYear)
+  const [availableYears, setAvailableYears] = useState([currentCalendarYear])
+  const [existsForYear, setExistsForYear] = useState(true)
+  const [openCopyDialog, setOpenCopyDialog] = useState(false)
+  const [copySourceYear, setCopySourceYear] = useState(currentCalendarYear)
+  const [copyTargetYear, setCopyTargetYear] = useState(currentCalendarYear + 1)
   const [members, setMembers] = useState([])
   const [currentOfficers, setCurrentOfficers] = useState([])
   const [areaOfficers, setAreaOfficers] = useState([])
@@ -78,10 +87,10 @@ const RoleManagement = () => {
   ]
 
   useEffect(() => {
-    fetchData()
-  }, [])
+    fetchData(selectedYear)
+  }, [selectedYear])
 
-  const fetchData = async () => {
+  const fetchData = async (yearParam = selectedYear) => {
     try {
       setLoading(true)
       
@@ -89,18 +98,21 @@ const RoleManagement = () => {
       const membersResponse = await api.get(`${baseUrl}/admin-management/suitable-officers`)
       setMembers(membersResponse.data)
       
-      // Fetch admin structure
-      const adminResponse = await api.get(`${baseUrl}/admin-management/admin-structure`)
+      // Fetch admin structure for the selected year
+      const adminResponse = await api.get(`${baseUrl}/admin-management/admin-structure?year=${yearParam}`)
       
+      setExistsForYear(Boolean(adminResponse.data.existsForYear))
+      const years =
+        Array.isArray(adminResponse.data.availableYears) && adminResponse.data.availableYears.length > 0
+          ? adminResponse.data.availableYears
+          : [yearParam]
+      setAvailableYears(years)
+
       // Set main officers from admin collection
-      if (adminResponse.data.mainOfficers) {
-        setCurrentOfficers(adminResponse.data.mainOfficers)
-      }
+      setCurrentOfficers(adminResponse.data.mainOfficers || [])
       
       // Set area officers from admin structure
-      if (adminResponse.data.areaOfficers) {
-        setAreaOfficers(adminResponse.data.areaOfficers)
-      }
+      setAreaOfficers(adminResponse.data.areaOfficers || [])
       
     } catch (error) {
       console.error("Error fetching data:", error)
@@ -153,7 +165,8 @@ const RoleManagement = () => {
       await api.put(`${baseUrl}/admin-management/assign-role`, {
         member_id: selectedMember.member_id,
         roles: ["member", ...selectedRoles], // Always include member as base role
-        name: selectedMember.name
+        name: selectedMember.name,
+        year: selectedYear,
       })
 
       setSuccess(`Successfully assigned roles to ${selectedMember.name}`)
@@ -181,7 +194,8 @@ const RoleManagement = () => {
         member_id: selectedMember.member_id,
         name: selectedMember.name,
         area: selectedArea,
-        role: selectedAreaRole
+        role: selectedAreaRole,
+        year: selectedYear,
       })
 
       setSuccess(`Successfully assigned ${selectedMember.name} as ${selectedAreaRole} for ${selectedArea}`)
@@ -206,7 +220,8 @@ const RoleManagement = () => {
       await api.put(`${baseUrl}/admin-management/assign-role`, {
         member_id: member.member_id,
         roles: ["member", ...newRoles], // Always include member as base role
-        name: member.name
+        name: member.name,
+        year: selectedYear,
       })
 
       setSuccess(`Successfully removed ${roleToRemove} role from ${member.name}`)
@@ -227,7 +242,8 @@ const RoleManagement = () => {
       await api.delete(`${baseUrl}/admin-management/remove-area-role`, {
         data: {
           area: areaOfficer.area,
-          role: areaOfficer.role
+          role: areaOfficer.role,
+          year: selectedYear,
         }
       })
 
@@ -241,6 +257,57 @@ const RoleManagement = () => {
       setLoading(false)
     }
   }
+
+  const handleOpenCopyDialog = () => {
+    const preferredSource =
+      availableYears.includes(selectedYear)
+        ? selectedYear
+        : availableYears[0] || currentCalendarYear
+    setCopySourceYear(preferredSource)
+    setCopyTargetYear(
+      !existsForYear ? selectedYear : Number(preferredSource) + 1
+    )
+    setOpenCopyDialog(true)
+  }
+
+  const handleCloseCopyDialog = () => {
+    setOpenCopyDialog(false)
+  }
+
+  const handleCopyYear = async () => {
+    if (!copySourceYear || !copyTargetYear) return
+    try {
+      setLoading(true)
+      setError("")
+      const resp = await api.post(`${baseUrl}/admin-management/copy-year`, {
+        sourceYear: Number(copySourceYear),
+        targetYear: Number(copyTargetYear),
+        overwrite: true,
+      })
+      const targetYr = Number(copyTargetYear)
+      setSuccess(resp.data?.message || `${targetYr} වසර සඳහා නිලධාරි මණ්ඩලය සුරකින ලදී`)
+      setOpenCopyDialog(false)
+      if (targetYr !== selectedYear) {
+        setSelectedYear(targetYr)
+      } else {
+        fetchData(targetYr)
+      }
+    } catch (error) {
+      console.error("Error copying admin year:", error)
+      setError("Failed to copy year committee: " + (error.response?.data?.error || error.message))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const yearOptions = Array.from(
+    new Set([
+      ...availableYears,
+      selectedYear,
+      currentCalendarYear,
+      currentCalendarYear + 1,
+    ])
+  ).sort((a, b) => b - a)
 
   const getRoleColor = (role) => {
     const roleConfig = officerRoles.find(r => r.value === role) || areaRoles.find(r => r.value === role)
@@ -274,6 +341,74 @@ const RoleManagement = () => {
 
           {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
           {success && <Alert severity="success" sx={{ mb: 3 }}>{success}</Alert>}
+
+          {/* Effective Year Selector Bar */}
+          <Box
+            sx={{
+              mb: 3,
+              p: 2,
+              bgcolor: "#f8fafc",
+              borderRadius: 2,
+              border: "1px solid #e2e8f0",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 2,
+            }}
+          >
+            <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2 }}>
+              <CalendarIcon color="primary" />
+              <FormControl size="small" sx={{ minWidth: 160 }}>
+                <InputLabel>බලපැවැත්වෙන වසර</InputLabel>
+                <Select
+                  value={selectedYear}
+                  label="බලපැවැත්වෙන වසර"
+                  onChange={(e) => setSelectedYear(Number(e.target.value))}
+                >
+                  {yearOptions.map((yr) => (
+                    <MenuItem key={yr} value={yr}>
+                      {yr}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              {selectedYear === currentCalendarYear ? (
+                <Chip
+                  label="වත්මන් වසර (සක්‍රීය)"
+                  color="success"
+                  size="small"
+                />
+              ) : existsForYear ? (
+                <Chip
+                  label={`${selectedYear} (වාර්තාගතයි)`}
+                  color="info"
+                  variant="outlined"
+                  size="small"
+                />
+              ) : (
+                <Chip
+                  label={`${selectedYear} (තවමත් පත්කර නැත)`}
+                  color="warning"
+                  variant="outlined"
+                  size="small"
+                />
+              )}
+            </Box>
+            <Button
+              variant="outlined"
+              startIcon={<CopyIcon />}
+              onClick={handleOpenCopyDialog}
+            >
+              නව වසරක් / පිටපත් කරන්න
+            </Button>
+          </Box>
+
+          {!existsForYear && (
+            <Alert severity="warning" sx={{ mb: 3 }}>
+              {selectedYear} වසර සඳහා නිලධාරි මණ්ඩල වාර්තාවක් තවම නොමැත. ඔබට පහතින් නිලතල පත්කිරීමට හෝ &quot;නව වසරක් / පිටපත් කරන්න&quot; මගින් පෙර වසරකින් පිටපත් කිරීමට හැකිය.
+            </Alert>
+          )}
 
           {/* Actions moved to top */}
           <Box sx={{ mb: 4, display: 'flex', gap: 2, justifyContent: 'center' }}>
@@ -634,6 +769,48 @@ const RoleManagement = () => {
               disabled={!selectedMember || !selectedArea || !selectedAreaRole || loading}
             >
               {loading ? "Assigning..." : "Assign Area Role"}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Copy Committee Year Dialog */}
+        <Dialog open={openCopyDialog} onClose={handleCloseCopyDialog} maxWidth="xs" fullWidth>
+          <DialogTitle>නව වසරක් සඳහා මණ්ඩලය පිටපත් කරන්න</DialogTitle>
+          <DialogContent>
+            <Box sx={{ pt: 1, display: "flex", flexDirection: "column", gap: 2.5 }}>
+              <FormControl fullWidth size="small">
+                <InputLabel>මූලාශ්‍ර වසර (Source Year)</InputLabel>
+                <Select
+                  value={copySourceYear}
+                  label="මූලාශ්‍ර වසර (Source Year)"
+                  onChange={(e) => setCopySourceYear(Number(e.target.value))}
+                >
+                  {availableYears.map((yr) => (
+                    <MenuItem key={yr} value={yr}>
+                      {yr}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <TextField
+                fullWidth
+                size="small"
+                type="number"
+                label="ඉලක්ක වසර (Target Year)"
+                value={copyTargetYear}
+                onChange={(e) => setCopyTargetYear(e.target.value)}
+                inputProps={{ min: 2000, max: 2100 }}
+              />
+            </Box>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={handleCloseCopyDialog}>Cancel</Button>
+            <Button
+              onClick={handleCopyYear}
+              variant="contained"
+              disabled={!copySourceYear || !copyTargetYear || Number(copySourceYear) === Number(copyTargetYear) || loading}
+            >
+              {loading ? "Saving..." : "පිටපත් කරන්න"}
             </Button>
           </DialogActions>
         </Dialog>
