@@ -81,6 +81,45 @@ async function buildBalanceText(member) {
       }
     }
   }
+  const parseDateVal = (val) => {
+    if (!val) return null;
+    if (typeof val === 'string' && (!val.trim() || val.trim().toLowerCase() === 'null')) return null;
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? null : d;
+  };
+  const deactivatedDate = parseDateVal(member.deactivated_at);
+  const deathDate = parseDateVal(member.dateOfDeath);
+  let terminalDeathDate = null;
+  if (deathDate) {
+    const deps = Array.isArray(member.dependents) ? member.dependents : [];
+    const hasLivingDep = deps.some((d) => {
+      if (!d) return false;
+      const isDoc = typeof d === 'object' && (Object.prototype.hasOwnProperty.call(d, 'dateOfDeath') || Object.prototype.hasOwnProperty.call(d, 'name') || Object.prototype.hasOwnProperty.call(d, 'relationship'));
+      return isDoc ? !parseDateVal(d.dateOfDeath) : true;
+    });
+    if (!hasLivingDep) terminalDeathDate = deathDate;
+  }
+  const effectiveEnd = deactivatedDate && terminalDeathDate
+    ? (deactivatedDate.getTime() <= terminalDeathDate.getTime() ? deactivatedDate : terminalDeathDate)
+    : (deactivatedDate || terminalDeathDate);
+  if (effectiveEnd) {
+    const ymd = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Colombo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(effectiveEnd).split('-');
+    const endYear = Number(ymd[0]);
+    const endMonth = Number(ymd[1]) - 1;
+    const endDay = Number(ymd[2]);
+    if (currentYear > endYear) {
+      endMonthIndex = 0;
+    } else if (currentYear === endYear) {
+      const cutoffMonths = endDay === 1 ? endMonth : endMonth + 1;
+      endMonthIndex = Math.min(endMonthIndex, cutoffMonths);
+    }
+    startMonthIndex = Math.min(startMonthIndex, endMonthIndex);
+  }
   const startOfYear = new Date(currentYear, 0, 1);
   const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
     getExemptionSettings(),
