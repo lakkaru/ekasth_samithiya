@@ -155,8 +155,10 @@ export default function ExtraDue() {
   // const [dueData, setDueData] = useState(0)
   const [dataArray, setDataArray] = useState([])
   const [searchMemberId, setSearchMemberId] = useState("")
+  const [lockedTableHeight, setLockedTableHeight] = useState(0)
 
   const inputRef = useRef(null)
+  const tableWrapperRef = useRef(null)
 
   const columnsArray = [
     { id: "memberId", label: "සාමාජික අංකය", minWidth: 120 },
@@ -221,6 +223,7 @@ export default function ExtraDue() {
     setDueMemberId("")
     setAmount("")
     setSearchMemberId("")
+    setLockedTableHeight(0)
     setDataArray([])
     setError("")
   }
@@ -305,6 +308,7 @@ export default function ExtraDue() {
   }, [dataArray, searchMemberId])
 
   useEffect(() => {
+    setLockedTableHeight(0)
     // When a funeral is selected, derive its deceased_id and load extraDue members
     if (!selectedFuneralId) return
     const fun = (availableFunerals || []).find(
@@ -666,7 +670,15 @@ export default function ExtraDue() {
                   label="සාමාජික අංකය සොයන්න"
                   placeholder="උදා: 219"
                   value={searchMemberId}
-                  onChange={e => setSearchMemberId(e.target.value)}
+                  onChange={e => {
+                    const nextVal = e.target.value
+                    if (!searchMemberId.trim() && nextVal.trim() && tableWrapperRef.current) {
+                      setLockedTableHeight(tableWrapperRef.current.offsetHeight || 0)
+                    } else if (!nextVal.trim()) {
+                      setLockedTableHeight(0)
+                    }
+                    setSearchMemberId(nextVal)
+                  }}
                   sx={{ minWidth: { xs: "100%", sm: 260 } }}
                   slotProps={{
                     input: {
@@ -680,7 +692,10 @@ export default function ExtraDue() {
                           <IconButton
                             size="small"
                             aria-label="Clear search"
-                            onClick={() => setSearchMemberId("")}
+                            onClick={() => {
+                              setSearchMemberId("")
+                              setLockedTableHeight(0)
+                            }}
                           >
                             <ClearIcon fontSize="small" />
                           </IconButton>
@@ -695,20 +710,31 @@ export default function ExtraDue() {
                     : `මුළු සාමාජිකයන්: ${dataArray.length}`}
                 </Typography>
               </Box>
-              {searchMemberId.trim() && filteredDataArray.length === 0 ? (
-                <Alert severity="info">
-                  සාමාජික අංකය "{searchMemberId.trim()}" සඳහා වාර්තා හමු නොවීය
-                </Alert>
-              ) : (
-                <StickyHeadTable
-                  key={`${selectedFuneralId}-${searchMemberId}`}
-                  columnsArray={columnsArray}
-                  dataArray={filteredDataArray}
-                  headingAlignment={"center"}
-                  dataAlignment={"center"}
-                  totalRow={false}
-                />
-              )}
+              <Box
+                ref={tableWrapperRef}
+                sx={{
+                  minHeight:
+                    searchMemberId.trim() && lockedTableHeight
+                      ? `${lockedTableHeight}px`
+                      : undefined,
+                }}
+              >
+                {searchMemberId.trim() && filteredDataArray.length === 0 ? (
+                  <Alert severity="info">
+                    සාමාජික අංකය "{searchMemberId.trim()}" සඳහා වාර්තා හමු නොවීය
+                  </Alert>
+                ) : (
+                  <StickyHeadTable
+                    key={selectedFuneralId || "extra-due"}
+                    resetPageKey={searchMemberId.trim()}
+                    columnsArray={columnsArray}
+                    dataArray={filteredDataArray}
+                    headingAlignment={"center"}
+                    dataAlignment={"center"}
+                    totalRow={false}
+                  />
+                )}
+              </Box>
             </Box>
           </Paper>
         )}

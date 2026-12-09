@@ -21,19 +21,23 @@ export default function StickyHeadTable({
   hidePagination = false,
   headBorder = false,
   borders = false,
+  resetPageKey,
 }) {
-  const [data, setData] = React.useState([])
+  const data = Array.isArray(dataArray) ? dataArray : []
   const [page, setPage] = React.useState(0)
   const [rowsPerPage, setRowsPerPage] = React.useState(firstPage || 10)
 
   React.useEffect(() => {
-    if (dataArray) {
-      setData(dataArray)
-      if (page > 0 && dataArray.length <= page * rowsPerPage) {
-        setPage(0)
-      }
+    if (page > 0 && data.length <= page * rowsPerPage) {
+      setPage(0)
     }
-  }, [dataArray, page, rowsPerPage])
+  }, [data.length, page, rowsPerPage])
+
+  React.useEffect(() => {
+    if (resetPageKey !== undefined) {
+      setPage(0)
+    }
+  }, [resetPageKey])
 
   const handleChangePage = (event, newPage) => {
     setPage(newPage)

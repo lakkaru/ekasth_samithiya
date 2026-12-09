@@ -72,8 +72,10 @@ export default function Receipts() {
   const [loadingMemberSearch, setLoadingMemberSearch] = useState(false)
   const [memberSearchError, setMemberSearchError] = useState("")
   const [lastSearchedMemberId, setLastSearchedMemberId] = useState("")
+  const [lockedTableHeight, setLockedTableHeight] = useState(0)
 
   const inputRef = useRef(null)
+  const tableWrapperRef = useRef(null)
   const paymentsCacheRef = useRef(new Map())
   const activeDateKeyRef = useRef(dayjs().format("YYYY-MM-DD"))
   const activeAbortRef = useRef(null)
@@ -453,6 +455,7 @@ export default function Receipts() {
     } else {
       setDateSwitchWarning("")
     }
+    setLockedTableHeight(0)
     setPaymentDate(newDate)
   }
     
@@ -533,6 +536,7 @@ export default function Receipts() {
                 if (!nextMode) return
                 setSearchMode(nextMode)
                 setMemberSearchError("")
+                setLockedTableHeight(0)
                 if (nextMode === "all") {
                   const trimmed = searchMemberId.trim()
                   const num = Number(trimmed)
@@ -550,7 +554,20 @@ export default function Receipts() {
               label={searchMode === "all" ? "සාමාජික අංකය (සියලු දින)" : "සාමාජික අංකය සොයන්න"}
               placeholder="උදා: 212"
               value={searchMemberId}
-              onChange={e => setSearchMemberId(e.target.value)}
+              onChange={e => {
+                const nextVal = e.target.value
+                if (
+                  searchMode === "date" &&
+                  !searchMemberId.trim() &&
+                  nextVal.trim() &&
+                  tableWrapperRef.current
+                ) {
+                  setLockedTableHeight(tableWrapperRef.current.offsetHeight || 0)
+                } else if (!nextVal.trim()) {
+                  setLockedTableHeight(0)
+                }
+                setSearchMemberId(nextVal)
+              }}
               onKeyDown={e => {
                 if (e.key === "Enter" && searchMode === "all") {
                   searchReceiptsAcrossAllDates()
@@ -571,6 +588,7 @@ export default function Receipts() {
                         aria-label="Clear search"
                         onClick={() => {
                           setSearchMemberId("")
+                          setLockedTableHeight(0)
                           setMemberSearchResult(null)
                           setMemberSearchError("")
                           setLastSearchedMemberId("")
@@ -747,35 +765,45 @@ export default function Receipts() {
                 </Typography>
               </Box>
             )}
-            {searchTerm && filteredPayments.length === 0 && !loadingPayments ? (
-              <Alert
-                severity="info"
-                action={
-                  /^\d+$/.test(searchTerm) ? (
-                    <Button
-                      color="inherit"
-                      size="small"
-                      onClick={() => {
-                        setSearchMode("all")
-                        searchReceiptsAcrossAllDates(searchTerm)
-                      }}
-                    >
-                      සියලු දිනවල සොයන්න
-                    </Button>
-                  ) : null
-                }
-              >
-                සාමාජික අංකය &quot;{searchTerm}&quot; සඳහා ගෙවීම් වාර්තා හමු නොවීය
-              </Alert>
-            ) : (
-              <StickyHeadTable
-                key={`${selectedDateKey || "invalid-date"}-${searchTerm}`}
-                columnsArray={columnsArray}
-                dataArray={dataArray}
-                headingAlignment={"left"}
-                dataAlignment={"left"}
-              />
-            )}
+            <Box
+              ref={tableWrapperRef}
+              sx={{
+                minHeight:
+                  searchTerm && lockedTableHeight ? `${lockedTableHeight}px` : undefined,
+              }}
+            >
+              {searchTerm && filteredPayments.length === 0 && !loadingPayments ? (
+                <Alert
+                  severity="info"
+                  action={
+                    /^\d+$/.test(searchTerm) ? (
+                      <Button
+                        color="inherit"
+                        size="small"
+                        onClick={() => {
+                          setSearchMode("all")
+                          setLockedTableHeight(0)
+                          searchReceiptsAcrossAllDates(searchTerm)
+                        }}
+                      >
+                        සියලු දිනවල සොයන්න
+                      </Button>
+                    ) : null
+                  }
+                >
+                  සාමාජික අංකය &quot;{searchTerm}&quot; සඳහා ගෙවීම් වාර්තා හමු නොවීය
+                </Alert>
+              ) : (
+                <StickyHeadTable
+                  key={selectedDateKey || "invalid-date"}
+                  resetPageKey={searchTerm}
+                  columnsArray={columnsArray}
+                  dataArray={dataArray}
+                  headingAlignment={"left"}
+                  dataAlignment={"left"}
+                />
+              )}
+            </Box>
           </>
         )}
       </section>
