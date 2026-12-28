@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Meeting = require("../models/Meeting");
 const Member = require("../models/Member");
 const { Admin } = require("../models/Admin");
@@ -36,126 +37,89 @@ async function getActiveMemberIds(referenceDate = new Date()) {
 async function resetPresentMembers(presentArray) {
   if (!presentArray || presentArray.length === 0) return;
 
-  await Promise.all(
-    presentArray.map(async (member_id) => {
-      try {
-        await Member.findOneAndUpdate(
-          { member_id: member_id, meetingAbsents: { $gt: 0 } },
-          { meetingAbsents: 0 }
-        );
-      } catch (resetError) {
-        console.error(`Error resetting member ${member_id}:`, resetError);
-      }
-    })
+  await Member.updateMany(
+    { member_id: { $in: presentArray }, meetingAbsents: { $gt: 0 } },
+    { $set: { meetingAbsents: 0 } }
   );
 }
 
 async function updateMemberAbsents(absentArray) {
-  return Promise.all(
-    absentArray.map(async (member_id) => {
-      try {
-        const updatedMember = await Member.findOneAndUpdate(
-          { member_id: member_id },
-          { $inc: { meetingAbsents: 1 } },
-          { new: true }
-        );
+  if (!absentArray || absentArray.length === 0) return [];
 
-        if (!updatedMember) {
-          return null;
-        }
-        return updatedMember;
-      } catch (updateError) {
-        console.error(`Error updating member ${member_id}:`, updateError);
-        return null;
-      }
-    })
+  await Member.updateMany(
+    { member_id: { $in: absentArray } },
+    { $inc: { meetingAbsents: 1 } }
   );
+
+  return Member.find({
+    member_id: { $in: absentArray },
+    meetingAbsents: { $gt: 0 },
+  })
+    .select("_id member_id meetingAbsents fines")
+    .lean();
 }
 
 async function applyFines(updatedMembers, meetingId, meetingDate) {
   if (!updatedMembers || updatedMembers.length === 0) return;
-  const { meetingAbsentFine } = await getFineSettings();
 
-  for (const member of updatedMembers) {
-    if (member && member.meetingAbsents > 0 && member.meetingAbsents % 3 === 0) {
-      try {
-        // Ensure fines field is initialized as an array
-        await Member.findOneAndUpdate(
-          { _id: member._id, fines: { $exists: false } },
-          { $set: { fines: [] } }
-        );
-        await Member.findOneAndUpdate(
-          { _id: member._id, fines: null },
-          { $set: { fines: [] } }
-        );
-        
-        await Member.findOneAndUpdate(
-          { _id: member._id },
-          {
-            $push: {
-              fines: {
+  const membersToFine = updatedMembers.filter(
+    (member) => member && member.meetingAbsents > 0 && member.meetingAbsents % 3 === 0
+  );
+  if (membersToFine.length === 0) return;
+
+  const { meetingAbsentFine } = await getFineSettings();
+  const fineDate = meetingDate || new Date();
+
+  const bulkOps = membersToFine.map((member) => {
+    const existingFines = Array.isArray(member.fines) ? member.fines : [];
+    return {
+      updateOne: {
+        filter: { _id: member._id },
+        update: {
+          $set: {
+            fines: [
+              ...existingFines,
+              {
+                _id: new mongoose.Types.ObjectId(),
                 eventId: meetingId,
                 eventType: "meeting",
                 amount: meetingAbsentFine,
-                date: meetingDate || new Date(),
+                date: fineDate,
               },
-            },
-          }
-        );
-      } catch (fineError) {
-        console.error(`Error applying fine to member ${member.member_id}:`, fineError);
-      }
-    }
-  }
+            ],
+          },
+        },
+      },
+    };
+  });
+
+  await Member.bulkWrite(bulkOps, { ordered: false });
 }
 
-// Efficient function to recalculate attendance and fines for specific members only
+// Batched recalculation of meeting attendance counts and fines for specific members only
 async function recalculateAttendanceForMembers(memberIds, currentMeetingId, activeMemberIds = null) {
   if (!memberIds || memberIds.length === 0) return;
 
   const numericMemberIds = Array.from(new Set(memberIds.map(Number)));
+  const currentMeetingIdStr = String(currentMeetingId);
+  const activeSet = activeMemberIds ? new Set(activeMemberIds) : null;
 
-  // Ensure affected members have proper fines arrays
-  await Member.updateMany(
-    { 
-      member_id: { $in: numericMemberIds },
-      $or: [
-        { fines: { $exists: false } },
-        { fines: null },
-        { fines: { $not: { $type: "array" } } }
-      ]
-    },
-    { $set: { fines: [] } }
-  );
-
-  // Remove all meeting-related fines for affected members only
-  await Member.updateMany(
-    { 
-      member_id: { $in: numericMemberIds },
-      fines: { $exists: true, $type: "array" } 
-    },
-    {
-      $pull: {
-        fines: {
-          eventType: "meeting"
-        }
-      }
-    }
-  );
-
-  // Reset meetingAbsents for affected members only
-  await Member.updateMany(
-    { member_id: { $in: numericMemberIds } },
-    { meetingAbsents: 0 }
-  );
-
-  const [{ meetingExemptStatuses }, adminCtx, targetMemberDocs] = await Promise.all([
+  const [
+    { meetingExemptStatuses },
+    { meetingAbsentFine },
+    adminCtx,
+    targetMemberDocs,
+    allMeetings,
+  ] = await Promise.all([
     getExemptionSettings(),
+    getFineSettings(),
     getAdminByYearContext(),
     Member.find({ member_id: { $in: numericMemberIds } })
-      .select("member_id status statusHistory paidFreeYears roles deactivated_at")
+      .select("_id member_id status statusHistory paidFreeYears roles deactivated_at fines")
       .lean(),
+    Meeting.find().select("_id date absents").sort({ date: 1 }).lean(),
   ]);
+
   const officerDataByYear = new Map();
   const getOfficerDataForYear = (yr) => {
     if (!officerDataByYear.has(yr)) {
@@ -166,81 +130,86 @@ async function recalculateAttendanceForMembers(memberIds, currentMeetingId, acti
     }
     return officerDataByYear.get(yr);
   };
-  const memberByIdMap = new Map(targetMemberDocs.map((m) => [m.member_id, m]));
-  const activeSet = activeMemberIds ? new Set(activeMemberIds) : null;
 
-  const { meetingAbsentFine } = await getFineSettings();
+  // Precompute numeric absent sets and year officer data once per meeting
+  const preparedMeetings = allMeetings.map((meeting) => {
+    const meetingYear = meeting.date
+      ? new Date(meeting.date).getFullYear()
+      : new Date().getFullYear();
+    return {
+      _id: meeting._id,
+      idStr: String(meeting._id),
+      date: meeting.date,
+      absentsSet: new Set((meeting.absents || []).map(Number)),
+      officerData: getOfficerDataForYear(meetingYear),
+    };
+  });
 
-  // Get all meetings in chronological order
-  const allMeetings = await Meeting.find().sort({ date: 1 });
+  const bulkOps = [];
 
-  // Recalculate attendance for eligible affected members only
-  for (const meeting of allMeetings) {
-    const meetingAbsentsNumeric = (meeting.absents || []).map(Number);
-    const meetingYear = meeting.date ? new Date(meeting.date).getFullYear() : new Date().getFullYear();
-    const meetingOfficerData = getOfficerDataForYear(meetingYear);
-    const eligibleForMeeting = numericMemberIds.filter((id) => {
-      if (activeSet && String(meeting._id) === String(currentMeetingId) && !activeSet.has(id)) {
-        return false;
-      }
-      const mDoc = memberByIdMap.get(id);
-      if (!mDoc || mDoc.deactivated_at) return false;
-      return !isMemberExempt(mDoc, meetingExemptStatuses, meetingOfficerData, meeting.date);
-    });
-    if (eligibleForMeeting.length === 0) continue;
+  for (const mDoc of targetMemberDocs) {
+    const existingFines = Array.isArray(mDoc.fines) ? mDoc.fines : [];
+    const nonMeetingFines = existingFines.filter((f) => f && f.eventType !== "meeting");
 
-    if (meetingAbsentsNumeric.length > 0) {
-      // Only process eligible affected members who were absent in this meeting
-      const affectedAbsentMembers = eligibleForMeeting.filter(memberId => 
-        meetingAbsentsNumeric.includes(memberId)
-      );
-
-      for (const member_id of affectedAbsentMembers) {
-        try {
-          // Increment meetingAbsents
-          const updatedMember = await Member.findOneAndUpdate(
-            { member_id: member_id },
-            { $inc: { meetingAbsents: 1 } },
-            { new: true }
-          );
-
-          // Apply fine if this member hits 3rd, 6th, 9th consecutive absence
-          if (updatedMember && updatedMember.meetingAbsents > 0 && updatedMember.meetingAbsents % 3 === 0) {
-            await Member.findOneAndUpdate(
-              { _id: updatedMember._id },
-              {
-                $push: {
-                  fines: {
-                    eventId: meeting._id,
-                    eventType: "meeting",
-                    amount: meetingAbsentFine,
-                    date: meeting.date,
-                  },
-                },
-              }
-            );
-          }
-        } catch (error) {
-          console.error(`Error updating member ${member_id}:`, error);
+    // Preserve original _id for any unchanged meeting fine (keyed by eventId; supports multiple fines per event)
+    const existingMeetingFinesByEvent = new Map();
+    for (const f of existingFines) {
+      if (f && f.eventType === "meeting" && f.eventId) {
+        const key = String(f.eventId);
+        if (!existingMeetingFinesByEvent.has(key)) {
+          existingMeetingFinesByEvent.set(key, []);
         }
+        existingMeetingFinesByEvent.get(key).push(f);
       }
     }
 
-    // Reset meetingAbsents for eligible affected members who were present in this meeting
-    const affectedPresentMembers = eligibleForMeeting.filter(memberId => 
-      !meetingAbsentsNumeric.includes(memberId)
-    );
+    let consecutiveAbsents = 0;
+    const newMeetingFines = [];
 
-    for (const member_id of affectedPresentMembers) {
-      try {
-        await Member.findOneAndUpdate(
-          { member_id: member_id, meetingAbsents: { $gt: 0 } },
-          { meetingAbsents: 0 }
-        );
-      } catch (error) {
-        console.error(`Error resetting member ${member_id}:`, error);
+    for (const meeting of preparedMeetings) {
+      if (activeSet && meeting.idStr === currentMeetingIdStr && !activeSet.has(mDoc.member_id)) {
+        continue;
+      }
+      if (mDoc.deactivated_at) {
+        continue;
+      }
+      if (isMemberExempt(mDoc, meetingExemptStatuses, meeting.officerData, meeting.date)) {
+        continue;
+      }
+
+      if (meeting.absentsSet.has(mDoc.member_id)) {
+        consecutiveAbsents += 1;
+        if (consecutiveAbsents % 3 === 0) {
+          const existingList = existingMeetingFinesByEvent.get(meeting.idStr);
+          const reused = existingList && existingList.length > 0 ? existingList.shift() : null;
+          newMeetingFines.push({
+            _id: reused?._id || new mongoose.Types.ObjectId(),
+            eventId: meeting._id,
+            eventType: "meeting",
+            amount: meetingAbsentFine,
+            date: meeting.date,
+          });
+        }
+      } else {
+        consecutiveAbsents = 0;
       }
     }
+
+    bulkOps.push({
+      updateOne: {
+        filter: { _id: mDoc._id },
+        update: {
+          $set: {
+            meetingAbsents: consecutiveAbsents,
+            fines: [...nonMeetingFines, ...newMeetingFines],
+          },
+        },
+      },
+    });
+  }
+
+  if (bulkOps.length > 0) {
+    await Member.bulkWrite(bulkOps, { ordered: false });
   }
 }
 
@@ -402,18 +371,6 @@ exports.saveAttendance = async (req, res) => {
       new Set((rawAbsentArray || []).map(Number).filter((id) => activeSet.has(id)))
     );
 
-    // Ensure all members have proper fines array initialized before any operations
-    await Member.updateMany(
-      { 
-        $or: [
-          { fines: { $exists: false } },
-          { fines: null },
-          { fines: { $not: { $type: "array" } } }
-        ]
-      },
-      { $set: { fines: [] } }
-    );
-
     // Create date range for the entire day
     const startOfDay = new Date(selectedDate);
     startOfDay.setHours(0, 0, 0, 0);
@@ -428,16 +385,11 @@ exports.saveAttendance = async (req, res) => {
       }
     });
 
-    let meetingId;
+    let meetingDoc;
     
     if (existingMeeting) {
       // Get the old absent array to determine which members' attendance changed
       const oldAbsentArray = (existingMeeting.absents || []).map(Number);
-      
-      // Update existing meeting
-      existingMeeting.absents = absentArray;
-      await existingMeeting.save();
-      meetingId = existingMeeting._id;
       
       // Find members whose attendance status changed
       const newlyAbsent = absentArray.filter(id => !oldAbsentArray.includes(id));
@@ -450,12 +402,22 @@ exports.saveAttendance = async (req, res) => {
         // No changes in attendance, return early
         return res.status(200).json({ 
           message: "No attendance changes detected.",
-          isUpdate: true
+          isUpdate: true,
+          meeting: {
+            _id: existingMeeting._id,
+            date: existingMeeting.date,
+            absents: existingMeeting.absents || [],
+          },
         });
       }
+
+      // Update existing meeting
+      existingMeeting.absents = absentArray;
+      await existingMeeting.save();
+      meetingDoc = existingMeeting;
       
-      // Only process affected members - much more efficient
-      await recalculateAttendanceForMembers(affectedMembers, meetingId, allActiveMembers);
+      // Batched recalculation for affected members only
+      await recalculateAttendanceForMembers(affectedMembers, meetingDoc._id, allActiveMembers);
       
     } else {
       // Create new meeting
@@ -465,7 +427,7 @@ exports.saveAttendance = async (req, res) => {
       });
       
       await newMeeting.save();
-      meetingId = newMeeting._id;
+      meetingDoc = newMeeting;
 
       // Create presentArray by removing absentArray from allActiveMembers
       const presentArray = allActiveMembers.filter(
@@ -479,12 +441,17 @@ exports.saveAttendance = async (req, res) => {
       const updatedMembers = await updateMemberAbsents(absentArray);
 
       // Apply fines based on meetingAbsents and meetingId
-      await applyFines(updatedMembers, meetingId, newMeeting.date);
+      await applyFines(updatedMembers, meetingDoc._id, meetingDoc.date);
     }
 
     res.status(200).json({ 
       message: existingMeeting ? "Meeting attendance updated successfully." : "Attendance and meeting document created successfully.",
-      isUpdate: !!existingMeeting
+      isUpdate: !!existingMeeting,
+      meeting: {
+        _id: meetingDoc._id,
+        date: meetingDoc.date,
+        absents: meetingDoc.absents || [],
+      },
     });
   } catch (error) {
     console.error("Error saving attendance:", error);

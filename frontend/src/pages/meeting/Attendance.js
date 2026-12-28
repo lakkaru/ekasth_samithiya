@@ -205,28 +205,6 @@ export default function Attendance() {
       // Clear success message after 5 seconds
       setTimeout(() => setSuccess(""), 5000)
       
-      // Always refresh meeting data and fines after saving attendance
-      // This handles both new meetings and updates to existing meetings
-      try {
-        // Get updated meeting data for the selected date
-        const meetingResponse = await api.get(`${baseUrl}/meeting/attendance/date?date=${selectedDate.format('YYYY-MM-DD')}`)
-        const updatedMeetingData = meetingResponse.data.meeting
-        
-        if (updatedMeetingData) {
-          // Update current meeting state
-          setCurrentMeeting(updatedMeetingData)
-          
-          // Load fined members with the updated meeting ID
-          await loadFinedMembers(updatedMeetingData._id)
-        } else {
-          // Clear fine data if no meeting found
-          setFinedMembers([])
-        }
-      } catch (refreshError) {
-        console.error("Error refreshing meeting data after save:", refreshError)
-        // Don't show error to user as main save was successful
-      }
-      
       return response.data
     } catch (error) {
       setError("මහා සභා පැමිණීම සුරැකීමේදී දෝෂයක් ඇති විය")

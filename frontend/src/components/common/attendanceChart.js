@@ -201,9 +201,10 @@ export default function AttendanceChart({
       
       if (meetingData) {
         setExistingMeeting(meetingData)
-        // Update attendance based on existing absent data
+        // Update attendance based on existing absent data (normalize to Number for consistent comparisons)
+        const savedAbsentSet = new Set((meetingData.absents || []).map(Number))
         const updatedAttendance = memberIds.map(memberId => 
-          !meetingData.absents.includes(memberId)
+          !savedAbsentSet.has(Number(memberId))
         )
         setAttendance(updatedAttendance)
         setMessage({ 
@@ -235,6 +236,15 @@ export default function AttendanceChart({
 
   // Calculate total attendance (checked cells)
   const totalAttendance = attendance.filter(value => value).length
+
+  // Detect whether current attendance differs from the saved meeting
+  const hasAttendanceChanges = useMemo(() => {
+    if (!existingMeeting) return true
+    const savedAbsentSet = new Set((existingMeeting.absents || []).map(Number))
+    return memberIds.some(
+      (id, index) => Boolean(attendance[index]) !== !savedAbsentSet.has(Number(id))
+    )
+  }, [existingMeeting, memberIds, attendance])
 
   // Toggle individual checkbox
   const handleToggle = index => {
@@ -295,18 +305,29 @@ export default function AttendanceChart({
         .map((checked, index) => (!checked ? memberIds[index] : null))
         .filter(id => id !== null)
 
+      const wasExistingMeeting = Boolean(existingMeeting)
+
       // Pass only the absent member IDs and date to saveAttendance
-      await saveAttendance({ absentMemberIds, selectedDate })
+      const result = await saveAttendance({ absentMemberIds, selectedDate })
       
-      const actionText = existingMeeting ? 'updated' : 'saved'
+      const actionText = wasExistingMeeting ? 'updated' : 'saved'
       setMessage({ 
         type: 'success', 
         text: `Meeting attendance ${actionText} successfully!` 
       })
       
-      // Refresh the meeting data and marked dates list to show updated state
-      await fetchMeetingByDate(selectedDate.format("YYYY-MM-DD"), { silentRefresh: true })
-      fetchMeetingDates(false)
+      // Refresh meeting & fines once using the returned meeting doc when available
+      if (result?.meeting) {
+        setExistingMeeting(result.meeting)
+        if (onMeetingDataChange) {
+          await onMeetingDataChange(result.meeting, selectedDate)
+        }
+      } else {
+        await fetchMeetingByDate(selectedDate.format("YYYY-MM-DD"), { silentRefresh: true })
+      }
+      if (!wasExistingMeeting) {
+        fetchMeetingDates(false)
+      }
       
     } catch (error) {
       setMessage({ type: 'error', text: 'Failed to save attendance' })
@@ -797,7 +818,7 @@ export default function AttendanceChart({
             onClick={handleSubmit} 
             variant="contained" 
             color="success"
-            disabled={isLoading}
+            disabled={isLoading || (Boolean(existingMeeting) && !hasAttendanceChanges)}
           >
             {isLoading ? (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
