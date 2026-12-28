@@ -643,6 +643,11 @@ export default function FullDetails() {
                         {`මියගොස් ඇත: ${formatLoanDate(member.memberDetails.dateOfDeath)}`}
                       </Typography>
                     )}
+                    {member.memberDetails?.nominalMember?.name && !deact.isDeactivated && (
+                      <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 700 }}>
+                        {`නාමික සාමාජිකයා: ${member.memberDetails.nominalMember.name}${member.memberDetails.nominalMember.relationship ? ` (${member.memberDetails.nominalMember.relationship})` : ""}`}
+                      </Typography>
+                    )}
                     {member.scheduledStatusChange && !deact.isDeactivated && (
                       <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600 }}>
                         {`${member.scheduledStatusChange.effectiveYear}-${String(member.scheduledStatusChange.effectiveMonth).padStart(2, "0")} සිට: ${STATUS_LABELS[member.scheduledStatusChange.status] || member.scheduledStatusChange.status}`}

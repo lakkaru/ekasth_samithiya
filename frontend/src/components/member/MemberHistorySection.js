@@ -22,6 +22,7 @@ export const MEMBERSHIP_EVENT_META = {
   "member-deceased": { label: "සාමාජිකයා මියගොස් ඇත", color: "error" },
   "transfer-after-death": { label: "මරණයෙන් පසු මාරු කළා", color: "warning" },
   "transfer-living": { label: "යැපෙන්නෙකුට මාරු කළා", color: "secondary" },
+  "nominal-membership": { label: "නාමික සාමාජිකත්වය", color: "info" },
   deactivated: { label: "සාමාජිකත්වය අක්‍රීය කළා", color: "error" },
   reactivated: { label: "යළි සක්‍රීය කළා", color: "success" },
   other: { label: "වෙනස් කිරීම", color: "default" },
@@ -117,6 +118,8 @@ export const buildUnifiedMembershipEvents = ({
       evt.eventType === "transfer-after-death" || evt.eventType === "transfer-living"
     const dedupeKey = isTransfer
       ? `transfer|${dKey}|${evt.memberName || ""}|${evt.toName || ""}`
+      : evt.eventType === "nominal-membership"
+      ? `nominal|${dKey}|${evt.toName || ""}`
       : `${evt.eventType}|${dKey}`
     if (seenKeys.has(dedupeKey)) return
     seenKeys.add(dedupeKey)

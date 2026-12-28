@@ -117,6 +117,15 @@ export default function SearchById() {
                 <Box sx={{ mt: 1 }}>
                   <Typography><strong>සාමාජික අංකය:</strong> {selectedMember.member_id}</Typography>
                   <Typography><strong>නම:</strong> {selectedMember.name}</Typography>
+                  {selectedMember.nominalMember?.name && (
+                    <Typography color="info.main">
+                      <strong>නාමික සාමාජිකයා:</strong>{" "}
+                      {selectedMember.nominalMember.name}
+                      {selectedMember.nominalMember.relationship
+                        ? ` (${selectedMember.nominalMember.relationship})`
+                        : ""}
+                    </Typography>
+                  )}
                   <Typography><strong>ප්‍රදේශය:</strong> {selectedMember.area || '-'}</Typography>
                   <Typography><strong>දුරකථන:</strong> {selectedMember.mobile || selectedMember.phone || '-'}</Typography>
                   <Typography><strong>WhatsApp:</strong> {selectedMember.whatsApp || '-'}</Typography>

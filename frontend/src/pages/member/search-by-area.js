@@ -264,6 +264,11 @@ export default function SearchByArea() {
             color="error"
             sx={{ fontWeight: 600, fontSize: "0.75rem" }}
           />
+          {member.nominalMember?.name && (
+            <Typography variant="caption" color="info.main" sx={{ fontWeight: 600 }}>
+              {`නාමික: ${member.nominalMember.name}`}
+            </Typography>
+          )}
           <Typography variant="caption" color="text.secondary">
             {statusLabel}
           </Typography>

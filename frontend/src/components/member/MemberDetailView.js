@@ -164,6 +164,14 @@ export default function MemberDetailView({ open, onClose, memberId, member: memb
                         label={`මියගොස් ඇත — ${dayjs(member.dateOfDeath).format("YYYY-MM-DD")}`}
                       />
                     )}
+                    {member.nominalMember?.name && (
+                      <Chip
+                        color="info"
+                        variant="outlined"
+                        size="small"
+                        label={`නාමික සාමාජිකයා: ${member.nominalMember.name}${member.nominalMember.relationship ? ` (${member.nominalMember.relationship})` : ""}`}
+                      />
+                    )}
                     {scheduledChange && (
                       <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600, width: "100%" }}>
                         {`${scheduledChange.effectiveYear}-${String(scheduledChange.effectiveMonth).padStart(2, "0")} සිට: ${MEMBER_STATUS_LABELS[scheduledChange.status] || scheduledChange.status}`}

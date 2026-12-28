@@ -28,6 +28,7 @@ const {
   createMember,
   getMemberForUpdate,
   transferMembershipToDependent,
+  assignNominalMember,
   updateMember,
   deleteMember,
   getAllMembersWithStatus,
@@ -118,6 +119,7 @@ router.post("/create", authMiddleware(["vice-secretary"]), createMember);
 //get member for update
 router.get("/get/:member_id", authMiddleware(["vice-secretary", "chairman"]), getMemberForUpdate);
 router.post("/transfer/:member_id", authMiddleware(["vice-secretary"]), transferMembershipToDependent);
+router.post("/nominal/:member_id", authMiddleware(["vice-secretary"]), assignNominalMember);
 //update member
 router.put("/update/:member_id", authMiddleware(["vice-secretary"]), updateMember);
 //update 2024 starting balance (treasurer only)

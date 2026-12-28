@@ -94,6 +94,7 @@ const MemberSchema = new Schema(
             "member-deceased",
             "transfer-after-death",
             "transfer-living",
+            "nominal-membership",
             "deactivated",
             "reactivated",
             "other",
@@ -110,6 +111,18 @@ const MemberSchema = new Schema(
     ],
     dateOfDeath: {
       type: Date,
+    },
+    nominalMember: {
+      dependentId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Dependent",
+        default: null,
+      },
+      name: { type: String, trim: true, default: "" },
+      relationship: { type: String, trim: true, default: "" },
+      effectiveDate: { type: Date, default: null },
+      remarks: { type: String, trim: true, default: "" },
+      recordedAt: { type: Date, default: null },
     },
     dependents: {
       type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Dependent" }],

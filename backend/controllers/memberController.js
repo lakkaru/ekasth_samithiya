@@ -119,6 +119,7 @@ const VALID_MEMBERSHIP_EVENT_TYPES = new Set([
   "member-deceased",
   "transfer-after-death",
   "transfer-living",
+  "nominal-membership",
   "deactivated",
   "reactivated",
   "other",
@@ -192,7 +193,7 @@ async function getMembershipDetails(identifier, { byObjectId = false } = {}) {
   const member = await Member.findOne(query)
     .populate("dependents", "name relationship dateOfDeath") // Populate dependents with necessary fields
     .select(
-      "_id member_id name mobile whatsApp dateOfDeath dependents area status statusHistory paidFreeYears roles siblingsCount siblingsHistory dependentHistory due2023 deactivated_at joined_date membershipTransferredDate transferHistory membershipHistory meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
+      "_id member_id name mobile whatsApp dateOfDeath nominalMember dependents area status statusHistory paidFreeYears roles siblingsCount siblingsHistory dependentHistory due2023 deactivated_at joined_date membershipTransferredDate transferHistory membershipHistory meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
     );
 
   if (!member) {
@@ -1448,6 +1449,7 @@ exports.getMember = async (req, res) => {
       officerHistory: getMemberOfficerHistory(member.member_id, adminCtx.allAdminDocs),
       membershipTransferredDate: member.membershipTransferredDate || null,
       dateOfDeath: member.dateOfDeath || null,
+      nominalMember: member.nominalMember?.name ? member.nominalMember : null,
       deactivated_at: member.deactivated_at || null,
       due2023: member.due2023,
       meetingAbsents: member.meetingAbsents,
@@ -3353,6 +3355,7 @@ exports.transferMembershipToDependent = async (req, res) => {
     member.birthday = dependent.birthday;
     member.nic = normalizeOptionalNic(dependent.nic);
     member.dateOfDeath = null;
+    member.nominalMember = undefined;
     member.dependents = remainingDependents;
     if (newLivingSiblingsCount !== prevSiblingsCount) {
       const { effectiveYear, effectiveMonth } = getNextYearMonth(effectiveTransferDate);
@@ -3447,6 +3450,137 @@ exports.transferMembershipToDependent = async (req, res) => {
     console.error("Error transferring membership:", error);
     res.status(500).json({
       error: "An error occurred while transferring membership",
+      details: error.message,
+    });
+  }
+};
+
+// Assign or clear a nominal member for a deceased member without changing ownership or relationships
+exports.assignNominalMember = async (req, res) => {
+  try {
+    const { member_id } = req.params;
+    const { dependent_id, effectiveDate, remarks, clear } = req.body || {};
+
+    if (!member_id) {
+      return res.status(400).json({ error: "Member ID is required" });
+    }
+
+    const member = await Member.findOne({ member_id });
+    if (!member) {
+      return res.status(404).json({ error: "Member not found" });
+    }
+
+    if (clear === true) {
+      member.nominalMember = undefined;
+      await member.save();
+      const [updatedMember, allAdminDocs] = await Promise.all([
+        Member.findById(member._id).populate("dependents").select("-password"),
+        Admin.find({}).lean(),
+      ]);
+      const memberObj = updatedMember.toObject();
+      memberObj.officerHistory = getMemberOfficerHistory(member.member_id, allAdminDocs);
+      return res.status(200).json({
+        success: true,
+        message: "Nominal member cleared successfully",
+        member: memberObj,
+      });
+    }
+
+    if (!member.dateOfDeath) {
+      return res.status(400).json({
+        error: "මියගිය සාමාජිකයෙකු සඳහා පමණක් නාමික සාමාජිකත්වය නම් කළ හැක (Nominal membership can only be assigned for a deceased member)",
+      });
+    }
+
+    if (!dependent_id) {
+      return res.status(400).json({ error: "Dependent ID is required" });
+    }
+
+    const belongsToMember = (member.dependents || []).some(
+      (depId) => depId.toString() === String(dependent_id)
+    );
+    if (!belongsToMember) {
+      return res.status(404).json({ error: "Dependent does not belong to this member" });
+    }
+
+    const dependent = await Dependant.findById(dependent_id);
+    if (!dependent) {
+      return res.status(404).json({ error: "Dependent not found" });
+    }
+    if (dependent.dateOfDeath) {
+      return res.status(400).json({
+        error: "A deceased dependent cannot be assigned as nominal member",
+      });
+    }
+
+    let parsedEffectiveDate = new Date();
+    if (effectiveDate !== undefined && effectiveDate !== null && String(effectiveDate).trim() !== "") {
+      const candidate = new Date(effectiveDate);
+      if (Number.isNaN(candidate.getTime())) {
+        return res.status(400).json({ error: "Invalid effective date" });
+      }
+      parsedEffectiveDate = candidate;
+    }
+
+    const trimmedRemarks = remarks ? String(remarks).trim() : "";
+
+    member.nominalMember = {
+      dependentId: dependent._id,
+      name: dependent.name,
+      relationship: dependent.relationship || "",
+      effectiveDate: parsedEffectiveDate,
+      remarks: trimmedRemarks,
+      recordedAt: new Date(),
+    };
+
+    member.membershipHistory = member.membershipHistory || [];
+    const dodStr = new Date(member.dateOfDeath).toISOString().slice(0, 10);
+    const hasDeathEntry = member.membershipHistory.some(
+      (e) =>
+        e.eventType === "member-deceased" &&
+        e.date &&
+        new Date(e.date).toISOString().slice(0, 10) === dodStr
+    );
+    if (!hasDeathEntry) {
+      member.membershipHistory.push({
+        eventType: "member-deceased",
+        date: member.dateOfDeath,
+        memberName: member.name,
+        details: "සාමාජිකයා මියගොස් ඇත",
+        recordedAt: new Date(),
+      });
+    }
+
+    member.membershipHistory.push({
+      eventType: "nominal-membership",
+      date: parsedEffectiveDate,
+      memberName: member.name,
+      toName: dependent.name,
+      toRelationship: dependent.relationship || "",
+      details:
+        trimmedRemarks ||
+        "මියගිය සාමාජිකයාගේ හිමිකාරිත්වය සහ සබඳතා වෙනස් නොකර නාමික සාමාජිකත්වය නම් කිරීම",
+      recordedAt: new Date(),
+    });
+
+    await member.save();
+
+    const [updatedMember, allAdminDocs] = await Promise.all([
+      Member.findById(member._id).populate("dependents").select("-password"),
+      Admin.find({}).lean(),
+    ]);
+    const memberObj = updatedMember.toObject();
+    memberObj.officerHistory = getMemberOfficerHistory(member.member_id, allAdminDocs);
+
+    return res.status(200).json({
+      success: true,
+      message: "Nominal member assigned successfully",
+      member: memberObj,
+    });
+  } catch (error) {
+    console.error("Error assigning nominal member:", error);
+    return res.status(500).json({
+      error: "An error occurred while assigning nominal member",
       details: error.message,
     });
   }
@@ -4080,7 +4214,7 @@ exports.searchMembersByArea = async (req, res) => {
         { dateOfDeath: { $ne: null } }, // Include deceased members of the area
       ],
     })
-      .select("member_id name area mobile whatsApp address status joined_date dateOfDeath deactivated_at")
+      .select("member_id name area mobile whatsApp address status joined_date dateOfDeath nominalMember deactivated_at")
       .sort({ member_id: 1 }); // Sort by member_id
 
     res.status(200).json({
