@@ -1,4 +1,8 @@
 import React, { useState } from "react"
+import dayjs from "dayjs"
+import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider"
+import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
+import { DatePicker } from "@mui/x-date-pickers/DatePicker"
 import {
   Alert,
   Box,
@@ -33,8 +37,6 @@ const normalizeOptionalNic = nic => {
   return !normalized || normalized.toLowerCase() === "null" ? "" : normalized
 }
 
-const getTodayInputDate = () => new Date().toISOString().split("T")[0]
-
 const formatDisplayDate = value => {
   if (!value) return "-"
   const parsed = new Date(value)
@@ -47,7 +49,7 @@ export default function TransferMembership() {
   const [member, setMember] = useState(null)
   const [selectedDependentId, setSelectedDependentId] = useState("")
   const [relationshipUpdates, setRelationshipUpdates] = useState({})
-  const [transferDate, setTransferDate] = useState(getTodayInputDate)
+  const [transferDate, setTransferDate] = useState(() => dayjs())
   const [loading, setLoading] = useState(false)
   const [transferring, setTransferring] = useState(false)
   const [confirmationOpen, setConfirmationOpen] = useState(false)
@@ -74,7 +76,7 @@ export default function TransferMembership() {
     setMember(null)
     setSelectedDependentId("")
     setRelationshipUpdates({})
-    setTransferDate(getTodayInputDate())
+    setTransferDate(dayjs())
     try {
       const response = await api.get(`/member/get/${encodeURIComponent(memberId)}`)
       if (response.data.success) {
@@ -104,7 +106,7 @@ export default function TransferMembership() {
       showAlert("මාරු කිරීමට යැපෙන්නෙකු තෝරන්න", "error")
       return
     }
-    if (!transferDate) {
+    if (!transferDate || !dayjs(transferDate).isValid()) {
       showAlert("සාමාජිකත්වය මාරු කරන දිනය තෝරන්න", "error")
       return
     }
@@ -124,10 +126,11 @@ export default function TransferMembership() {
           ? []
           : [{ isFormerMember: true, relationship: relationshipUpdates.formerMember }]),
       ]
+      const formattedTransferDate = dayjs(transferDate).format("YYYY-MM-DD")
       const transferPayload = {
         dependent_id: selectedDependentId,
         relationshipUpdates: relationshipPayload,
-        transferDate,
+        transferDate: formattedTransferDate,
       }
       let response
       try {
@@ -196,13 +199,13 @@ export default function TransferMembership() {
           name: selectedDependent.name,
           birthday: selectedDependent.birthday,
           nic: selectedNic,
-          membershipTransferredDate: transferDate,
+          membershipTransferredDate: formattedTransferDate,
           dependents,
         }
       }
       setMember(response.data.member)
       setSelectedDependentId("")
-      setTransferDate(getTodayInputDate())
+      setTransferDate(dayjs())
       setRelationshipUpdates({
         ...Object.fromEntries(
           (response.data.member.dependents || []).map(dependent => [dependent._id, dependent.relationship])
@@ -310,15 +313,24 @@ export default function TransferMembership() {
                     </MenuItem>
                   ))}
                 </TextField>
-                <TextField
-                  fullWidth
-                  type="date"
-                  label="සාමාජිකත්වය මාරු කරන දිනය"
-                  value={transferDate}
-                  onChange={event => setTransferDate(event.target.value)}
-                  InputLabelProps={{ shrink: true }}
-                  sx={{ mb: 2 }}
-                />
+                <LocalizationProvider dateAdapter={AdapterDayjs}>
+                  <DatePicker
+                    label="සාමාජිකත්වය මාරු කරන දිනය"
+                    value={transferDate}
+                    onChange={(newValue) => setTransferDate(newValue)}
+                    format="YYYY-MM-DD"
+                    views={["year", "month", "day"]}
+                    slotProps={{
+                      textField: {
+                        fullWidth: true,
+                        sx: { mb: 2 },
+                      },
+                      actionBar: {
+                        actions: ["today", "clear"],
+                      },
+                    }}
+                  />
+                </LocalizationProvider>
                 <Typography variant="subtitle2" sx={{ mb: 1 }}>
                   නව සාමාජිකයාට සාපේක්ෂව සබඳතා යාවත්කාලීන කරන්න
                 </Typography>
@@ -376,7 +388,11 @@ export default function TransferMembership() {
             const selectedDependent = member?.dependents?.find(
               dependent => dependent._id === selectedDependentId
             )
-            return `${selectedDependent?.name || "තෝරාගත් යැපෙන්නා"} වෙත ${transferDate || ""} දින සිට සාමාජිකත්වය මාරු කරන්නද? සාමාජික අංකය ${member?.member_id || ""} ලෙස පවතිනු ඇත.`
+            const displayDate =
+              transferDate && dayjs(transferDate).isValid()
+                ? dayjs(transferDate).format("YYYY-MM-DD")
+                : ""
+            return `${selectedDependent?.name || "තෝරාගත් යැපෙන්නා"} වෙත ${displayDate} දින සිට සාමාජිකත්වය මාරු කරන්නද? සාමාජික අංකය ${member?.member_id || ""} ලෙස පවතිනු ඇත.`
           })()}
         </DialogContent>
         <DialogActions>
