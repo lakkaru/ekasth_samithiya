@@ -2003,13 +2003,25 @@ exports.updateDependentDiedStatus = async (req, res) => {
   }
 };
 
-// Retrieve all members who are active !(deactivated)
+// Retrieve all members who are active !(deactivated or deceased without living dependents)
 exports.getActiveMembers = async (req, res) => {
   try {
+    const continuingMemberIds = await getDeceasedMembersWithLivingDependents();
     const members = await Member.find({
-      $or: [
-        { deactivated_at: { $exists: false } }, // No deactivatedDate field
-        { deactivated_at: null }, // deactivatedDate is explicitly null
+      $and: [
+        {
+          $or: [
+            { deactivated_at: { $exists: false } }, // No deactivatedDate field
+            { deactivated_at: null }, // deactivatedDate is explicitly null
+          ],
+        },
+        {
+          $or: [
+            { dateOfDeath: { $exists: false } },
+            { dateOfDeath: null },
+            { member_id: { $in: continuingMemberIds } },
+          ],
+        },
       ],
     })
       .select("-password")
@@ -2611,10 +2623,12 @@ exports.getMembersForFuneralDocument = async (req, res) => {
 exports.getMembersForMeetingAttendance = async (req, res) => {
   try {
     const referenceDate = parseReferenceDate(req.query.date);
-    const [{ meetingExemptStatuses }, adminDoc] = await Promise.all([
+    const [{ meetingExemptStatuses }, adminDoc, continuingMemberIds] = await Promise.all([
       getExemptionSettings(),
       getAdminForYear(referenceDate.getFullYear()),
+      getDeceasedMembersWithLivingDependents(),
     ]);
+    const continuingSet = new Set(continuingMemberIds);
     const officerData = getExemptOfficerData(
       adminDoc,
       meetingExemptStatuses
@@ -2626,11 +2640,16 @@ exports.getMembersForMeetingAttendance = async (req, res) => {
         { deactivated_at: null },
       ],
     })
-      .select("member_id status statusHistory paidFreeYears roles")
+      .select("member_id status statusHistory paidFreeYears roles dateOfDeath")
       .sort("member_id"); // Sort by member_id
 
     const memberIds = allActiveMembers
-      .filter((m) => !isMemberExempt(m, meetingExemptStatuses, officerData, referenceDate))
+      .filter((m) => {
+        if (m.dateOfDeath && !continuingSet.has(m.member_id) && new Date(m.dateOfDeath) <= referenceDate) {
+          return false;
+        }
+        return !isMemberExempt(m, meetingExemptStatuses, officerData, referenceDate);
+      })
       .map((member) => member.member_id);
     res.status(200).json({ success: true, memberIds: memberIds });
   } catch (error) {
@@ -2649,15 +2668,30 @@ exports.getDueForMeetingSign = async (req, res) => {
     const currentMonth = new Date().getMonth(); // Months are 0-based in JS
     const currentMonth1Based = currentMonth + 1;
 
-    const [{ membershipExemptStatuses }, adminDoc] = await Promise.all([
+    const [{ membershipExemptStatuses }, adminDoc, continuingMemberIds] = await Promise.all([
       getExemptionSettings(),
       getAdminForYear(currentYear),
+      getDeceasedMembersWithLivingDependents(),
     ]);
     const membershipExemptOfficerData = getExemptOfficerData(adminDoc, membershipExemptStatuses);
 
-    // Get all active members
+    // Get all active members (excluding deactivated and deceased without living dependents)
     const members = await Member.find({
-      deactivated_at: null, // Exclude deactivated members
+      $and: [
+        {
+          $or: [
+            { deactivated_at: { $exists: false } },
+            { deactivated_at: null },
+          ],
+        },
+        {
+          $or: [
+            { dateOfDeath: { $exists: false } },
+            { dateOfDeath: null },
+            { member_id: { $in: continuingMemberIds } },
+          ],
+        },
+      ],
     })
       .populate("dependents", "dateOfDeath")
       .select("_id member_id name due2023 fines siblingsCount siblingsHistory status statusHistory paidFreeYears roles meetingAbsents joined_date deactivated_at dateOfDeath dependents")

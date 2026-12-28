@@ -27,18 +27,21 @@ const MeetingSignTable = ({ columnsArray, dataArray }) => {
   }, [dataArray])
 
   return (
-    <Paper sx={{ width: "100%", overflow: "hidden" }}>
+    <Paper sx={{ width: "100%", overflow: "hidden", boxShadow: "none" }}>
       <TableContainer>
-        <Table size="small">
+        <Table size="small" sx={{ borderCollapse: "collapse", border: "2px solid #000" }}>
           <TableHead>
-            <TableRow>
-              {columnsArray.map(column => (
+            <TableRow sx={{ bgcolor: "#e2e8f0" }}>
+              {columnsArray.map((column, colIndex) => (
                 <TableCell
                   key={column.id}
                   align="center"
                   sx={{
                     padding: "2px 4px",
-                    border: "1px solid black",
+                    border: "1px solid #444",
+                    borderBottom: "2px solid #000",
+                    borderRight: colIndex === 1 || colIndex === 3 ? "2px solid #000" : "1px solid #444",
+                    fontWeight: "bold",
                     minWidth: column.minWidth,
                     textAlign: "center",
                     fontSize: "0.75rem",
@@ -51,8 +54,15 @@ const MeetingSignTable = ({ columnsArray, dataArray }) => {
             </TableRow>
           </TableHead>
           <TableBody>
-            {dataArray.map((row, index) => (
-              <TableRow key={index} sx={{ border: "1px solid black" }}>
+            {dataArray.map((row, index) => {
+              const isGroupEnd = (index + 1) % 5 === 0 && index !== dataArray.length - 1
+              return (
+              <TableRow
+                key={index}
+                sx={{
+                  bgcolor: index % 2 === 1 ? "#f8fafc" : "#ffffff",
+                }}
+              >
                 {columnsArray.map((column, colIndex) => {
                   const value = row[column.id]
                   const isIdColumn = [0, 2, 4].includes(colIndex)
@@ -68,24 +78,27 @@ const MeetingSignTable = ({ columnsArray, dataArray }) => {
                       align={column.align || "center"}
                       sx={{
                         padding: "0px",
-                        border: ".5px solid black",
+                        borderLeft: "0.5px solid #666",
+                        borderTop: "0.5px solid #666",
+                        borderRight: colIndex === 1 || colIndex === 3 ? "2px solid #000" : "0.5px solid #666",
+                        borderBottom: isGroupEnd ? "1.8px solid #000" : "0.5px solid #666",
                         color: column.color || "inherit",
-                        height: "27px",
+                        height: "25px",
                       }}
                     >
                       {isIdColumn ? (
                         value ? (
                           <Box
                             sx={{
-                              width: 25,
-                              height: 25,
+                              width: 24,
+                              height: 24,
                               borderRadius: "50%",
                               border: hasAbsentFlag ? "1px solid black" : "none",
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "center",
                               margin: "0 auto",
-                              fontSize: "1.2rem",
+                              fontSize: "1.05rem",
                               fontWeight: "bold",
                               lineHeight: 1,
                             }}
@@ -94,11 +107,11 @@ const MeetingSignTable = ({ columnsArray, dataArray }) => {
                           </Box>
                         ) : null
                       ) : isSignColumn && isNoMember ? (
-                        <Box sx={{ pl: "4px", color: "#aaa", fontStyle: "italic", fontSize: "0.7rem", lineHeight: "27px" }}>
+                        <Box sx={{ pl: "4px", color: "#999", fontStyle: "italic", fontSize: "0.68rem", lineHeight: "25px" }}>
                           No member
                         </Box>
                       ) : isSignColumn && isAttendanceFree ? (
-                        <Box sx={{ pl: "4px", color: "#e65100", fontStyle: "italic", fontSize: "0.7rem", lineHeight: "27px" }}>
+                        <Box sx={{ pl: "4px", color: "#e65100", fontStyle: "italic", fontSize: "0.68rem", lineHeight: "25px" }}>
                           Attendance free
                         </Box>
                       ) : (
@@ -108,7 +121,8 @@ const MeetingSignTable = ({ columnsArray, dataArray }) => {
                   )
                 })}
               </TableRow>
-            ))}
+              )
+            })}
           </TableBody>
         </Table>
       </TableContainer>
@@ -188,35 +202,65 @@ export default function MeetingSheet() {
 
   const handlePrint = () => window.print()
 
-  const PageHeading = () => (
-    <Box sx={{ mb: "2px" }}>
-      <Typography variant="h6" sx={{ fontWeight: "bold", textAlign: "center", textDecoration: "underline", lineHeight: 1.3 }}>
+  const PageHeading = ({ pageIndex, totalPages, startId, endId }) => (
+    <Box sx={{ mb: "4px" }}>
+      <Typography variant="h6" sx={{ fontWeight: "bold", textAlign: "center", textDecoration: "underline", lineHeight: 1.25 }}>
         විල්බාගෙදර එක්සත් අවමංගල්‍යාධාර සමිතිය
       </Typography>
-      <Box sx={{ display: "flex", gap: 3, mb: "2px", flexWrap: "nowrap", alignItems: "center" }}>
-        <Typography sx={{ fontWeight: "bold", whiteSpace: "nowrap", fontSize: "0.85rem" }}>මහා සභාවට සහභාගිත්වය</Typography>
-        <Typography sx={{ whiteSpace: "nowrap", fontSize: "0.85rem" }}>
+      <Box sx={{ display: "flex", gap: 3, mb: "4px", flexWrap: "nowrap", alignItems: "center", justifyContent: "center" }}>
+        <Typography sx={{ fontWeight: "bold", whiteSpace: "nowrap", fontSize: "0.82rem" }}>මහා සභාවට සහභාගිත්වය</Typography>
+        <Typography sx={{ whiteSpace: "nowrap", fontSize: "0.82rem" }}>
           දිනය:- {new Date().getFullYear()}/
           {(new Date().getMonth() + 1).toString().padStart(2, "0")}
           /..........
         </Typography>
-        <Typography sx={{ whiteSpace: "nowrap", fontSize: "0.85rem" }}>සාමාජික සංඛ්‍යාව:- ..........</Typography>
+        <Typography sx={{ whiteSpace: "nowrap", fontSize: "0.82rem" }}>සාමාජික සංඛ්‍යාව:- ..........</Typography>
+      </Box>
+      <Box
+        sx={{
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          border: "1px solid #000",
+          bgcolor: "#f1f5f9",
+          py: "2px",
+          px: 1,
+        }}
+      >
+        <Typography
+          sx={{
+            fontFamily: "monospace",
+            fontWeight: 700,
+            fontSize: "0.68rem",
+            letterSpacing: "0.4px",
+            color: "#000",
+          }}
+        >
+          {`SHEET: SIGN-IN | PAGE ${pageIndex + 1}/${totalPages} | IDs ${startId}–${endId} | COLS: ${COLS}`}
+        </Typography>
       </Box>
     </Box>
   )
+
+  const cornerMarkBase = {
+    position: "absolute",
+    width: "8px",
+    height: "8px",
+    backgroundColor: "#000",
+    pointerEvents: "none",
+  }
 
   return (
     <Layout>
       <style>{`
         @media print {
           @page {
-            margin-top: 10mm;
-            margin-right: 10mm;
-            margin-bottom: 10mm;
-            margin-left: 25mm;
+            size: A4 portrait;
+            margin: 8mm 8mm 8mm 25mm;
           }
           header, footer { display: none !important; }
           .no-print { display: none !important; }
+          * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
         }
       `}</style>
 
@@ -227,17 +271,45 @@ export default function MeetingSheet() {
       </Box>
 
       <Box id="print-area">
-        {pages.map((pageMembers, i) => (
-          <Box
-            key={i}
-            sx={i > 0 ? { '@media print': { pageBreakBefore: 'always', breakBefore: 'page' } } : {}}
-          >
-            <PageHeading />
-            <Box sx={{ mb: 0 }}>
-              <MeetingSignTable columnsArray={columnsArray} dataArray={buildPageData(pageMembers)} />
+        {pages.map((pageMembers, i) => {
+          const startId = pageMembers[0]?.member_id ?? ""
+          const endId = pageMembers[pageMembers.length - 1]?.member_id ?? ""
+          return (
+            <Box
+              key={i}
+              className="meeting-sheet-page"
+              sx={{
+                position: "relative",
+                px: "12px",
+                py: "12px",
+                mb: 3,
+                "@media print": {
+                  mb: 0,
+                  ...(i > 0 ? { pageBreakBefore: "always", breakBefore: "page" } : {}),
+                },
+              }}
+            >
+              {/* 4 corner fiducial / registration marks */}
+              <Box sx={{ ...cornerMarkBase, top: 0, left: 0 }} />
+              <Box sx={{ ...cornerMarkBase, top: 0, right: 0 }} />
+              <Box sx={{ ...cornerMarkBase, bottom: 0, left: 0 }} />
+              <Box sx={{ ...cornerMarkBase, bottom: 0, right: 0 }} />
+
+              <PageHeading
+                pageIndex={i}
+                totalPages={pages.length}
+                startId={startId}
+                endId={endId}
+              />
+              <Box sx={{ mb: 0 }}>
+                <MeetingSignTable columnsArray={columnsArray} dataArray={buildPageData(pageMembers)} />
+              </Box>
+              <Typography sx={{ fontSize: "0.66rem", color: "#333", mt: "4px", textAlign: "center" }}>
+                * වෘත්ත කළ අංක: පෙර රැස්වීම් 2ක් නොපැමිණි සාමාජිකයන් — අත්සන (signature) ඇති පේළි පමණක් පැමිණීම ලෙස සලකන්න.
+              </Typography>
             </Box>
-          </Box>
-        ))}
+          )
+        })}
       </Box>
     </Layout>
   )

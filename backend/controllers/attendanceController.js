@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Meeting = require("../models/Meeting");
 const Member = require("../models/Member");
+require("../models/Dependent");
 const { Admin } = require("../models/Admin");
 const { getAdminForYear, getAdminByYearContext } = require("../utils/adminHelper");
 const {
@@ -26,11 +27,18 @@ async function getActiveMemberIds(referenceDate = new Date()) {
       { deactivated_at: null },
     ],
   })
-    .select("member_id status statusHistory paidFreeYears roles")
+    .populate("dependents", "dateOfDeath")
+    .select("member_id status statusHistory paidFreeYears roles dateOfDeath dependents")
     .sort("member_id");
 
   return members
-    .filter((m) => !isMemberExempt(m, meetingExemptStatuses, officerData, referenceDate))
+    .filter((m) => {
+      if (m.dateOfDeath && new Date(m.dateOfDeath) <= refDate) {
+        const hasLivingDependent = (m.dependents || []).some((d) => d && !d.dateOfDeath);
+        if (!hasLivingDependent) return false;
+      }
+      return !isMemberExempt(m, meetingExemptStatuses, officerData, referenceDate);
+    })
     .map((member) => member.member_id);
 }
 
