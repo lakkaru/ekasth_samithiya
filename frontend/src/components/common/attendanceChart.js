@@ -630,7 +630,7 @@ export default function AttendanceChart({
             sx={{
               display: 'flex',
               flexDirection: { xs: 'column', md: 'row' },
-              alignItems: { xs: 'stretch', md: 'center' },
+              alignItems: { xs: 'stretch', md: 'flex-start' },
               gap: 2,
             }}
           >
@@ -712,6 +712,29 @@ export default function AttendanceChart({
 
             {/* Member Cells Grid (28 cells per block) */}
             <Box sx={{ flexGrow: 1 }}>
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 1,
+                  pb: 0.75,
+                  mb: 1.25,
+                  borderBottom: '1px solid #e2e8f0',
+                }}
+              >
+                <CalendarMonthIcon fontSize="small" color="primary" />
+                <Typography variant="body2" sx={{ fontWeight: 700, color: '#1e293b' }}>
+                  මහා සභා දිනය: {selectedDate ? selectedDate.format('YYYY/MM/DD') : '-'}
+                </Typography>
+                <Chip
+                  label={existingMeeting ? 'සටහන් කළ රැස්වීමක්' : 'නව රැස්වීමක්'}
+                  color={existingMeeting ? 'info' : 'success'}
+                  size="small"
+                  variant="outlined"
+                  sx={{ height: 22, fontSize: '0.72rem', fontWeight: 600 }}
+                />
+              </Box>
               <Grid2 container spacing={1} justifyContent="flex-start">
                 {chunk.cells.map(cell => {
                   const isLastInCol = cell.id % COLUMN_SIZE === 0
