@@ -1,7 +1,6 @@
-import React, { useState } from "react"
+import React, { useState, useRef } from "react"
 import {
   Box,
-  Button,
   TextField,
   Typography,
   MenuItem,
@@ -11,6 +10,7 @@ import {
   Grid2,
   IconButton,
   Tooltip,
+  CircularProgress,
 } from "@mui/material"
 import {
   Visibility as VisibilityIcon,
@@ -41,9 +41,8 @@ export default function SearchByArea() {
   const [alert, setAlert] = useState({ open: false, message: "", severity: "success" })
   const [loading, setLoading] = useState(false)
   const [selectedArea, setSelectedArea] = useState("")
-  const [searchedArea, setSearchedArea] = useState("")
   const [members, setMembers] = useState([])
-  const [searchPerformed, setSearchPerformed] = useState(false)
+  const requestSeqRef = useRef(0)
   
   // Dialog states
   const [detailDialogOpen, setDetailDialogOpen] = useState(false)
@@ -89,42 +88,36 @@ export default function SearchByArea() {
     { id: "actions", label: "ක්‍රියා", minWidth: 150, align: "center" },
   ]
 
-  const handleSearch = async () => {
-    if (!selectedArea) {
-      showAlert("කරුණාකර ප්‍රදේශයක් තෝරන්න", "error")
+  const handleAreaChange = async (area) => {
+    setSelectedArea(area)
+    setMembers([])
+    const reqId = ++requestSeqRef.current
+
+    if (!area) {
+      setLoading(false)
       return
     }
 
     setLoading(true)
-    setSearchPerformed(true)
-    setSearchedArea(selectedArea) // Set the searched area when search is performed
 
     try {
-      const response = await api.get(`${baseUrl}/member/searchByArea?area=${encodeURIComponent(selectedArea)}`)
-      
+      const response = await api.get(`${baseUrl}/member/searchByArea?area=${encodeURIComponent(area)}`)
+      if (reqId !== requestSeqRef.current) return
+
       if (response.data.success) {
         setMembers(response.data.members || [])
-        if (response.data.members.length === 0) {
-          showAlert(`"${selectedArea}" ප්‍රදේශයේ සාමාජිකයන් හමු නොවිය`, "info")
-        } else {
-          showAlert(`"${selectedArea}" ප්‍රදේශයේ සාමාජිකයන් ${response.data.members.length} දෙනෙකු හමුවිය`, "success")
-        }
       }
     } catch (error) {
+      if (reqId !== requestSeqRef.current) return
       console.error("Error searching members:", error)
       const errorMessage = error.response?.data?.error || "සාමාජිකයන් සෙවීමේදී දෝෂයක් සිදුවිය"
       showAlert(errorMessage, "error")
       setMembers([])
     } finally {
-      setLoading(false)
+      if (reqId === requestSeqRef.current) {
+        setLoading(false)
+      }
     }
-  }
-
-  const handleClear = () => {
-    setSelectedArea("")
-    setSearchedArea("")
-    setMembers([])
-    setSearchPerformed(false)
   }
 
   // Action handlers
@@ -314,8 +307,11 @@ export default function SearchByArea() {
                   select
                   label="ප්‍රදේශය තෝරන්න"
                   value={selectedArea}
-                  onChange={(e) => setSelectedArea(e.target.value)}
+                  onChange={(e) => handleAreaChange(e.target.value)}
                 >
+                  <MenuItem value="">
+                    <em>-- ප්‍රදේශයක් තෝරන්න --</em>
+                  </MenuItem>
                   {areas.map((area) => (
                     <MenuItem key={area} value={area}>
                       {area}
@@ -323,42 +319,33 @@ export default function SearchByArea() {
                   ))}
                 </TextField>
               </Grid2>
-              
-              <Grid2 size={{ xs: 12, sm: 6, md: 4 }}>
-                <Box sx={{ display: "flex", gap: "10px" }}>
-                  <Button
-                    variant="contained"
-                    color="primary"
-                    onClick={handleSearch}
-                    disabled={loading}
-                    sx={{ textTransform: "none" }}
-                  >
-                    {loading ? "සොයමින්..." : "සොයන්න"}
-                  </Button>
-                  <Button
-                    variant="outlined"
-                    color="secondary"
-                    onClick={handleClear}
-                    disabled={loading}
-                    sx={{ textTransform: "none" }}
-                  >
-                    මකන්න
-                  </Button>
-                </Box>
-              </Grid2>
             </Grid2>
           </Paper>
 
           {/* Results Section */}
-          {searchPerformed && (
+          {Boolean(selectedArea) && (
             <Paper elevation={3} sx={{ padding: "20px" }}>
               <Typography variant="h6" sx={{ marginBottom: "15px" }}>
-                සෙවුම් ප්‍රතිඵල
-                {searchedArea && ` - ${searchedArea}`}
-                {members.length > 0 && ` (${members.length} දෙනා)`}
+                සෙවුම් ප්‍රතිඵල - {selectedArea}
+                {!loading && members.length > 0 && ` (${members.length} දෙනා)`}
               </Typography>
               
-              {members.length > 0 ? (
+              {loading ? (
+                <Box
+                  sx={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    padding: "40px",
+                    gap: 2,
+                  }}
+                >
+                  <CircularProgress />
+                  <Typography variant="body1" color="text.secondary">
+                    සාමාජිකයන් ලබා ගනිමින් පවතී...
+                  </Typography>
+                </Box>
+              ) : members.length > 0 ? (
                 <StickyHeadTable
                   columnsArray={columnsArray}
                   dataArray={tableData}
@@ -376,10 +363,7 @@ export default function SearchByArea() {
                   }}
                 >
                   <Typography variant="body1">
-                    {searchedArea 
-                      ? `"${searchedArea}" ප්‍රදේශයේ සාමාජිකයන් හමු නොවිය`
-                      : "සෙවුම් ප්‍රතිඵල මෙහි පෙන්වනු ඇත"
-                    }
+                    {`"${selectedArea}" ප්‍රදේශයේ සාමාජිකයන් හමු නොවිය`}
                   </Typography>
                 </Box>
               )}
