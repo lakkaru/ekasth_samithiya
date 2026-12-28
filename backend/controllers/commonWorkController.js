@@ -1,5 +1,6 @@
 const CommonWork = require("../models/CommonWork");
 const Member = require("../models/Member");
+require("../models/Dependent");
 const { Admin } = require("../models/Admin");
 const { getAdminForYear } = require("../utils/adminHelper");
 const {
@@ -9,8 +10,9 @@ const {
   isMemberExempt,
 } = require("../utils/settingsHelper");
 
-// Get active member IDs for common work (excludes exempt statuses and configured exempt officers)
-async function getActiveMemberIdsForCommonWork(referenceDate = new Date()) {
+// Partition active (non-deactivated, non-terminal-deceased) member IDs for common work
+// into fineable (non-exempt) and exempt (statuses / configured exempt officers) sets.
+async function getCommonWorkMemberSets(referenceDate = new Date()) {
   const refDate = referenceDate instanceof Date && !Number.isNaN(referenceDate.getTime())
     ? referenceDate
     : new Date();
@@ -26,12 +28,29 @@ async function getActiveMemberIdsForCommonWork(referenceDate = new Date()) {
       { deactivated_at: null },
     ],
   })
-    .select("member_id status statusHistory paidFreeYears roles")
+    .select("member_id status statusHistory paidFreeYears roles dateOfDeath dependents")
+    .populate("dependents", "dateOfDeath")
     .sort("member_id");
 
-  return members
-    .filter((m) => !isMemberExempt(m, commonWorkExemptStatuses, officerData, referenceDate))
-    .map((member) => member.member_id);
+  const activeMembers = members.filter((m) => {
+    if (m.dateOfDeath != null && new Date(m.dateOfDeath) <= refDate) {
+      const hasLivingDependent = (m.dependents || []).some((d) => d && !d.dateOfDeath);
+      if (!hasLivingDependent) return false;
+    }
+    return true;
+  });
+
+  const fineableMemberIds = [];
+  const exemptMemberIds = [];
+  for (const m of activeMembers) {
+    if (isMemberExempt(m, commonWorkExemptStatuses, officerData, refDate)) {
+      exemptMemberIds.push(m.member_id);
+    } else {
+      fineableMemberIds.push(m.member_id);
+    }
+  }
+
+  return { fineableMemberIds, exemptMemberIds };
 }
 
 // Get common work by ID
@@ -155,7 +174,8 @@ exports.saveCommonWorkAttendance = async (req, res) => {
       date, 
       title, 
       remarks, 
-      absentArray 
+      absentArray,
+      exemptPresentArray,
     } = req.body.workData;
 
     // Validate required fields
@@ -172,17 +192,23 @@ exports.saveCommonWorkAttendance = async (req, res) => {
     const endOfDay = new Date(selectedDate);
     endOfDay.setHours(23, 59, 59, 999);
 
-    // Get all eligible members for common work as of the work date
-    const allEligibleMembers = await getActiveMemberIdsForCommonWork(selectedDate);
-    const eligibleSet = new Set(allEligibleMembers);
+    // Partition active members into fineable and exempt sets as of the work date
+    const { fineableMemberIds, exemptMemberIds } = await getCommonWorkMemberSets(selectedDate);
+    const fineableSet = new Set(fineableMemberIds);
+    const exemptSet = new Set(exemptMemberIds);
     const filteredAbsents = Array.from(
-      new Set((absentArray || []).map(Number).filter((id) => eligibleSet.has(id)))
+      new Set((absentArray || []).map(Number).filter((id) => fineableSet.has(id)))
+    );
+    const filteredExemptPresents = Array.from(
+      new Set((exemptPresentArray || []).map(Number).filter((id) => exemptSet.has(id)))
     );
 
     // Calculate attendance statistics
-    const totalExpectedMembers = allEligibleMembers.length;
+    const totalExpectedMembers = fineableMemberIds.length;
     const totalAbsentMembers = filteredAbsents.length;
-    const totalPresentMembers = Math.max(0, totalExpectedMembers - totalAbsentMembers);
+    const regularPresentMembers = Math.max(0, totalExpectedMembers - totalAbsentMembers);
+    const exemptPresentCount = filteredExemptPresents.length;
+    const totalPresentMembers = regularPresentMembers + exemptPresentCount;
 
     // Get fine settings for common work
     const fineSettings = await getFineSettings();
@@ -248,6 +274,7 @@ exports.saveCommonWorkAttendance = async (req, res) => {
       existingWork.title = title;
       existingWork.remarks = remarks || "";
       existingWork.absents = newAbsents;
+      existingWork.exemptPresents = filteredExemptPresents;
       existingWork.totalExpectedMembers = totalExpectedMembers;
       existingWork.totalPresentMembers = totalPresentMembers;
       existingWork.totalFineAmount = totalFineAmount;
@@ -263,6 +290,7 @@ exports.saveCommonWorkAttendance = async (req, res) => {
         title,
         remarks: remarks || "",
         absents: filteredAbsents,
+        exemptPresents: filteredExemptPresents,
         totalExpectedMembers,
         totalPresentMembers,
         totalFineAmount,
@@ -300,6 +328,7 @@ exports.saveCommonWorkAttendance = async (req, res) => {
         totalExpectedMembers,
         totalPresentMembers,
         totalAbsentMembers,
+        exemptPresentCount,
         attendanceRate: totalExpectedMembers > 0 ? ((totalPresentMembers / totalExpectedMembers) * 100).toFixed(1) : "0.0",
         fineAmount: commonWorkFineAmount,
         totalFineAmount

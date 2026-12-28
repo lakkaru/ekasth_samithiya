@@ -46,6 +46,7 @@ export default function CommonWorkAttendance() {
   const [currentWork, setCurrentWork] = useState(null)
   const [workId, setWorkId] = useState("")
   const [originalAbsents, setOriginalAbsents] = useState([])
+  const [originalExemptPresents, setOriginalExemptPresents] = useState([])
   // Recent works for dropdown
   const [recentWorks, setRecentWorks] = useState([])
   const [loadingRecentWorks, setLoadingRecentWorks] = useState(false)
@@ -105,6 +106,7 @@ export default function CommonWorkAttendance() {
     setTitle("")
     setRemarks("")
     setOriginalAbsents([])
+    setOriginalExemptPresents([])
     setHasChanges(false)
   }
 
@@ -126,6 +128,7 @@ export default function CommonWorkAttendance() {
         setTitle(workData.title)
         setRemarks(workData.remarks || "")
         setOriginalAbsents([...(workData.absents || [])])
+        setOriginalExemptPresents([...(workData.exemptPresents || [])])
         setHasChanges(false)
 
         // Fetch actual fine amount from member documents
@@ -243,6 +246,7 @@ export default function CommonWorkAttendance() {
         setTitle(workData.title)
         setRemarks(workData.remarks || "")
         setOriginalAbsents([...(workData.absents || [])])
+        setOriginalExemptPresents([...(workData.exemptPresents || [])])
         setHasChanges(false)
         
         // Fetch actual fine amount from member documents
@@ -292,7 +296,7 @@ export default function CommonWorkAttendance() {
     setSuccess("")
   }
 
-  const saveAttendance = async ({ absentMemberIds }) => {
+  const saveAttendance = async ({ absentMemberIds, exemptPresentMemberIds = [] }) => {
     if (!isViceSecretary) return
     if (!isFormValid) {
       setError("කරුණාකර අවශ්‍ය ක්ෂේත්‍ර පුරවන්න")
@@ -301,9 +305,13 @@ export default function CommonWorkAttendance() {
 
     // Check if there are changes (for updates)
     if (currentWork) {
-      const currentAbsents = absentMemberIds.sort()
-      const originalAbsentsSorted = originalAbsents.sort()
-      const hasAttendanceChanges = JSON.stringify(currentAbsents) !== JSON.stringify(originalAbsentsSorted)
+      const currentAbsents = [...absentMemberIds].map(Number).sort((a, b) => a - b)
+      const originalAbsentsSorted = [...originalAbsents].map(Number).sort((a, b) => a - b)
+      const currentExemptPresents = [...exemptPresentMemberIds].map(Number).sort((a, b) => a - b)
+      const originalExemptPresentsSorted = [...originalExemptPresents].map(Number).sort((a, b) => a - b)
+      const hasAttendanceChanges =
+        JSON.stringify(currentAbsents) !== JSON.stringify(originalAbsentsSorted) ||
+        JSON.stringify(currentExemptPresents) !== JSON.stringify(originalExemptPresentsSorted)
       
       const hasFormChanges = 
         title !== currentWork.title ||
@@ -323,7 +331,8 @@ export default function CommonWorkAttendance() {
       date: selectedDate.toDate(),
       title: title.trim(),
       remarks: remarks.trim(),
-      absentArray: absentMemberIds
+      absentArray: absentMemberIds,
+      exemptPresentArray: exemptPresentMemberIds
     }
     
     try {
@@ -341,6 +350,7 @@ export default function CommonWorkAttendance() {
       
       setSuccess(successMsg)
       setOriginalAbsents([...absentMemberIds])
+      setOriginalExemptPresents([...exemptPresentMemberIds])
       setHasChanges(false)
       
       // Reload the work data to get updated information and refresh dropdown
@@ -516,7 +526,10 @@ export default function CommonWorkAttendance() {
                   <Typography><strong>අපේක්ෂිත සාමාජිකයන්:</strong> {currentWork.totalExpectedMembers}</Typography>
                 </Grid>
                 <Grid item xs={12} sm={3}>
-                  <Typography color="success.main"><strong>පැමිණි සාමාජිකයන්:</strong> {currentWork.totalPresentMembers}</Typography>
+                  <Typography color="success.main">
+                    <strong>පැමිණි සාමාජිකයන්:</strong> {currentWork.totalPresentMembers}
+                    {currentWork.exemptPresents?.length > 0 ? ` (නිදහස්: ${currentWork.exemptPresents.length})` : ""}
+                  </Typography>
                 </Grid>
                 <Grid item xs={12} sm={3}>
                   <Typography color="error.main"><strong>නොපැමිණි සාමාජිකයන්:</strong> {currentWork.absents ? currentWork.absents.length : 0}</Typography>
@@ -580,6 +593,7 @@ export default function CommonWorkAttendance() {
             chartName={`${title || 'සාමූහික වැඩ'} - පැමිණීම`}
             saveAttendance={saveAttendance}
             initialAbsents={originalAbsents}
+            initialExemptPresents={originalExemptPresents}
             eventDate={currentWork?.date || selectedDate}
             loading={loading}
             readOnly={!isViceSecretary}

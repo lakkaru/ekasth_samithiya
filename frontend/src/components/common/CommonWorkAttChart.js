@@ -15,6 +15,7 @@ export default function CommonWorkAttChart({
   chartName, 
   saveAttendance, 
   initialAbsents = [], 
+  initialExemptPresents = [],
   eventDate = null,
   loading = false,
   readOnly = false,
@@ -72,18 +73,20 @@ export default function CommonWorkAttChart({
         
         setMemberIdMap(idMap)
         
-        // Initialize attendance based on initialAbsents and member status
+        // Initialize attendance based on initialAbsents, initialExemptPresents, and member status
+        const absentSet = new Set((initialAbsents || []).map(Number))
+        const exemptPresentSet = new Set((initialExemptPresents || []).map(Number))
         const initialAttendance = ids.map(id => {
           const memberInfo = idMap[id]
           if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased) {
             return false // Inactive members are absent
           }
-          // Exempt members and officers per System Settings are automatically present
+          // Exempt members default to unchecked (or loaded from initialExemptPresents)
           if (memberInfo.isCommonWorkExempt) {
-            return true
+            return exemptPresentSet.has(Number(id))
           }
           // Regular members based on initialAbsents
-          return !initialAbsents.includes(id)
+          return !absentSet.has(Number(id))
         })
         setAttendance(initialAttendance)
       }
@@ -92,26 +95,28 @@ export default function CommonWorkAttChart({
     })
   }, [eventDateStr])
 
-  // Update attendance when initialAbsents changes
+  // Update attendance when initialAbsents or initialExemptPresents changes
   useEffect(() => {
     if (memberIds.length > 0 && Object.keys(memberIdMap).length > 0) {
+      const absentSet = new Set((initialAbsents || []).map(Number))
+      const exemptPresentSet = new Set((initialExemptPresents || []).map(Number))
       const updatedAttendance = memberIds.map(id => {
         const memberInfo = memberIdMap[id]
         if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased) {
           return false // Inactive members are absent
         }
-        // Exempt members and officers per System Settings are automatically present
+        // Exempt members based on initialExemptPresents (default unchecked)
         if (isExemptInfo(memberInfo)) {
-          return true
+          return exemptPresentSet.has(Number(id))
         }
         // Regular members based on initialAbsents
-        return !initialAbsents.includes(id)
+        return !absentSet.has(Number(id))
       })
       setAttendance(updatedAttendance)
     }
-  }, [initialAbsents, memberIds, memberIdMap])
+  }, [initialAbsents, initialExemptPresents, memberIds, memberIdMap])
 
-  // Calculate total attendance (checked cells for eligible members only)
+  // Calculate total attendance (checked cells for eligible members, including exempt attendees)
   const eligibleMembersCount = memberIds.filter(id => {
     const memberInfo = memberIdMap[id]
     return memberInfo && !memberInfo.isDeactivated && !memberInfo.isDeceased
@@ -122,14 +127,19 @@ export default function CommonWorkAttChart({
     return value && memberInfo && !memberInfo.isDeactivated && !memberInfo.isDeceased
   }).length
 
-  // Toggle individual checkbox (only for eligible regular members)
+  const exemptPresentCount = attendance.filter((value, index) => {
+    const memberInfo = memberIdMap[memberIds[index]]
+    return value && memberInfo && !memberInfo.isDeactivated && !memberInfo.isDeceased && isExemptInfo(memberInfo)
+  }).length
+
+  // Toggle individual checkbox (for any active member, including exempt members)
   const handleToggle = index => {
     if (readOnly) return
     const memberId = memberIds[index]
     const memberInfo = memberIdMap[memberId]
     
-    // Don't allow toggle for special status members or inactive members
-    if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased || isExemptInfo(memberInfo)) {
+    // Don't allow toggle for inactive members
+    if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased) {
       return
     }
     
@@ -144,7 +154,7 @@ export default function CommonWorkAttChart({
       const memberId = memberIds[index]
       const memberInfo = memberIdMap[memberId]
       
-      // Keep current state for special status members, set to true for regular members
+      // Keep current state for special status/exempt members, set to true for regular members
       if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased || isExemptInfo(memberInfo)) {
         return current
       }
@@ -153,15 +163,14 @@ export default function CommonWorkAttChart({
     setAttendance(updatedAttendance)
   }
 
-  // Uncheck all checkboxes (only for eligible regular members)
+  // Uncheck all checkboxes (clears both regular and exempt active members)
   const handleUncheckAll = () => {
     const updatedAttendance = attendance.map((current, index) => {
       const memberId = memberIds[index]
       const memberInfo = memberIdMap[memberId]
       
-      // Keep current state for special status members, set to false for regular members
-      if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased || isExemptInfo(memberInfo)) {
-        return current
+      if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased) {
+        return false
       }
       return false
     })
@@ -169,22 +178,26 @@ export default function CommonWorkAttChart({
   }
 
   const handleSubmit = () => {
-    // Filter and map attendance to get only absent member IDs (exclude special status members from fines)
-    const absentMemberIds = attendance
-      .map((checked, index) => {
-        const memberId = memberIds[index]
-        const memberInfo = memberIdMap[memberId]
-        
-        // Only include regular members who are absent
-        if (!checked && memberInfo && !memberInfo.isDeactivated && !memberInfo.isDeceased && !isExemptInfo(memberInfo)) {
-          return memberId
-        }
-        return null
-      })
-      .filter(id => id !== null)
+    const absentMemberIds = []
+    const exemptPresentMemberIds = []
 
-    // Pass only the absent member IDs to saveAttendance
-    saveAttendance({ absentMemberIds })
+    attendance.forEach((checked, index) => {
+      const memberId = memberIds[index]
+      const memberInfo = memberIdMap[memberId]
+      if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased) {
+        return
+      }
+      if (isExemptInfo(memberInfo)) {
+        if (checked) {
+          exemptPresentMemberIds.push(memberId)
+        }
+      } else if (!checked) {
+        absentMemberIds.push(memberId)
+      }
+    })
+
+    // Pass fineable absent member IDs and exempt present member IDs separately
+    saveAttendance({ absentMemberIds, exemptPresentMemberIds })
   }
 
   // Generate cells per group with proper status handling
@@ -198,6 +211,7 @@ export default function CommonWorkAttChart({
     let cellStatus = 'inactive' // Default for non-members
     let isEnabled = false
     let isChecked = false
+    let isExempt = false
     
     if (memberInfo) {
       if (memberInfo.isDeactivated) {
@@ -208,18 +222,20 @@ export default function CommonWorkAttChart({
         cellStatus = commonWorkExemptStatuses.includes(memberInfo.status)
           ? memberInfo.status
           : 'officer'
-        isEnabled = false // Disabled but checked
-        isChecked = true
+        isExempt = true
+        isEnabled = true // Markable without fines
+        isChecked = memberIndex >= 0 ? Boolean(attendance[memberIndex]) : false
       } else {
         cellStatus = 'regular'
         isEnabled = true
-        isChecked = memberIndex >= 0 ? attendance[memberIndex] : false
+        isChecked = memberIndex >= 0 ? Boolean(attendance[memberIndex]) : false
       }
     }
     
     return {
       id: cellId,
       status: cellStatus,
+      isExempt: isExempt,
       isEnabled: isEnabled,
       isChecked: isChecked,
     }
@@ -248,6 +264,7 @@ export default function CommonWorkAttChart({
       {/* Total Attendance */}
       <Typography variant="h6" align="center" gutterBottom>
         Total Attendance: {totalAttendance} / {eligibleMembersCount}
+        {exemptPresentCount > 0 ? ` (නිදහස්: ${exemptPresentCount})` : ""}
       </Typography>
 
       {/* Status Color Legend */}
@@ -257,32 +274,28 @@ export default function CommonWorkAttChart({
         </Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, justifyContent: 'center' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 20, height: 20, backgroundColor: '#e0fffa', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#e0fffa', border: '2px solid #ddd', borderRadius: '3px' }}></Box>
             <Typography variant="caption">Present (Regular)</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 20, height: 20, backgroundColor: '#c93330', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
-            <Typography variant="caption">Absent (Regular)</Typography>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#c93330', border: '2px solid #ddd', borderRadius: '3px' }}></Box>
+            <Typography variant="caption">Absent (Regular - Fined)</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 20, height: 20, backgroundColor: '#4caf50', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
-            <Typography variant="caption">Officers (Auto Present)</Typography>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#dcedc8', border: '2px solid #4caf50', borderRadius: '3px' }}></Box>
+            <Typography variant="caption">Present (Exempt / නිදහස්)</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 20, height: 20, backgroundColor: '#2196f3', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
-            <Typography variant="caption">Free Members</Typography>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#e8eaf6', border: '2px solid #3949ab', borderRadius: '3px' }}></Box>
+            <Typography variant="caption">Absent (Exempt - No Fine)</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 20, height: 20, backgroundColor: '#ff9800', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
-            <Typography variant="caption">Attendance Free</Typography>
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 20, height: 20, backgroundColor: '#e0e0e0', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#e0e0e0', border: '2px solid #ddd', borderRadius: '3px' }}></Box>
             <Typography variant="caption">Not Active</Typography>
           </Box>
         </Box>
         <Typography variant="caption" display="block" align="center" sx={{ mt: 1, color: 'text.secondary' }}>
-          Note: Only regular members can receive fines for absence
+          Note: Exempt members (officers, free, attendance-free, paid-free) can be marked for attendance count and are never fined for absence
         </Typography>
       </Box>
 
@@ -321,6 +334,14 @@ export default function CommonWorkAttChart({
               // Define colors based on status
               let backgroundColor = '#e0e0e0' // Default inactive color
               let textColor = '#666'
+              let borderColor = '#ddd'
+              const exemptBorderColors = {
+                officer: '#4caf50',
+                free: '#2196f3',
+                'attendance-free': '#ff9800',
+                'paid-free': '#0288d1',
+                'funeral-free': '#7b1fa2',
+              }
               
               switch(cell.status) {
                 case 'regular':
@@ -328,24 +349,13 @@ export default function CommonWorkAttChart({
                   textColor = cell.isChecked ? '#333' : '#fff'
                   break
                 case 'officer':
-                  backgroundColor = "#4caf50" // Green for officers
-                  textColor = '#fff'
-                  break
                 case 'free':
-                  backgroundColor = "#2196f3" // Blue for free members
-                  textColor = '#fff'
-                  break
                 case 'attendance-free':
-                  backgroundColor = "#ff9800" // Orange for attendance-free
-                  textColor = '#fff'
-                  break
                 case 'paid-free':
-                  backgroundColor = "#0288d1" // Blue for paid-free
-                  textColor = '#fff'
-                  break
                 case 'funeral-free':
-                  backgroundColor = "#7b1fa2" // Purple for funeral-free
-                  textColor = '#fff'
+                  backgroundColor = cell.isChecked ? "#dcedc8" : "#e8eaf6"
+                  textColor = cell.isChecked ? '#1b5e20' : '#3949ab'
+                  borderColor = exemptBorderColors[cell.status] || '#3949ab'
                   break
                 case 'deactivated':
                 case 'deceased':
@@ -364,7 +374,7 @@ export default function CommonWorkAttChart({
                       display: "flex",
                       flexDirection: "column",
                       alignItems: "center",
-                      border: "2px solid #ddd",
+                      border: `2px solid ${borderColor}`,
                       padding: 1,
                       width: 50,
                       height: 50,

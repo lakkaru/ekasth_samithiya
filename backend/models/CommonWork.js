@@ -15,6 +15,10 @@ const CommonWorkSchema = new mongoose.Schema(
       type: [Number], // Array of member IDs who were absent
       default: [],
     },
+    exemptPresents: {
+      type: [Number], // Array of exempt member IDs who attended (never fined if absent)
+      default: [],
+    },
     remarks: {
       type: String,
       default: "",
