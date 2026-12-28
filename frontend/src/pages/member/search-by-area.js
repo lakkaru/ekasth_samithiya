@@ -11,6 +11,7 @@ import {
   IconButton,
   Tooltip,
   CircularProgress,
+  Chip,
 } from "@mui/material"
 import {
   Visibility as VisibilityIcon,
@@ -232,13 +233,10 @@ export default function SearchByArea() {
   }
 
   // Map member data for table display
-  const tableData = members.map(member => ({
-    member_id: member.member_id,
-    name: member.name,
-    mobile: member.mobile || "-",
-    whatsApp: member.whatsApp || "-",
-    address: member.address || "-",
-    status: {
+  const deceasedCount = members.filter(member => Boolean(member.dateOfDeath)).length
+
+  const tableData = members.map(member => {
+    const statusLabel = {
       "regular": "සාමාන්‍ය",
       "funeral-free": "අවමංගල්‍ය වැඩවලින් නිදහස්",
       "attendance-free": "පැමිණීමෙන් නිදහස්",
@@ -246,9 +244,36 @@ export default function SearchByArea() {
       "free": "නිදහස්",
       "suspended": "තාවකාලිකව අත්හිටුවන ලද",
       "canceled": "අවලංගු කරන ලද",
-    }[member.status] || member.status,
-    actions: renderActionButtons(member.member_id, member.name),
-  }))
+    }[member.status] || member.status
+
+    const deathDateStr = member.dateOfDeath
+      ? new Date(member.dateOfDeath).toISOString().slice(0, 10)
+      : null
+
+    return {
+      member_id: member.member_id,
+      name: member.name,
+      mobile: member.mobile || "-",
+      whatsApp: member.whatsApp || "-",
+      address: member.address || "-",
+      status: deathDateStr ? (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
+          <Chip
+            label={`මියගිය (${deathDateStr})`}
+            size="small"
+            color="error"
+            sx={{ fontWeight: 600, fontSize: "0.75rem" }}
+          />
+          <Typography variant="caption" color="text.secondary">
+            {statusLabel}
+          </Typography>
+        </Box>
+      ) : (
+        statusLabel
+      ),
+      actions: renderActionButtons(member.member_id, member.name),
+    }
+  })
 
   return (
     <Layout>
@@ -327,7 +352,7 @@ export default function SearchByArea() {
             <Paper elevation={3} sx={{ padding: "20px" }}>
               <Typography variant="h6" sx={{ marginBottom: "15px" }}>
                 සෙවුම් ප්‍රතිඵල - {selectedArea}
-                {!loading && members.length > 0 && ` (${members.length} දෙනා)`}
+                {!loading && members.length > 0 && ` (${members.length} දෙනා${deceasedCount > 0 ? ` — මියගිය: ${deceasedCount}` : ""})`}
               </Typography>
               
               {loading ? (
