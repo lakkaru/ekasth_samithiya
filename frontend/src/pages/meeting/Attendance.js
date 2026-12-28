@@ -222,20 +222,6 @@ export default function Attendance() {
           මහා සභා පැමිණීම
         </Typography>
 
-        {roles.includes("vice-secretary") && (
-          <Box sx={{ display: "flex", justifyContent: "center", mb: 3 }}>
-            <Button
-              variant="contained"
-              color="secondary"
-              startIcon={<CompareArrowsIcon />}
-              onClick={() => setVerifierOpen(true)}
-              disabled={eligibleMemberIds.length === 0}
-            >
-              Verify & Import from Sheet JSON (NotebookLM)
-            </Button>
-          </Box>
-        )}
-
         {error && (
           <Alert severity="error" sx={{ mb: 2 }}>
             {error}
@@ -325,6 +311,21 @@ export default function Attendance() {
           onMemberIdsLoaded={setEligibleMemberIds}
           importedAttendance={importedAttendance}
           readOnly={!isViceSecretary}
+          afterDateSelector={
+            roles.includes("vice-secretary") ? (
+              <Box sx={{ display: "flex", justifyContent: "center", mb: 2.5 }}>
+                <Button
+                  variant="contained"
+                  color="secondary"
+                  startIcon={<CompareArrowsIcon />}
+                  onClick={() => setVerifierOpen(true)}
+                  disabled={eligibleMemberIds.length === 0}
+                >
+                  Verify & Import from Sheet JSON (NotebookLM)
+                </Button>
+              </Box>
+            ) : null
+          }
         />
 
         {isViceSecretary && (

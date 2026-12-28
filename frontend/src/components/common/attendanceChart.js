@@ -44,6 +44,7 @@ export default function AttendanceChart({
   onMemberIdsLoaded,
   importedAttendance = null,
   readOnly = false,
+  afterDateSelector = null,
 }) {
   const COLUMN_SIZE = 28 // 28 members per printing column
   const [memberIds, setMemberIds] = useState([])
@@ -544,6 +545,8 @@ export default function AttendanceChart({
           )}
         </Box>
       </Paper>
+
+      {afterDateSelector}
 
       {loadingMembers || isFetching ? (
         <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", py: 6, gap: 2 }}>
