@@ -190,8 +190,12 @@ export default function Attendance() {
 //       })
 //   }
 
-  const saveAttendance = async ({ absentMemberIds, selectedDate}) => {
-    const absentData = { date: new Date(selectedDate), absentArray: absentMemberIds }
+  const saveAttendance = async ({ absentMemberIds, exemptPresentMemberIds = [], selectedDate }) => {
+    const absentData = {
+      date: new Date(selectedDate),
+      absentArray: absentMemberIds,
+      exemptPresentArray: exemptPresentMemberIds,
+    }
     
     try {
       setLoading(true)
@@ -248,6 +252,11 @@ export default function Attendance() {
                 <Grid item xs={12} sm={6}>
                   <Typography><strong>නොපැමිණි සාමාජිකයන්:</strong> {currentMeeting.absents?.length || 0}</Typography>
                 </Grid>
+                {(currentMeeting.exemptPresents || []).length > 0 && (
+                  <Grid item xs={12} sm={6}>
+                    <Typography><strong>නිදහස් පැමිණි සාමාජිකයන්:</strong> {currentMeeting.exemptPresents.length}</Typography>
+                  </Grid>
+                )}
                 <Grid item xs={12}>
                   <Typography color="error" sx={{ fontSize: '0.9rem', mt: 1 }}>
                     <strong>මහා සභා දඩ මුදල (අඛණ්ඩ තෙවන නොපැමිණීම):</strong> රු. {fineSettings.meetingAttendanceFine || 500}

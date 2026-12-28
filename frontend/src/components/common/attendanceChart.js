@@ -48,6 +48,7 @@ export default function AttendanceChart({
 }) {
   const COLUMN_SIZE = 28 // 28 members per printing column
   const [memberIds, setMemberIds] = useState([])
+  const [exemptMemberIdSet, setExemptMemberIdSet] = useState(() => new Set())
   const [attendance, setAttendance] = useState([])
   const [selectedDate, setSelectedDate] = useState(dayjs()) // Initialize with today's date
   const [meetingDates, setMeetingDates] = useState([])
@@ -61,6 +62,7 @@ export default function AttendanceChart({
   const [reconciledMismatchIds, setReconciledMismatchIds] = useState(new Set())
   const requestSeqRef = useRef(0)
   const membersReqSeqRef = useRef(0)
+  const exemptMemberIdSetRef = useRef(new Set())
 
   const fetchMeetingDates = useCallback((selectLatest = false) => {
     api
@@ -134,6 +136,9 @@ export default function AttendanceChart({
       .then(response => {
         if (reqId !== membersReqSeqRef.current) return
         const ids = response.data.memberIds || []
+        const exemptSet = new Set((response.data.exemptMemberIds || []).map(Number))
+        exemptMemberIdSetRef.current = exemptSet
+        setExemptMemberIdSet(exemptSet)
         setMemberIds(ids)
         const idMap = {}
         ids.forEach(id => {
@@ -202,11 +207,17 @@ export default function AttendanceChart({
       
       if (meetingData) {
         setExistingMeeting(meetingData)
-        // Update attendance based on existing absent data (normalize to Number for consistent comparisons)
+        // Update attendance based on saved absents (non-exempt) and exemptPresents (exempt)
         const savedAbsentSet = new Set((meetingData.absents || []).map(Number))
-        const updatedAttendance = memberIds.map(memberId => 
-          !savedAbsentSet.has(Number(memberId))
-        )
+        const savedExemptPresentSet = new Set((meetingData.exemptPresents || []).map(Number))
+        const currentExemptSet = exemptMemberIdSetRef.current
+        const updatedAttendance = memberIds.map(memberId => {
+          const numId = Number(memberId)
+          if (currentExemptSet.has(numId)) {
+            return savedExemptPresentSet.has(numId)
+          }
+          return !savedAbsentSet.has(numId)
+        })
         setAttendance(updatedAttendance)
         setMessage({ 
           type: 'info', 
@@ -235,17 +246,29 @@ export default function AttendanceChart({
     }
   }
 
-  // Calculate total attendance (checked cells)
+  // Calculate total attendance (checked cells, including exempt members who attended)
   const totalAttendance = attendance.filter(value => value).length
+  const exemptPresentCount = useMemo(
+    () =>
+      memberIds.filter(
+        (id, index) => exemptMemberIdSet.has(Number(id)) && Boolean(attendance[index])
+      ).length,
+    [memberIds, exemptMemberIdSet, attendance]
+  )
 
   // Detect whether current attendance differs from the saved meeting
   const hasAttendanceChanges = useMemo(() => {
     if (!existingMeeting) return true
     const savedAbsentSet = new Set((existingMeeting.absents || []).map(Number))
-    return memberIds.some(
-      (id, index) => Boolean(attendance[index]) !== !savedAbsentSet.has(Number(id))
-    )
-  }, [existingMeeting, memberIds, attendance])
+    const savedExemptPresentSet = new Set((existingMeeting.exemptPresents || []).map(Number))
+    return memberIds.some((id, index) => {
+      const numId = Number(id)
+      const expected = exemptMemberIdSet.has(numId)
+        ? savedExemptPresentSet.has(numId)
+        : !savedAbsentSet.has(numId)
+      return Boolean(attendance[index]) !== expected
+    })
+  }, [existingMeeting, memberIds, exemptMemberIdSet, attendance])
 
   // Toggle individual checkbox
   const handleToggle = index => {
@@ -301,15 +324,28 @@ export default function AttendanceChart({
     setMessage({ type: '', text: '' })
 
     try {
-      // Filter and map attendance to get only absent member IDs
-      const absentMemberIds = attendance
-        .map((checked, index) => (!checked ? memberIds[index] : null))
-        .filter(id => id !== null)
+      // Partition into absent non-exempt members (fineable) and present exempt members (no fines)
+      const absentMemberIds = []
+      const exemptPresentMemberIds = []
+      const currentExemptSet = exemptMemberIdSetRef.current
+      memberIds.forEach((id, index) => {
+        const numId = Number(id)
+        const isChecked = Boolean(attendance[index])
+        if (currentExemptSet.has(numId)) {
+          if (isChecked) exemptPresentMemberIds.push(numId)
+        } else if (!isChecked) {
+          absentMemberIds.push(numId)
+        }
+      })
 
       const wasExistingMeeting = Boolean(existingMeeting)
 
-      // Pass only the absent member IDs and date to saveAttendance
-      const result = await saveAttendance({ absentMemberIds, selectedDate })
+      // Pass absent non-exempt IDs, present exempt IDs, and date to saveAttendance
+      const result = await saveAttendance({
+        absentMemberIds,
+        exemptPresentMemberIds,
+        selectedDate,
+      })
       
       const actionText = wasExistingMeeting ? 'updated' : 'saved'
       setMessage({ 
@@ -342,10 +378,15 @@ export default function AttendanceChart({
     setMessage({ type: '', text: '' })
   }
 
-  // Get background color based on member fine status
+  // Get background color based on member exemption / fine status
   const getCellBackgroundColor = (cell) => {
     if (!cell.isEnabled) {
-      return "#e0e0e0" // Disabled color
+      return "#e0e0e0" // Disabled / inactive color
+    }
+
+    // Exempt members (free / attendance-free / paid-free / exempt officers) — never fined
+    if (cell.isExempt) {
+      return cell.isChecked ? "#dcedc8" : "#e8eaf6"
     }
     
     // Check if member is fined (show with distinct color)
@@ -364,6 +405,7 @@ export default function AttendanceChart({
   const cells = Array.from({ length: totalCells }, (_, i) => ({
     id: i + 1,
     isEnabled: memberIdMap[i + 1] || false,
+    isExempt: exemptMemberIdSet.has(i + 1),
     isChecked: memberIdMap[i + 1]
       ? attendance[memberIds.indexOf(i + 1)]
       : false,
@@ -377,7 +419,7 @@ export default function AttendanceChart({
       const endId = (i + 1) * COLUMN_SIZE
       const activeMembers = chunkCells.filter(c => c.isEnabled)
       const presentMembers = activeMembers.filter(c => c.isChecked)
-      const absentMembers = activeMembers.filter(c => !c.isChecked)
+      const absentMembers = activeMembers.filter(c => !c.isExempt && !c.isChecked)
       return {
         colIndex: i + 1,
         startId,
@@ -580,6 +622,7 @@ export default function AttendanceChart({
       {/* Total Attendance */}
       <Typography variant="h6" align="center" gutterBottom sx={{ fontWeight: 700 }}>
         Total Attendance: {totalAttendance} / {memberIds.length}
+        {exemptPresentCount > 0 ? ` (නිදහස් පැමිණි: ${exemptPresentCount})` : ""}
       </Typography>
 
       {/* Status Color Legend */}
@@ -595,6 +638,14 @@ export default function AttendanceChart({
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Box sx={{ width: 20, height: 20, backgroundColor: '#FF6600', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
             <Typography variant="caption">Absent</Typography>
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#dcedc8', border: '1px solid #aaa', borderRadius: '3px' }}></Box>
+            <Typography variant="caption">Present (Exempt / නිදහස්)</Typography>
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#e8eaf6', border: '1px solid #aaa', borderRadius: '3px' }}></Box>
+            <Typography variant="caption">Absent (Exempt - No Fine)</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Box sx={{ width: 20, height: 20, backgroundColor: '#ffebcd', border: '1px solid #ddd', borderRadius: '3px' }}></Box>

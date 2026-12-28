@@ -2643,15 +2643,18 @@ exports.getMembersForMeetingAttendance = async (req, res) => {
       .select("member_id status statusHistory paidFreeYears roles dateOfDeath")
       .sort("member_id"); // Sort by member_id
 
-    const memberIds = allActiveMembers
-      .filter((m) => {
-        if (m.dateOfDeath && !continuingSet.has(m.member_id) && new Date(m.dateOfDeath) <= referenceDate) {
-          return false;
-        }
-        return !isMemberExempt(m, meetingExemptStatuses, officerData, referenceDate);
-      })
-      .map((member) => member.member_id);
-    res.status(200).json({ success: true, memberIds: memberIds });
+    const memberIds = [];
+    const exemptMemberIds = [];
+    for (const m of allActiveMembers) {
+      if (m.dateOfDeath && !continuingSet.has(m.member_id) && new Date(m.dateOfDeath) <= referenceDate) {
+        continue;
+      }
+      memberIds.push(m.member_id);
+      if (isMemberExempt(m, meetingExemptStatuses, officerData, referenceDate)) {
+        exemptMemberIds.push(m.member_id);
+      }
+    }
+    res.status(200).json({ success: true, memberIds, exemptMemberIds });
   } catch (error) {
     res.status(500).json({
       success: false,

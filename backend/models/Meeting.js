@@ -12,6 +12,10 @@ const MeetingSchema = new mongoose.Schema(
       type: Array,
       default: [],
     },
+    exemptPresents: {
+      type: [Number],
+      default: [],
+    },
   },
   {
     timestamps: true, // Automatically manage `createdAt` and `updatedAt` fields

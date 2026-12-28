@@ -11,7 +11,7 @@ const {
   isMemberExempt,
 } = require("../utils/settingsHelper");
 
-async function getActiveMemberIds(referenceDate = new Date()) {
+async function getMeetingMemberSets(referenceDate = new Date()) {
   const refDate = referenceDate instanceof Date && !Number.isNaN(referenceDate.getTime())
     ? referenceDate
     : new Date();
@@ -31,15 +31,29 @@ async function getActiveMemberIds(referenceDate = new Date()) {
     .select("member_id status statusHistory paidFreeYears roles dateOfDeath dependents")
     .sort("member_id");
 
-  return members
-    .filter((m) => {
-      if (m.dateOfDeath && new Date(m.dateOfDeath) <= refDate) {
-        const hasLivingDependent = (m.dependents || []).some((d) => d && !d.dateOfDeath);
-        if (!hasLivingDependent) return false;
-      }
-      return !isMemberExempt(m, meetingExemptStatuses, officerData, referenceDate);
-    })
-    .map((member) => member.member_id);
+  const fineableMemberIds = [];
+  const exemptMemberIds = [];
+  const allActiveMemberIds = [];
+
+  for (const m of members) {
+    if (m.dateOfDeath && new Date(m.dateOfDeath) <= refDate) {
+      const hasLivingDependent = (m.dependents || []).some((d) => d && !d.dateOfDeath);
+      if (!hasLivingDependent) continue;
+    }
+    allActiveMemberIds.push(m.member_id);
+    if (isMemberExempt(m, meetingExemptStatuses, officerData, refDate)) {
+      exemptMemberIds.push(m.member_id);
+    } else {
+      fineableMemberIds.push(m.member_id);
+    }
+  }
+
+  return { fineableMemberIds, exemptMemberIds, allActiveMemberIds };
+}
+
+async function getActiveMemberIds(referenceDate = new Date()) {
+  const { fineableMemberIds } = await getMeetingMemberSets(referenceDate);
+  return fineableMemberIds;
 }
 
 async function resetPresentMembers(presentArray) {
@@ -345,13 +359,14 @@ exports.getMeetingByDate = async (req, res) => {
         $gte: startOfDay,
         $lte: endOfDay
       }
-    }).select("date absents _id");
+    }).select("date absents exemptPresents _id");
     
     if (!meeting) {
       return res.status(200).json({ 
         message: "No meeting found for this date",
         meeting: null,
-        absents: []
+        absents: [],
+        exemptPresents: []
       });
     }
     
@@ -360,7 +375,8 @@ exports.getMeetingByDate = async (req, res) => {
       meeting: {
         _id: meeting._id,
         date: meeting.date,
-        absents: meeting.absents || []
+        absents: meeting.absents || [],
+        exemptPresents: meeting.exemptPresents || []
       }
     });
   } catch (error) {
@@ -371,13 +387,22 @@ exports.getMeetingByDate = async (req, res) => {
 
 exports.saveAttendance = async (req, res) => {
   try {
-    const { date, absentArray: rawAbsentArray } = req.body.absentData;
+    const {
+      date,
+      absentArray: rawAbsentArray,
+      exemptPresentArray: rawExemptPresentArray,
+    } = req.body.absentData;
     const selectedDate = new Date(date);
-    const allActiveMembers = await getActiveMemberIds(selectedDate);
-    const activeSet = new Set(allActiveMembers);
+    const { fineableMemberIds, exemptMemberIds } = await getMeetingMemberSets(selectedDate);
+    const fineableSet = new Set(fineableMemberIds);
+    const exemptSet = new Set(exemptMemberIds);
+    // Guarantee exempt members can never enter absents, meetingAbsents, or fines
     const absentArray = Array.from(
-      new Set((rawAbsentArray || []).map(Number).filter((id) => activeSet.has(id)))
+      new Set((rawAbsentArray || []).map(Number).filter((id) => fineableSet.has(id)))
     );
+    const exemptPresentArray = Array.from(
+      new Set((rawExemptPresentArray || []).map(Number).filter((id) => exemptSet.has(id)))
+    ).sort((a, b) => a - b);
 
     // Create date range for the entire day
     const startOfDay = new Date(selectedDate);
@@ -396,17 +421,23 @@ exports.saveAttendance = async (req, res) => {
     let meetingDoc;
     
     if (existingMeeting) {
-      // Get the old absent array to determine which members' attendance changed
+      // Get the old absent & exemptPresent arrays to determine what changed
       const oldAbsentArray = (existingMeeting.absents || []).map(Number);
+      const oldExemptPresents = Array.from(
+        new Set((existingMeeting.exemptPresents || []).map(Number))
+      ).sort((a, b) => a - b);
       
-      // Find members whose attendance status changed
+      // Find non-exempt members whose attendance status changed
       const newlyAbsent = absentArray.filter(id => !oldAbsentArray.includes(id));
       const newlyPresent = oldAbsentArray.filter(id => !absentArray.includes(id));
       const affectedMembers = [...new Set([...newlyAbsent, ...newlyPresent])];
+      const exemptChanged =
+        oldExemptPresents.length !== exemptPresentArray.length ||
+        oldExemptPresents.some((id, idx) => id !== exemptPresentArray[idx]);
       
-      console.log(`Processing ${affectedMembers.length} affected members instead of all members`);
+      console.log(`Processing ${affectedMembers.length} affected members (exemptChanged=${exemptChanged})`);
       
-      if (affectedMembers.length === 0) {
+      if (affectedMembers.length === 0 && !exemptChanged) {
         // No changes in attendance, return early
         return res.status(200).json({ 
           message: "No attendance changes detected.",
@@ -415,30 +446,35 @@ exports.saveAttendance = async (req, res) => {
             _id: existingMeeting._id,
             date: existingMeeting.date,
             absents: existingMeeting.absents || [],
+            exemptPresents: existingMeeting.exemptPresents || [],
           },
         });
       }
 
       // Update existing meeting
       existingMeeting.absents = absentArray;
+      existingMeeting.exemptPresents = exemptPresentArray;
       await existingMeeting.save();
       meetingDoc = existingMeeting;
       
-      // Batched recalculation for affected members only
-      await recalculateAttendanceForMembers(affectedMembers, meetingDoc._id, allActiveMembers);
+      // Only recalculate fines/counts when fineable (non-exempt) attendance changed
+      if (affectedMembers.length > 0) {
+        await recalculateAttendanceForMembers(affectedMembers, meetingDoc._id, fineableMemberIds);
+      }
       
     } else {
       // Create new meeting
       const newMeeting = new Meeting({
         date: selectedDate,
         absents: absentArray,
+        exemptPresents: exemptPresentArray,
       });
       
       await newMeeting.save();
       meetingDoc = newMeeting;
 
-      // Create presentArray by removing absentArray from allActiveMembers
-      const presentArray = allActiveMembers.filter(
+      // Create presentArray strictly from fineable (non-exempt) members
+      const presentArray = fineableMemberIds.filter(
         (memberId) => !absentArray.includes(memberId)
       );
 
@@ -459,6 +495,7 @@ exports.saveAttendance = async (req, res) => {
         _id: meetingDoc._id,
         date: meetingDoc.date,
         absents: meetingDoc.absents || [],
+        exemptPresents: meetingDoc.exemptPresents || [],
       },
     });
   } catch (error) {
