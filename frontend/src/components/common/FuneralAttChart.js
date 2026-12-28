@@ -43,6 +43,7 @@ export default function FuneralAttChart({
   chartName,
   saveAttendance,
   initialAbsents = [],
+  initialExemptPresents = [],
   deceasedArea = "",
   eventDate = null,
   loading = false,
@@ -53,6 +54,7 @@ export default function FuneralAttChart({
 }) {
   const [memberIds, setMemberIds] = useState([])
   const [membersWithStatus, setMembersWithStatus] = useState([])
+  const [exemptMemberIdSet, setExemptMemberIdSet] = useState(() => new Set())
   const [attendance, setAttendance] = useState([])
   const [memberIdMap, setMemberIdMap] = useState({}) // Map for quick lookup
   const [statusMap, setStatusMap] = useState({}) // Map for member statuses
@@ -154,42 +156,68 @@ export default function FuneralAttChart({
       response => {
         const ids = response.data.memberIds || []
         const membersWithStatusData = response.data.membersWithStatus || []
+        const exemptList = Array.isArray(response.data.exemptMemberIds)
+          ? response.data.exemptMemberIds
+          : membersWithStatusData
+              .filter(member => member.isExempt || member.showStatus)
+              .map(member => member.member_id)
+        const exemptSet = new Set(exemptList.map(Number))
         
         setMemberIds(ids)
         setMembersWithStatus(membersWithStatusData)
+        setExemptMemberIdSet(exemptSet)
         
         const idMap = {}
-        const statusMap = {}
+        const nextStatusMap = {}
         
         ids.forEach(id => {
           idMap[id] = true // Mark valid member IDs
         })
         
         membersWithStatusData.forEach(member => {
-          statusMap[member.member_id] = {
+          const isExempt = Boolean(member.isExempt ?? member.showStatus)
+          nextStatusMap[member.member_id] = {
             status: member.status,
-            showStatus: member.showStatus
+            showStatus: Boolean(member.showStatus),
+            isExempt,
+            isOfficer: Boolean(member.isOfficer),
           }
         })
         
         setMemberIdMap(idMap)
-        setStatusMap(statusMap)
+        setStatusMap(nextStatusMap)
         
-        // Initialize attendance based on initialAbsents
-        const initialAttendance = ids.map(id => !initialAbsents.includes(id))
+        // Initialize attendance: regular from initialAbsents, exempt from initialExemptPresents (default unchecked)
+        const absentSet = new Set((initialAbsents || []).map(Number))
+        const exemptPresentSet = new Set((initialExemptPresents || []).map(Number))
+        const initialAttendance = ids.map(id => {
+          const numId = Number(id)
+          if (exemptSet.has(numId)) {
+            return exemptPresentSet.has(numId)
+          }
+          return !absentSet.has(numId)
+        })
         setAttendance(initialAttendance)
       }
     )
   }, [deceasedArea, eventDateStr])
 
-  // Update attendance when initialAbsents changes
+  // Update attendance when initialAbsents, initialExemptPresents, or member list changes
   useEffect(() => {
     if (memberIds.length > 0) {
-      const updatedAttendance = memberIds.map(id => !initialAbsents.includes(id))
+      const absentSet = new Set((initialAbsents || []).map(Number))
+      const exemptPresentSet = new Set((initialExemptPresents || []).map(Number))
+      const updatedAttendance = memberIds.map(id => {
+        const numId = Number(id)
+        if (exemptMemberIdSet.has(numId)) {
+          return exemptPresentSet.has(numId)
+        }
+        return !absentSet.has(numId)
+      })
       setAttendance(updatedAttendance)
       setImportNotice("")
     }
-  }, [initialAbsents, memberIds])
+  }, [initialAbsents, initialExemptPresents, memberIds, exemptMemberIdSet])
 
   // Notify parent about loaded members and active column ranges
   useEffect(() => {
@@ -203,18 +231,12 @@ export default function FuneralAttChart({
     }
   }, [memberIds, membersWithStatus, customRanges])
 
-  // Apply imported attendance from NotebookLM JSON verifier (preserving exempt/disabled cells)
+  // Apply imported attendance from NotebookLM JSON verifier (includes exempt members)
   useEffect(() => {
     if (!importedAttendance || memberIds.length === 0) return
 
-    const presentSet = new Set(importedAttendance.presentIds || [])
-    setAttendance(prev =>
-      memberIds.map((id, idx) => {
-        const st = statusMap[id]
-        const isDisabled = Boolean(st && st.showStatus)
-        return isDisabled ? prev[idx] : presentSet.has(id)
-      })
-    )
+    const presentSet = new Set((importedAttendance.presentIds || []).map(Number))
+    setAttendance(memberIds.map(id => presentSet.has(Number(id))))
     const summary = importedAttendance.summary || {}
     setImportNotice(
       `Imported funeral attendance loaded (${summary.presentCount ?? presentSet.size} present, ${summary.absentCount ?? 0} absent). Review and click "පැමිණීම සුරකින්න" to save.`
@@ -227,6 +249,22 @@ export default function FuneralAttChart({
     setFinedMemberIds(finedIds)
   }, [finedMembers])
 
+  const getExemptBorderColor = (cell) => {
+    if (cell.memberStatus?.isOfficer) return "#4caf50"
+    switch (cell.memberStatus?.status) {
+      case 'free':
+        return "#2196f3"
+      case 'attendance-free':
+        return "#ff9800"
+      case 'paid-free':
+        return "#0288d1"
+      case 'funeral-free':
+        return "#7b1fa2"
+      default:
+        return "#3949ab"
+    }
+  }
+
   // Get background color based on member status
   const getCellBackgroundColor = (cell) => {
     if (!cell.isEnabled) {
@@ -238,37 +276,23 @@ export default function FuneralAttChart({
       return cell.isChecked ? "#ffebcd" : "#8B0000" // Light orange for present fined, dark red for absent fined
     }
     
-    // Check if member has special status that should be shown
-    if (cell.memberStatus && cell.memberStatus.showStatus) {
-      if (cell.memberStatus.status === 'attendance-free') {
-        return "#fff3cd" // Light yellow for attendance-free
-      } else if (cell.memberStatus.status === 'free') {
-        return "#e6f3ff" // Light blue for free
-      } else if (cell.memberStatus.status === 'paid-free') {
-        return "#e0f7fa" // Light cyan for paid-free
-      } else if (cell.memberStatus.status === 'funeral-free') {
-        return "#f3e5f5" // Light purple for funeral-free
-      }
+    // Exempt members are markable: light green when present, light indigo when absent (no fine)
+    if (cell.isExempt) {
+      return cell.isChecked ? "#dcedc8" : "#e8eaf6"
     }
     
     // Normal active members
     return cell.isChecked ? "#e0fffa" : "#FF6600" // Present and Absent colors
   }
 
-  // Check if cell should be disabled (non-editable)
-  const isCellDisabled = (cell) => {
-    if (!cell.isEnabled) return true // Already disabled member
-    
-    // Disable cells for exempt members per System Settings
-    if (cell.memberStatus && cell.memberStatus.showStatus) {
-      return true
-    }
-    
-    return false // Active members are editable
-  }
+  // Only inactive / non-existent cells are disabled; exempt members are editable without fines
+  const isCellDisabled = (cell) => !cell.isEnabled
 
-  // Calculate total attendance (checked cells)
+  // Calculate total attendance (checked cells, including exempt attendees)
   const totalAttendance = attendance.filter(value => value).length
+  const exemptPresentCount = memberIds.filter(
+    (id, index) => exemptMemberIdSet.has(Number(id)) && Boolean(attendance[index])
+  ).length
 
   // Toggle individual checkbox
   const handleToggle = index => {
@@ -278,56 +302,43 @@ export default function FuneralAttChart({
     setAttendance(updatedAttendance)
   }
 
-  // Check all checkboxes (only for enabled and editable cells)
+  // Check all checkboxes (regular active members only; leaves exempt members unchanged)
   const handleCheckAll = () => {
-    setAttendance(attendance.map((_, index) => {
-      const memberId = memberIds[index];
-      const memberStatus = statusMap[memberId];
-      const isDisabled = Boolean(memberStatus && memberStatus.showStatus);
-      
-      return memberIdMap[memberId] && !isDisabled; // Only check enabled, non-disabled cells
-    }));
+    setAttendance(prev =>
+      prev.map((current, index) => {
+        const memberId = memberIds[index]
+        if (!memberIdMap[memberId]) return false
+        if (exemptMemberIdSet.has(Number(memberId))) return current
+        return true
+      })
+    )
   }
 
-  // Uncheck all checkboxes (only for enabled and editable cells)
+  // Uncheck all checkboxes (clears both regular and exempt active members)
   const handleUncheckAll = () => {
-    setAttendance(attendance.map((_, index) => {
-      const memberId = memberIds[index];
-      const memberStatus = statusMap[memberId];
-      const isDisabled = Boolean(memberStatus && memberStatus.showStatus);
-      
-      return isDisabled ? attendance[index] : false; // Keep disabled cells unchanged, uncheck others
-    }));
+    setAttendance(attendance.map(() => false))
   }
 
-  // Check all checkboxes in a specific printing column
+  // Check all checkboxes in a specific printing column (regular members only)
   const handleCheckColumn = (startId, endId) => {
     setAttendance(prev => {
       const next = [...prev]
       memberIds.forEach((id, idx) => {
-        if (id >= startId && id <= endId) {
-          const memberStatus = statusMap[id]
-          const isDisabled = Boolean(memberStatus && memberStatus.showStatus)
-          if (memberIdMap[id] && !isDisabled) {
-            next[idx] = true
-          }
+        if (id >= startId && id <= endId && memberIdMap[id] && !exemptMemberIdSet.has(Number(id))) {
+          next[idx] = true
         }
       })
       return next
     })
   }
 
-  // Uncheck all checkboxes in a specific printing column
+  // Uncheck all checkboxes in a specific printing column (both regular and exempt)
   const handleUncheckColumn = (startId, endId) => {
     setAttendance(prev => {
       const next = [...prev]
       memberIds.forEach((id, idx) => {
         if (id >= startId && id <= endId) {
-          const memberStatus = statusMap[id]
-          const isDisabled = Boolean(memberStatus && memberStatus.showStatus)
-          if (!isDisabled) {
-            next[idx] = false
-          }
+          next[idx] = false
         }
       })
       return next
@@ -335,12 +346,21 @@ export default function FuneralAttChart({
   }
 
   const handleSubmit = () => {
-    const absentMemberIds = attendance
-      .map((checked, index) => (!checked ? memberIds[index] : null))
-      .filter(id => id !== null)
+    const absentMemberIds = []
+    const exemptPresentMemberIds = []
+
+    attendance.forEach((checked, index) => {
+      const memberId = memberIds[index]
+      if (!memberIdMap[memberId]) return
+      if (exemptMemberIdSet.has(Number(memberId))) {
+        if (checked) exemptPresentMemberIds.push(memberId)
+      } else if (!checked) {
+        absentMemberIds.push(memberId)
+      }
+    })
 
     setImportNotice("")
-    saveAttendance({ absentMemberIds })
+    saveAttendance({ absentMemberIds, exemptPresentMemberIds })
   }
 
   // Generate fine-tuned cells grouped into exact printing column ranges
@@ -367,21 +387,27 @@ export default function FuneralAttChart({
   const lastRange = funeralRanges[funeralRanges.length - 1]
   const totalCells = Math.max(lastRange ? lastRange.endId : 300, maxMemberId)
 
-  const cells = Array.from({ length: totalCells }, (_, i) => ({
-    id: i + 1,
-    isEnabled: memberIdMap[i + 1] || false,
-    isChecked: memberIdMap[i + 1]
-      ? attendance[memberIds.indexOf(i + 1)]
-      : false,
-    memberStatus: statusMap[i + 1] || null,
-  }))
+  const cells = Array.from({ length: totalCells }, (_, i) => {
+    const cellId = i + 1
+    const isEnabled = Boolean(memberIdMap[cellId])
+    const memberIndex = isEnabled ? memberIds.indexOf(cellId) : -1
+    const memberStatus = statusMap[cellId] || null
+    const isExempt = isEnabled && exemptMemberIdSet.has(cellId)
+    return {
+      id: cellId,
+      isEnabled,
+      isExempt,
+      isChecked: memberIndex >= 0 ? Boolean(attendance[memberIndex]) : false,
+      memberStatus,
+    }
+  })
 
   const columnChunks = funeralRanges
     .map((range, i) => {
       const chunkCells = cells.slice(range.startId - 1, range.endId)
-      const activeMembers = chunkCells.filter(c => c.isEnabled && !isCellDisabled(c))
-      const presentMembers = activeMembers.filter(c => c.isChecked)
-      const absentMembers = activeMembers.filter(c => !c.isChecked)
+      const allActive = chunkCells.filter(c => c.isEnabled)
+      const presentMembers = allActive.filter(c => c.isChecked)
+      const absentMembers = allActive.filter(c => !c.isExempt && !c.isChecked)
       return {
         colIndex: i + 1,
         pageIndex: Math.floor(i / 2) + 1,
@@ -389,7 +415,7 @@ export default function FuneralAttChart({
         startId: range.startId,
         endId: range.endId,
         cells: chunkCells,
-        activeCount: activeMembers.length,
+        activeCount: allActive.length,
         presentCount: presentMembers.length,
         absentCount: absentMembers.length,
       }
@@ -414,6 +440,7 @@ export default function FuneralAttChart({
       {/* Total Attendance */}
       <Typography variant="h6" align="center" gutterBottom sx={{ fontWeight: 700 }}>
         Total Attendance: {totalAttendance} / {memberIds.length}
+        {exemptPresentCount > 0 ? ` (නිදහස්: ${exemptPresentCount})` : ""}
       </Typography>
 
       {importNotice && (
@@ -429,32 +456,32 @@ export default function FuneralAttChart({
         </Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, justifyContent: 'center' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 20, height: 20, backgroundColor: '#e0fffa', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
-            <Typography variant="caption">Present</Typography>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#e0fffa', border: '2px solid #ddd', borderRadius: '3px' }}></Box>
+            <Typography variant="caption">Present (Regular)</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 20, height: 20, backgroundColor: '#FF6600', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
-            <Typography variant="caption">Absent</Typography>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#FF6600', border: '2px solid #ddd', borderRadius: '3px' }}></Box>
+            <Typography variant="caption">Absent (Regular)</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 20, height: 20, backgroundColor: '#ffebcd', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#ffebcd', border: '2px solid #ddd', borderRadius: '3px' }}></Box>
             <Typography variant="caption">Present (Fined)</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 20, height: 20, backgroundColor: '#8B0000', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#8B0000', border: '2px solid #ddd', borderRadius: '3px' }}></Box>
             <Typography variant="caption">Absent (Fined)</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 20, height: 20, backgroundColor: '#fff3cd', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
-            <Typography variant="caption">Attendance-Free</Typography>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#dcedc8', border: '2px solid #4caf50', borderRadius: '3px' }}></Box>
+            <Typography variant="caption">Present (Exempt / නිදහස්)</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 20, height: 20, backgroundColor: '#e6f3ff', border: '1px solid #ddd', borderRadius: '3px' }}></Box>
-            <Typography variant="caption">Free</Typography>
+            <Box sx={{ width: 20, height: 20, backgroundColor: '#e8eaf6', border: '2px solid #3949ab', borderRadius: '3px' }}></Box>
+            <Typography variant="caption">Absent (Exempt - No Fine)</Typography>
           </Box>
         </Box>
         <Typography variant="caption" display="block" align="center" sx={{ mt: 1, color: 'text.secondary' }}>
-          Note: Attendance-Free and Free members are non-editable and exempt from fines.<br/>
+          Note: Exempt members can be marked for attendance count and are never fined for absence.<br/>
           Fined members are shown with special colors to indicate their current fine status.
         </Typography>
       </Box>
@@ -595,6 +622,16 @@ export default function FuneralAttChart({
               <Grid2 container spacing={1} justifyContent="flex-start">
                 {chunk.cells.map(cell => {
                   const isLastInCol = cell.id === chunk.endId
+                  const borderColor = isLastInCol
+                    ? "#1976d2"
+                    : cell.isExempt
+                      ? getExemptBorderColor(cell)
+                      : "#ddd"
+                  const labelColor = isLastInCol
+                    ? "#1565c0"
+                    : cell.isExempt
+                      ? (cell.isChecked ? "#1b5e20" : "#3949ab")
+                      : "inherit"
                   return (
                     <Grid2 key={cell.id}>
                       <Box
@@ -602,7 +639,7 @@ export default function FuneralAttChart({
                           display: "flex",
                           flexDirection: "column",
                           alignItems: "center",
-                          border: isLastInCol ? "2px solid #1976d2" : "2px solid #ddd",
+                          border: `2px solid ${borderColor}`,
                           padding: 0.5,
                           width: 48,
                           height: 52,
@@ -618,7 +655,7 @@ export default function FuneralAttChart({
                             marginBottom: 0.2,
                             fontWeight: isLastInCol ? 800 : 500,
                             fontSize: '0.8rem',
-                            color: isLastInCol ? '#1565c0' : 'inherit'
+                            color: labelColor
                           }}
                         >
                           {cell.id}

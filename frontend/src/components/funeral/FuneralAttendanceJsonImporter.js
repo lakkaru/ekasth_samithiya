@@ -48,8 +48,8 @@ Each A4 page has TWO side-by-side 4-column tables:
 
 Instructions:
 - Read the LEFT table top-to-bottom, then the RIGHT table top-to-bottom.
-- Include ONLY member IDs that have a handwritten tick (✓), slash, or "1" in the ✓ column.
-- Ignore grayed-out rows and pre-printed Sinhala labels ("නිදහස්", "පැ.නිදහස්", "මු.නිදහස්", "නිලධාරී") and blank rows.
+- Include ONLY member IDs that have a handwritten tick (✓), slash, or "1" in the ✓ column (including grayed-out/exempt rows if they have a handwritten tick).
+- Ignore blank rows and pre-printed Sinhala labels ("නිදහස්", "පැ.නිදහස්", "මු.නිදහස්", "නිලධාරී") when there is no handwritten tick.
 - If there is a handwritten "පැමිණීම (Count)" at the bottom of the left/right columns, include them under "column_counts" (otherwise use null).
 
 Return ONLY JSON in this exact format:
@@ -378,10 +378,11 @@ export default function FuneralAttendanceJsonImporter({
               <Grid item xs={6} sm={3}>
                 <Paper variant="outlined" sx={{ p: 1.5, textAlign: "center", bgcolor: "#e3f2fd" }}>
                   <Typography variant="caption" color="text.secondary">
-                    Exempt / Ignored
+                    Exempt Present
                   </Typography>
                   <Typography variant="h5" sx={{ fontWeight: 800, color: "#1565c0" }}>
-                    {validation.summary.exemptCount} ({validation.summary.ignoredCount} ignored)
+                    {validation.summary.exemptPresentCount ?? 0} / {validation.summary.exemptCount}
+                    {validation.summary.ignoredCount > 0 ? ` (${validation.summary.ignoredCount} ignored)` : ""}
                   </Typography>
                 </Paper>
               </Grid>

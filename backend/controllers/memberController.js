@@ -2537,10 +2537,12 @@ exports.getMemberIdsForFuneralAttendance = async (req, res) => {
   try {
     const targetArea = req.query.area ? String(req.query.area).trim() : null;
     const referenceDate = parseReferenceDate(req.query.date);
-    const [{ funeralAttendanceExemptStatuses }, adminDoc] = await Promise.all([
+    const [{ funeralAttendanceExemptStatuses }, adminDoc, continuingMemberIds] = await Promise.all([
       getExemptionSettings(),
       getAdminForYear(referenceDate.getFullYear()),
+      getDeceasedMembersWithLivingDependents(),
     ]);
+    const continuingSet = new Set(continuingMemberIds);
     const officerData = getExemptOfficerData(
       adminDoc,
       funeralAttendanceExemptStatuses,
@@ -2553,27 +2555,44 @@ exports.getMemberIdsForFuneralAttendance = async (req, res) => {
         { deactivated_at: null },
       ],
     })
-      .select("member_id status statusHistory paidFreeYears roles")
+      .select("member_id status statusHistory paidFreeYears roles dateOfDeath")
       .sort("member_id"); // Sort by member_id
 
-    const members = allActiveMembers.filter(
-      (m) => !isMemberExempt(m, funeralAttendanceExemptStatuses, officerData, referenceDate)
-    );
+    const memberIds = [];
+    const exemptMemberIds = [];
+    const membersWithStatus = [];
+    const refYear = referenceDate.getFullYear();
 
-    // Create both the simple array for backward compatibility and detailed array with status
-    const memberIds = members.map((member) => member.member_id);
-    const membersWithStatus = members.map((member) => {
-      const effectiveStatus = getStatusForDate(member, referenceDate);
-      return {
-        member_id: member.member_id,
-        status: effectiveStatus || 'active',
-        showStatus: funeralAttendanceExemptStatuses.includes(effectiveStatus),
-      };
-    });
+    for (const m of allActiveMembers) {
+      if (m.dateOfDeath && !continuingSet.has(m.member_id) && new Date(m.dateOfDeath) <= referenceDate) {
+        continue;
+      }
+
+      const effectiveStatus = getStatusForDate(m, referenceDate) || 'active';
+      const isExempt = isMemberExempt(m, funeralAttendanceExemptStatuses, officerData, referenceDate);
+      const isPaidFreeRefYear = isMemberPaidFreeForYear(m, refYear);
+      const isStatusExempt =
+        (funeralAttendanceExemptStatuses.includes('paid-free') && isPaidFreeRefYear) ||
+        Boolean(effectiveStatus !== 'paid-free' && funeralAttendanceExemptStatuses.includes(effectiveStatus));
+      const isOfficerExempt = isExempt && !isStatusExempt;
+
+      memberIds.push(m.member_id);
+      if (isExempt) {
+        exemptMemberIds.push(m.member_id);
+      }
+      membersWithStatus.push({
+        member_id: m.member_id,
+        status: effectiveStatus,
+        isExempt,
+        isOfficer: isOfficerExempt,
+        showStatus: isExempt,
+      });
+    }
 
     res.status(200).json({
       success: true,
       memberIds: memberIds, // Keep for backward compatibility
+      exemptMemberIds: exemptMemberIds,
       membersWithStatus: membersWithStatus // New detailed format
     });
   } catch (error) {

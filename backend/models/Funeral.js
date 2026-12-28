@@ -53,6 +53,10 @@ const FuneralSchema = new mongoose.Schema(
       type: Array,
       default: []
     },
+    exemptEventPresents: {
+      type: [Number], // Exempt member IDs who attended the funeral event (never fined if absent)
+      default: [],
+    },
     extraDueMembers: {
       type: Array,
       default: []

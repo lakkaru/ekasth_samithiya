@@ -54,6 +54,7 @@ export default function FuneralAttendance() {
   const [selectedFuneralId, setSelectedFuneralId] = useState("")
   const [currentFuneral, setCurrentFuneral] = useState(null)
   const [originalAbsents, setOriginalAbsents] = useState([])
+  const [originalExemptPresents, setOriginalExemptPresents] = useState([])
   const [finedMembers, setFinedMembers] = useState([])
 
   // UI states
@@ -133,6 +134,7 @@ export default function FuneralAttendance() {
   const clearFuneralDetails = () => {
     setCurrentFuneral(null)
     setOriginalAbsents([])
+    setOriginalExemptPresents([])
     setFinedMembers([])
     setImportedAttendance(null)
     setSkipAttendanceFines(false)
@@ -151,6 +153,7 @@ export default function FuneralAttendance() {
       const funeral = response.data.funeral
       setCurrentFuneral(funeral)
       setOriginalAbsents([...(funeral.eventAbsents || [])])
+      setOriginalExemptPresents([...(funeral.exemptEventPresents || [])])
       const skipFlag = Boolean(funeral.skipAttendanceFines)
       const exemptList = Array.from(
         new Set((funeral.fineExemptAbsents || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))
@@ -193,18 +196,21 @@ export default function FuneralAttendance() {
     }
   }
 
-  const saveAttendance = async ({ absentMemberIds }) => {
+  const saveAttendance = async ({ absentMemberIds, exemptPresentMemberIds = [] }) => {
     if (!selectedFuneralId) {
       setError("අවමංගල්‍ය උත්සවයක් තෝරන්න")
       return
     }
 
     // Check if there are changes (copy arrays before sorting to avoid state mutation)
-    const currentAbsents = [...absentMemberIds].sort((a, b) => a - b)
-    const originalAbsentsSorted = [...originalAbsents].sort((a, b) => a - b)
+    const currentAbsents = [...absentMemberIds].map(Number).sort((a, b) => a - b)
+    const originalAbsentsSorted = [...originalAbsents].map(Number).sort((a, b) => a - b)
+    const currentExemptPresents = [...exemptPresentMemberIds].map(Number).sort((a, b) => a - b)
+    const originalExemptPresentsSorted = [...originalExemptPresents].map(Number).sort((a, b) => a - b)
     const parsedExemptIds = parseExemptMemberIds(fineExemptInput)
     const hasActualChanges =
       JSON.stringify(currentAbsents) !== JSON.stringify(originalAbsentsSorted) ||
+      JSON.stringify(currentExemptPresents) !== JSON.stringify(originalExemptPresentsSorted) ||
       skipAttendanceFines !== originalSkipAttendanceFines ||
       JSON.stringify(parsedExemptIds) !== JSON.stringify(originalFineExemptAbsents)
 
@@ -220,6 +226,7 @@ export default function FuneralAttendance() {
     const absentData = {
       funeral_id: selectedFuneralId,
       absentArray: absentMemberIds,
+      exemptPresentArray: exemptPresentMemberIds,
       skipAttendanceFines,
       fineExemptAbsents: parsedExemptIds
     }
@@ -252,6 +259,7 @@ export default function FuneralAttendance() {
 
       setSuccess(successMsg)
       setOriginalAbsents([...absentMemberIds])
+      setOriginalExemptPresents([...exemptPresentMemberIds])
       setOriginalSkipAttendanceFines(skipAttendanceFines)
       setOriginalFineExemptAbsents(parsedExemptIds)
 
@@ -265,6 +273,7 @@ export default function FuneralAttendance() {
       setCurrentFuneral(prev => ({
         ...prev,
         eventAbsents: absentMemberIds,
+        exemptEventPresents: exemptPresentMemberIds,
         skipAttendanceFines,
         fineExemptAbsents: parsedExemptIds
       }))
@@ -480,6 +489,11 @@ export default function FuneralAttendance() {
                 </Grid>
                 <Grid item xs={12}>
                   <Typography><strong>මුළු නොපැමිණි සාමාජිකයන්:</strong> {calculateFineEligibleAbsents().totalAbsents}</Typography>
+                  {currentFuneral.exemptEventPresents?.length > 0 && (
+                    <Typography color="success.main" sx={{ mt: 0.5 }}>
+                      <strong>පැමිණි නිදහස් සාමාජිකයන්:</strong> {currentFuneral.exemptEventPresents.length}
+                    </Typography>
+                  )}
                   <Typography color="error" sx={{ fontSize: '0.9rem', mt: 1 }}>
                     <strong>දඩ මුදල (එක් අයෙකු සඳහා):</strong> රු. {process.env.GATSBY_FUNERAL_ATTENDANCE_FINE_VALUE || 100}
                   </Typography>
@@ -598,6 +612,7 @@ export default function FuneralAttendance() {
               chartName={"Funeral Attendance"}
               saveAttendance={saveAttendance}
               initialAbsents={originalAbsents}
+              initialExemptPresents={originalExemptPresents}
               funeralId={selectedFuneralId}
               deceasedArea={currentFuneral?.member_id?.area || ""}
               eventDate={currentFuneral?.date || null}

@@ -74,22 +74,24 @@ export function validateFuneralAttendanceImport({
   const exemptSet = new Set()
 
   membersWithStatus.forEach((member) => {
-    if (member.showStatus) {
+    if (member.isExempt || member.showStatus) {
       exemptSet.add(member.member_id)
     }
   })
 
-  const editableIds = allMemberIds.filter((id) => !exemptSet.has(id))
-  const editableSet = new Set(editableIds)
+  const regularIds = allMemberIds.filter((id) => !exemptSet.has(id))
 
   const uniqueImported = Array.from(new Set(importedIds)).sort((a, b) => a - b)
 
-  const validPresentIds = uniqueImported.filter((id) => editableSet.has(id))
-  const exemptIgnoredIds = uniqueImported.filter((id) => exemptSet.has(id))
+  // Accept all active members (both regular and exempt) as valid attendees
+  const validPresentIds = uniqueImported.filter((id) => allSet.has(id))
+  const exemptPresentIds = validPresentIds.filter((id) => exemptSet.has(id))
+  const exemptIgnoredIds = []
   const unknownIgnoredIds = uniqueImported.filter((id) => !allSet.has(id))
 
   const validPresentSet = new Set(validPresentIds)
-  const absentIds = editableIds.filter((id) => !validPresentSet.has(id))
+  // Only regular (non-exempt) members are counted as absent / fineable
+  const absentIds = regularIds.filter((id) => !validPresentSet.has(id))
 
   // Detect missing 100-ID pages and out-of-range IDs
   const maxId = allMemberIds.length > 0 ? Math.max(...allMemberIds) : 0
@@ -99,7 +101,7 @@ export function validateFuneralAttendanceImport({
   for (let p = 0; p < totalPages; p++) {
     const startId = p * FUNERAL_SHEET_PAGE_SIZE + 1
     const endId = (p + 1) * FUNERAL_SHEET_PAGE_SIZE
-    const hasEditableInRange = editableIds.some((id) => id >= startId && id <= endId)
+    const hasEditableInRange = allMemberIds.some((id) => id >= startId && id <= endId)
     if (!hasEditableInRange) continue
 
     if (pagesMeta) {
@@ -142,14 +144,6 @@ export function validateFuneralAttendanceImport({
     })
   }
 
-  if (exemptIgnoredIds.length > 0) {
-    warnings.push({
-      type: "EXEMPT_IDS_IGNORED",
-      ids: exemptIgnoredIds,
-      message: `Ignored ${exemptIgnoredIds.length} exempt (free / attendance-free / paid-free) member ID(s): ${exemptIgnoredIds.join(", ")}`,
-    })
-  }
-
   if (unknownIgnoredIds.length > 0) {
     warnings.push({
       type: "UNKNOWN_IDS_IGNORED",
@@ -162,9 +156,9 @@ export function validateFuneralAttendanceImport({
   const columnSummaries = columnRanges.map((range, idx) => {
     const startId = Number(range.startId)
     const endId = Number(range.endId)
-    const activeCount = editableIds.filter((id) => id >= startId && id <= endId).length
+    const activeCount = allMemberIds.filter((id) => id >= startId && id <= endId).length
     const presentCount = validPresentIds.filter((id) => id >= startId && id <= endId).length
-    const absentCount = activeCount - presentCount
+    const absentCount = absentIds.filter((id) => id >= startId && id <= endId).length
 
     const rawExpected = expectedColumnCounts ? expectedColumnCounts[idx] : null
     const expectedCount =
@@ -203,11 +197,12 @@ export function validateFuneralAttendanceImport({
   return {
     summary: {
       totalAll: allMemberIds.length,
-      totalEditable: editableIds.length,
+      totalEditable: allMemberIds.length,
       presentCount: validPresentIds.length,
       absentCount: absentIds.length,
       exemptCount: exemptSet.size,
-      ignoredCount: exemptIgnoredIds.length + unknownIgnoredIds.length,
+      exemptPresentCount: exemptPresentIds.length,
+      ignoredCount: unknownIgnoredIds.length,
     },
     warnings,
     hasMissingPages: missingPageRanges.length > 0,

@@ -2,6 +2,7 @@ const jwt = require("jsonwebtoken"); // For decoding and verifying JWT tokens
 const bcrypt = require("bcrypt");
 const Funeral = require("../models/Funeral");
 const Member = require("../models/Member");
+require("../models/Dependent");
 const { getFineSettings, getExemptionSettings, getExemptOfficerData, isMemberExempt } = require('../utils/settingsHelper');
 const { getAdminForYear } = require('../utils/adminHelper');
 const { Admin } = require("../models/Admin");
@@ -175,7 +176,7 @@ exports.updateFuneralAbsents = async (req, res) => {
     const fineSettings = await getFineSettings();
     const funeralAttendanceFine = fineSettings.funeralAttendanceFine;
     
-    const { funeral_id, absentArray } = req.body.absentData;
+    const { funeral_id, absentArray, exemptPresentArray } = req.body.absentData;
     
     console.log(`[updateFuneralAbsents] Called for funeral ${funeral_id}`);
     console.log(`[updateFuneralAbsents] Received absentArray length: ${absentArray?.length}, types:`, absentArray?.slice(0, 5).map(id => typeof id));
@@ -193,6 +194,37 @@ exports.updateFuneralAbsents = async (req, res) => {
     
     // Get the deceased member's area for area admin exclusion
     const deceasedMemberArea = currentFuneral.member_id?.area;
+
+    // Resolve exempt members as of the funeral date and area (never stored in eventAbsents or fined)
+    const funeralRefDate = currentFuneral.date ? new Date(currentFuneral.date) : new Date();
+    const funeralYear = funeralRefDate.getFullYear();
+    const [{ funeralAttendanceExemptStatuses }, adminStructure, allNonDeactivated] = await Promise.all([
+      getExemptionSettings(),
+      getAdminForYear(funeralYear),
+      Member.find({
+        $or: [
+          { deactivated_at: { $exists: false } },
+          { deactivated_at: null },
+        ],
+      })
+        .select("member_id status statusHistory paidFreeYears roles dateOfDeath dependents")
+        .populate("dependents", "dateOfDeath"),
+    ]);
+    const officerData = getExemptOfficerData(
+      adminStructure,
+      funeralAttendanceExemptStatuses,
+      deceasedMemberArea || null
+    );
+    const exemptSet = new Set();
+    for (const m of allNonDeactivated) {
+      if (m.dateOfDeath != null && new Date(m.dateOfDeath) <= funeralRefDate) {
+        const hasLivingDependent = (m.dependents || []).some((d) => d && !d.dateOfDeath);
+        if (!hasLivingDependent) continue;
+      }
+      if (isMemberExempt(m, funeralAttendanceExemptStatuses, officerData, funeralRefDate)) {
+        exemptSet.add(m.member_id);
+      }
+    }
 
     const skipAttendanceFines =
       req.body.absentData.skipAttendanceFines !== undefined
@@ -217,8 +249,22 @@ exports.updateFuneralAbsents = async (req, res) => {
 
     const previousAbsents = (currentFuneral.eventAbsents || []).map(Number);
     const newAbsents = Array.from(
-      new Set((absentArray || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))
+      new Set(
+        (absentArray || [])
+          .map(Number)
+          .filter((n) => Number.isInteger(n) && n > 0 && !exemptSet.has(n))
+      )
     );
+    const newExemptPresents =
+      exemptPresentArray !== undefined
+        ? Array.from(
+            new Set(
+              (Array.isArray(exemptPresentArray) ? exemptPresentArray : [])
+                .map(Number)
+                .filter((n) => Number.isInteger(n) && n > 0 && exemptSet.has(n))
+            )
+          )
+        : (currentFuneral.exemptEventPresents || []).map(Number);
     
     // Find members who were previously absent but now present (remove fines)
     const nowPresent = previousAbsents.filter(memberId => !newAbsents.includes(memberId));
@@ -311,30 +357,10 @@ exports.updateFuneralAbsents = async (req, res) => {
           ...(currentFuneral.removedMembers || []).map(member => member.member_id)
         ];
 
-        // Get members with exempt status, role, or Admin office from System Settings for the funeral year
-        const funeralYear = currentFuneral.date
-          ? new Date(currentFuneral.date).getFullYear()
-          : new Date().getFullYear();
-        const { funeralAttendanceExemptStatuses } = await getExemptionSettings();
-        const adminStructure = await getAdminForYear(funeralYear);
-        const officerData = getExemptOfficerData(
-          adminStructure,
-          funeralAttendanceExemptStatuses,
-          deceasedMemberArea || null
+        // Reuse already-resolved exemptSet for this funeral's date and area
+        const settingsExemptMemberIds = candidatesForFines.filter((id) =>
+          exemptSet.has(id)
         );
-        const candidateMembers = await Member.find({
-          member_id: { $in: candidatesForFines },
-        }).select("member_id status statusHistory paidFreeYears roles");
-        const settingsExemptMemberIds = candidateMembers
-          .filter((member) =>
-            isMemberExempt(
-              member,
-              funeralAttendanceExemptStatuses,
-              officerData,
-              currentFuneral.date
-            )
-          )
-          .map((member) => member.member_id);
 
         const excludedFromFines = [
           ...cemeteryAssignedIds,
@@ -380,23 +406,19 @@ exports.updateFuneralAbsents = async (req, res) => {
           );
 
           if (membersToFine.length > 0) {
-            const memberObjectIds = await Member.find({ member_id: { $in: membersToFine } }).select('_id');
-
-            for (let memberObjId of memberObjectIds) {
-              await Member.findByIdAndUpdate(
-                memberObjId._id,
-                {
-                  $push: {
-                    fines: {
-                      eventId: funeral_id,
-                      eventType: "funeral",
-                      amount: funeralAttendanceFine,
-                      date: currentFuneral.date
-                    }
+            await Member.updateMany(
+              { member_id: { $in: membersToFine } },
+              {
+                $push: {
+                  fines: {
+                    eventId: funeral_id,
+                    eventType: "funeral",
+                    amount: funeralAttendanceFine,
+                    date: currentFuneral.date
                   }
                 }
-              );
-            }
+              }
+            );
             actualFinesAdded = membersToFine.length;
             console.log(`[updateFuneralAbsents] Successfully added ${membersToFine.length} event absent fines`);
           }
@@ -409,6 +431,7 @@ exports.updateFuneralAbsents = async (req, res) => {
       funeral_id,
       {
         eventAbsents: newAbsents,
+        exemptEventPresents: newExemptPresents,
         skipAttendanceFines,
         fineExemptAbsents: normalizedExemptIds
       },
@@ -419,6 +442,7 @@ exports.updateFuneralAbsents = async (req, res) => {
     res.status(200).json({
       message: "Funeral attendance updated successfully.",
       funeral: updatedFuneral,
+      exemptEventPresents: newExemptPresents,
       skipAttendanceFines,
       fineExemptAbsents: normalizedExemptIds,
       finesAdded: actualFinesAdded,
