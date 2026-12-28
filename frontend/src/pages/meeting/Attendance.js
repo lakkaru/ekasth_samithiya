@@ -339,7 +339,7 @@ export default function Attendance() {
         )}
 
         <AttendanceChart
-          chartName={"Meeting Attendance"}
+          chartName={"මහා සභා දිනය තෝරන්න"}
           saveAttendance={saveAttendance}
           onMeetingDataChange={handleMeetingDataChange}
           onMeetingLoadingStart={handleMeetingLoadingStart}

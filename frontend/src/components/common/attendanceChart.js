@@ -9,11 +9,16 @@ import {
   Alert,
   CircularProgress,
   FormControl,
+  FormHelperText,
   InputLabel,
   Select,
   MenuItem,
   ListSubheader,
+  Chip,
 } from "@mui/material"
+import CalendarMonthIcon from "@mui/icons-material/CalendarMonth"
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore"
+import ExpandLessIcon from "@mui/icons-material/ExpandLess"
 
 import dayjs from "dayjs"
 import Axios from "axios"
@@ -88,6 +93,30 @@ export default function AttendanceChart({
     }, {})
     return Object.entries(groups).sort((a, b) => Number(b[0]) - Number(a[0]))
   }, [meetingDates])
+
+  const [expandedYears, setExpandedYears] = useState(
+    () => new Set([String(new Date().getFullYear())])
+  )
+
+  useEffect(() => {
+    if (groupedMeetingDates.length === 0) return
+    const hasMatch = groupedMeetingDates.some(([yr]) => expandedYears.has(yr))
+    if (!hasMatch) {
+      setExpandedYears(new Set([groupedMeetingDates[0][0]]))
+    }
+  }, [groupedMeetingDates])
+
+  const toggleYear = (year) => {
+    setExpandedYears(prev => {
+      const next = new Set(prev)
+      if (next.has(year)) {
+        next.delete(year)
+      } else {
+        next.add(year)
+      }
+      return next
+    })
+  }
 
   const selectedDateStr =
     selectedDate && dayjs(selectedDate).isValid()
@@ -341,54 +370,159 @@ export default function AttendanceChart({
 
   return (
     <Box sx={{ padding: 2 }}>
-      <Box
+      <Paper
+        variant="outlined"
         sx={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 3,
-          flexWrap: "wrap",
-          mb: 2,
+          p: 2,
+          mb: 2.5,
+          borderRadius: 2,
+          bgcolor: "#f8fafc",
+          borderColor: "#cbd5e1",
         }}
       >
-        <Typography variant="h5" align="center">
-          {chartName}
-        </Typography>
-        {meetingDates.length > 0 && (
-          <FormControl size="small" sx={{ minWidth: 210 }}>
-            <InputLabel id="marked-meeting-date-label">පසුගිය මහා සභා දිනය</InputLabel>
-            <Select
-              labelId="marked-meeting-date-label"
-              label="පසුගිය මහා සභා දිනය"
-              value={
-                selectedDate && meetingDates.includes(selectedDate.format("YYYY-MM-DD"))
-                  ? selectedDate.format("YYYY-MM-DD")
-                  : ""
-              }
-              onChange={(e) => {
-                if (e.target.value) handleDateChange(dayjs(e.target.value))
-              }}
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 1.25,
+            flexWrap: "wrap",
+            mb: 2,
+          }}
+        >
+          <CalendarMonthIcon color="primary" />
+          <Typography variant="h6" fontWeight={700}>
+            {chartName}
+          </Typography>
+          {!isFetching && (
+            existingMeeting ? (
+              <Chip
+                label={readOnly ? "වාර්තාගත රැස්වීමක්" : "සටහන් කළ රැස්වීමක් (සංස්කරණය)"}
+                color="info"
+                size="small"
+              />
+            ) : (
+              !readOnly && (
+                <Chip
+                  label="නව මහා සභා දිනයක්"
+                  color="success"
+                  size="small"
+                />
+              )
+            )
+          )}
+        </Box>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "center",
+            gap: 2,
+            flexWrap: "wrap",
+          }}
+        >
+          {!readOnly && (
+            <Box sx={{ minWidth: { xs: "100%", sm: 260 } }}>
+              <BasicDatePicker
+                heading="පැමිණීම සලකුණු කරන දිනය"
+                selectedDate={selectedDate}
+                setSelectedDate={handleDateChange}
+                size="small"
+                fullWidth
+                helperText="නව මහා සභාවක් සලකුණු කිරීමට දිනය තෝරන්න"
+              />
+            </Box>
+          )}
+          {!readOnly && meetingDates.length > 0 && (
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              sx={{ alignSelf: "center", fontWeight: 600, py: { xs: 0, sm: 1 } }}
             >
-              {groupedMeetingDates.flatMap(([year, dates]) => [
-                <ListSubheader key={`year-${year}`} sx={{ fontWeight: "bold", lineHeight: "32px" }}>
-                  {year}
-                </ListSubheader>,
-                ...dates.map((d) => (
-                  <MenuItem key={d} value={d} sx={{ pl: 3 }}>
-                    {d}
-                  </MenuItem>
-                )),
-              ])}
-            </Select>
-          </FormControl>
-        )}
-        {!readOnly && (
-          <BasicDatePicker
-            selectedDate={selectedDate}
-            setSelectedDate={handleDateChange}
-          />
-        )}
-      </Box>
+              හෝ
+            </Typography>
+          )}
+          {meetingDates.length > 0 && (
+            <FormControl size="small" sx={{ minWidth: { xs: "100%", sm: 260 } }}>
+              <InputLabel id="marked-meeting-date-label">සටහන් කළ පසුගිය මහා සභා දිනය</InputLabel>
+              <Select
+                labelId="marked-meeting-date-label"
+                label="සටහන් කළ පසුගිය මහා සභා දිනය"
+                value={
+                  selectedDate && meetingDates.includes(selectedDate.format("YYYY-MM-DD"))
+                    ? selectedDate.format("YYYY-MM-DD")
+                    : ""
+                }
+                renderValue={(val) => val}
+                MenuProps={{ PaperProps: { sx: { maxHeight: 360 } } }}
+                onChange={(e) => {
+                  if (e.target.value) handleDateChange(dayjs(e.target.value))
+                }}
+              >
+                {groupedMeetingDates.flatMap(([year, dates]) => {
+                  const isExpanded = expandedYears.has(year)
+                  return [
+                    <ListSubheader
+                      key={`year-${year}`}
+                      sx={{
+                        p: 0,
+                        lineHeight: "normal",
+                        bgcolor: "#f1f5f9",
+                        borderBottom: "1px solid #e2e8f0",
+                      }}
+                    >
+                      <Box
+                        role="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          toggleYear(year)
+                        }}
+                        sx={{
+                          px: 2,
+                          py: 1,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          fontWeight: "bold",
+                          cursor: "pointer",
+                          userSelect: "none",
+                          "&:hover": { bgcolor: "#e2e8f0" },
+                        }}
+                      >
+                        <span>{`${year} (${dates.length})`}</span>
+                        {isExpanded ? (
+                          <ExpandLessIcon fontSize="small" />
+                        ) : (
+                          <ExpandMoreIcon fontSize="small" />
+                        )}
+                      </Box>
+                    </ListSubheader>,
+                    ...(isExpanded
+                      ? dates.map((d) => (
+                          <MenuItem key={d} value={d} sx={{ pl: 3 }}>
+                            {d}
+                          </MenuItem>
+                        ))
+                      : dates
+                          .filter((d) => d === selectedDateStr)
+                          .map((d) => (
+                            <MenuItem key={d} value={d} sx={{ display: "none" }}>
+                              {d}
+                            </MenuItem>
+                          ))),
+                  ]
+                })}
+              </Select>
+              <FormHelperText>
+                {readOnly
+                  ? "නැරඹීමට පසුගිය මහා සභා දිනයක් තෝරන්න"
+                  : "පෙර සටහන් කළ රැස්වීමක් බැලීමට / වෙනස් කිරීමට තෝරන්න"}
+              </FormHelperText>
+            </FormControl>
+          )}
+        </Box>
+      </Paper>
 
       {loadingMembers || isFetching ? (
         <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", py: 6, gap: 2 }}>
