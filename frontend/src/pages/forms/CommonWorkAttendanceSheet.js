@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Box, Typography, Paper, Container, Button, TextField } from '@mui/material';
 import { Print as PrintIcon, CalendarToday as CalendarIcon } from '@mui/icons-material';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
@@ -94,7 +94,12 @@ const CommonWorkAttendanceSheet = () => {
     return pages;
   };
 
-  const pages = members.length > 0 ? groupMembersIntoPages(members) : [];
+  const activeMembers = useMemo(
+    () => members.filter(m => !m.isDeactivated && !m.isDeceased),
+    [members]
+  );
+
+  const pages = activeMembers.length > 0 ? groupMembersIntoPages(activeMembers) : [];
 
   // Check if user has permission to access this page
   if (isAuthenticated && !roles.includes("vice-secretary")) {
@@ -116,14 +121,11 @@ const CommonWorkAttendanceSheet = () => {
   }
 
   return (
-    <>
-      {/* Layout only for screen view */}
-      <Box className="no-print">
-        <Layout>
-          <AuthComponent onAuthStateChange={handleAuthStateChange} />
-          <Container maxWidth="lg" sx={{ py: 4 }}>
-            {/* Header - Hide on print */}
-            <Box sx={{ mb: 4 }}>
+    <Layout>
+      <AuthComponent onAuthStateChange={handleAuthStateChange} />
+      <Container maxWidth="lg" className="no-print" sx={{ py: 4 }}>
+        {/* Header - Hide on print */}
+        <Box sx={{ mb: 4 }}>
               <Typography variant="h4" gutterBottom align="center">
                 පොදු වැඩ පැමිණීම ලේඛණය
               </Typography>
@@ -163,11 +165,11 @@ const CommonWorkAttendanceSheet = () => {
                   <Typography><strong>දිනය:</strong> {formatDate(selectedDate)}</Typography>
                   <Typography><strong>කාරණය:</strong> {workDescription}</Typography>
                   <Typography><strong>පිටු ගණන:</strong> {pages.length}</Typography>
-                  <Typography><strong>සාමාජික ගණන:</strong> {members.length}</Typography>
+                  <Typography><strong>සාමාජික ගණන:</strong> {activeMembers.length}</Typography>
                 </Paper>
               )}
 
-              {members.length === 0 && !loading && (
+              {activeMembers.length === 0 && !loading && (
                 <Paper sx={{ p: 4, textAlign: 'center' }}>
                   <Typography variant="h6" color="text.secondary">
                     සාමාජික දත්ත සොයා ගත නොහැක
@@ -183,14 +185,7 @@ const CommonWorkAttendanceSheet = () => {
                 </Paper>
               )}
             </Box>
-          </Container>
-        </Layout>
-      </Box>
-
-      {/* AuthComponent for print view */}
-      <Box className="print-only" sx={{ display: 'none' }}>
-        <AuthComponent onAuthStateChange={handleAuthStateChange} />
-      </Box>
+      </Container>
 
       {/* Printable Document */}
       {selectedDate && workDescription.trim() && pages.length > 0 && (
@@ -203,7 +198,25 @@ const CommonWorkAttendanceSheet = () => {
             display: 'block'
           }
         }}>
-          {pages.map((page, pageIndex) => (
+          {pages.map((page, pageIndex) => {
+            const mid = Math.floor(page.members.length / 2);
+            const leftMembers = page.members.slice(0, mid);
+            const rightMembers = page.members.slice(mid);
+            const leftRange = leftMembers.length
+              ? `${leftMembers[0].member_id}–${leftMembers[leftMembers.length - 1].member_id}`
+              : '-';
+            const rightRange = rightMembers.length
+              ? `${rightMembers[0].member_id}–${rightMembers[rightMembers.length - 1].member_id}`
+              : '-';
+            const cornerMarkBase = {
+              position: 'absolute',
+              width: '8px',
+              height: '8px',
+              backgroundColor: '#000',
+              pointerEvents: 'none',
+            };
+
+            return (
             <Paper 
               key={pageIndex}
               className="print-page"
@@ -211,7 +224,8 @@ const CommonWorkAttendanceSheet = () => {
                 width: '210mm', // A4 width
                 minHeight: '297mm', // A4 height  
                 maxHeight: '297mm', // Prevent overflow
-                p: '10mm', // Margins
+                p: '4mm 6mm', // Minimal top/bottom and side margins (1:1 with print)
+                boxSizing: 'border-box',
                 mb: 3,
                 pageBreakAfter: pageIndex < pages.length - 1 ? 'always' : 'auto',
                 display: 'flex',
@@ -219,20 +233,37 @@ const CommonWorkAttendanceSheet = () => {
                 overflow: 'hidden', // Prevent content overflow
                 '@media print': {
                   width: '100%',
-                  height: '100vh',
-                  maxHeight: '100vh',
-                  minHeight: '100vh',
+                  height: '289mm',
+                  maxHeight: '289mm',
+                  minHeight: '289mm',
                   boxShadow: 'none',
                   m: 0,
-                  p: '2mm 3mm 2mm 0',
+                  p: 0,
                   pageBreakAfter: pageIndex < pages.length - 1 ? 'always' : 'auto'
                 }
               }}
             >
+              <Box
+                sx={{
+                  position: 'relative',
+                  px: '10px',
+                  py: '8px',
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  minHeight: 0,
+                }}
+              >
+                {/* 4 corner fiducial / registration marks for photo alignment */}
+                <Box sx={{ ...cornerMarkBase, top: 0, left: 0 }} />
+                <Box sx={{ ...cornerMarkBase, top: 0, right: 0 }} />
+                <Box sx={{ ...cornerMarkBase, bottom: 0, left: 0 }} />
+                <Box sx={{ ...cornerMarkBase, bottom: 0, right: 0 }} />
+
               {/* Page Header */}
-              <Box sx={{ mb: 0.3, borderBottom: '2px solid #333', pb: 0.3 }}>
-                <Typography variant="h5" sx={{ fontWeight: 'bold', textAlign: 'center', mb: 0.3, fontSize: '16px' }}>
-                  පැමිණීම ලේඛණය
+              <Box sx={{ mb: 0.5, pb: 0.3 }}>
+                <Typography variant="h5" sx={{ fontWeight: 'bold', textAlign: 'center', fontSize: '17px', lineHeight: 1.2, mb: 0.3 }}>
+                  පොදු වැඩ පැමිණීම ලේඛණය
                 </Typography>
                 
                 {/* Single Row Info Layout */}
@@ -240,7 +271,8 @@ const CommonWorkAttendanceSheet = () => {
                   display: 'grid', 
                   gridTemplateColumns: '1fr 1fr 1fr', 
                   gap: 2, 
-                  fontSize: '11px'
+                  fontSize: '11px',
+                  mb: 0.4,
                 }}>
                   <Box>
                     <Typography variant="body2" sx={{ fontSize: '11px' }}>
@@ -258,84 +290,103 @@ const CommonWorkAttendanceSheet = () => {
                     </Typography>
                   </Box>
                 </Box>
+
+                {/* Machine-readable metadata banner for NotebookLM/OCR */}
+                <Box
+                  sx={{
+                    display: 'flex',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    border: '1px solid #000',
+                    bgcolor: '#f1f5f9',
+                    py: '2px',
+                    px: 1,
+                  }}
+                >
+                  <Typography
+                    sx={{
+                      fontFamily: 'monospace',
+                      fontWeight: 700,
+                      fontSize: '0.68rem',
+                      letterSpacing: '0.4px',
+                      color: '#000',
+                    }}
+                  >
+                    {`SHEET: COMMON-WORK-ATT | PAGE ${pageIndex + 1}/${pages.length} | IDs ${page.range} | LEFT: ${leftRange} | RIGHT: ${rightRange}`}
+                  </Typography>
+                </Box>
               </Box>
 
               {/* Two Column Layout */}
-              <Box className="two-col-layout" sx={{ 
+              <Box sx={{ 
                 display: 'grid', 
                 gridTemplateColumns: '1fr 1fr', 
-                gap: '4mm',
+                gap: 1,
                 flex: 1,
-                alignItems: 'stretch',
+                alignItems: 'start',
                 minHeight: 0
               }}>
-                {[0, 1].map(columnIndex => {
-                  const startIndex = Math.floor(page.members.length / 2) * columnIndex;
-                  const endIndex = columnIndex === 0 ? Math.floor(page.members.length / 2) : page.members.length;
-                  const columnMembers = page.members.slice(startIndex, endIndex);
-                  
+                {[leftMembers, rightMembers].map((columnMembers, columnIndex) => {
                   return (
-                    <Box key={columnIndex} className="col-wrapper" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                    <Box key={columnIndex} sx={{ border: '2px solid #000' }}>
                       {/* Column Headers */}
                       <Box sx={{ 
                         display: 'grid', 
-                        gridTemplateColumns: '45px 1fr 55px 50px',
+                        gridTemplateColumns: '34px 1fr 54px 50px',
                         gap: 0,
-                        mb: 0.3
+                        bgcolor: '#e2e8f0',
+                        borderBottom: '2px solid #000',
                       }}>
                         <Box sx={{ 
                           fontWeight: 'bold', 
                           textAlign: 'center', 
-                          bgcolor: '#f0f0f0',
-                          border: '1px solid #333',
-                          p: 0.6,
-                          fontSize: '12px'
+                          borderRight: '1px solid #000',
+                          p: '2.5px 2px',
+                          fontSize: '10.5px',
+                          color: '#000',
+                          whiteSpace: 'nowrap'
                         }}>
                           අංකය
                         </Box>
                         <Box sx={{ 
                           fontWeight: 'bold', 
                           textAlign: 'center', 
-                          bgcolor: '#f0f0f0',
-                          border: '1px solid #333',
-                          borderLeft: 'none',
-                          p: 0.6,
-                          fontSize: '12px'
+                          borderRight: '1px solid #000',
+                          p: '2.5px 2px',
+                          fontSize: '10.5px',
+                          color: '#000',
+                          whiteSpace: 'nowrap'
                         }}>
                           නම
                         </Box>
                         <Box sx={{ 
                           fontWeight: 'bold', 
                           textAlign: 'left', 
-                          bgcolor: '#f0f0f0',
-                          border: '1px solid #333',
-                          borderLeft: 'none',
-                          p: 0.6,
-                          fontSize: '12px'
+                          borderRight: '1px solid #000',
+                          p: '2.5px 2px',
+                          fontSize: '10.5px',
+                          color: '#000',
+                          whiteSpace: 'nowrap'
                         }}>
                           ප්‍රදේශය
                         </Box>
                         <Box sx={{ 
                           fontWeight: 'bold', 
                           textAlign: 'center', 
-                          bgcolor: '#f0f0f0',
-                          border: '1px solid #333',
-                          borderLeft: 'none',
-                          p: 0.6,
-                          fontSize: '12px'
+                          p: '2.5px 2px',
+                          fontSize: '10.5px',
+                          color: '#000',
+                          whiteSpace: 'nowrap'
                         }}>
                           ✓
                         </Box>
                       </Box>
 
                       {/* Column Data */}
-                      <Box className="col-data" sx={{ 
+                      <Box sx={{ 
                         display: 'grid', 
-                        gridTemplateColumns: '45px 1fr 55px 50px',
-                        gridAutoRows: '1fr',
-                        gap: 0,
-                        flex: 1,
-                        minHeight: 0
+                        gridTemplateColumns: '34px 1fr 54px 50px',
+                        gap: 0
                       }}>
                         {columnMembers.map((member, memberIndex) => {
                           // Determine if member should be grayed out (status or officer/area exemption from system settings)
@@ -345,41 +396,62 @@ const CommonWorkAttendanceSheet = () => {
                           
                           // Determine if row should be blank (deactivated/deceased members)
                           const isBlankRow = member.isDeactivated || member.isDeceased;
-                          
-                          const rowStyle = isGrayedOut ? { 
-                            bgcolor: '#e8e8e8', 
-                            color: '#666',
-                            fontStyle: 'italic'
-                          } : {};
                           const isLastRow = memberIndex === columnMembers.length - 1;
+                          const isGroupEnd = (memberIndex + 1) % 5 === 0 && !isLastRow;
+                          const rowBg = isBlankRow
+                            ? '#fafafa'
+                            : isGrayedOut
+                            ? '#e5e7eb'
+                            : memberIndex % 2 === 1
+                            ? '#f8fafc'
+                            : '#ffffff';
+                          const bottomBorder = isLastRow
+                            ? 'none'
+                            : isGroupEnd
+                            ? '2px solid #000'
+                            : '1px solid #000';
+                          const exemptShortLabel = isGrayedOut
+                            ? (commonWorkExemptStatuses.includes(member.status) && member.status === 'free' ? 'නිද.' :
+                               commonWorkExemptStatuses.includes(member.status) && member.status === 'attendance-free' ? 'පැ.නි' :
+                               commonWorkExemptStatuses.includes(member.status) && member.status === 'paid-free' ? 'මු.නි' :
+                               commonWorkExemptStatuses.includes(member.status) && member.status === 'funeral-free' ? 'අව.නි' :
+                               (member.isCommonWorkOfficer || member.isOfficer) ? 'නිල.' : '')
+                            : '';
+
+                          const commonCellStyle = {
+                            bgcolor: rowBg,
+                            borderBottom: bottomBorder,
+                            py: 0,
+                            lineHeight: 1.15,
+                            height: '24px',
+                            minHeight: '24px',
+                            boxSizing: 'border-box',
+                            display: 'flex',
+                            alignItems: 'center',
+                          };
 
                           return (
                             <React.Fragment key={member.member_id}>
                               <Box sx={{ 
-                                textAlign: 'center', 
-                                border: '1px solid #333',
-                                borderTop: memberIndex === 0 ? '1px solid #333' : 'none',
-                                borderBottom: isLastRow ? '1px solid #333' : '1px solid #ccc',
-                                p: '1px 3px',
-                                fontSize: '11px',
-                                display: 'flex',
-                                alignItems: 'center',
+                                ...commonCellStyle,
                                 justifyContent: 'center',
-                                ...rowStyle 
+                                textAlign: 'center',
+                                borderRight: '1px solid #000',
+                                px: '2px',
+                                fontSize: '11.5px',
+                                fontWeight: isGrayedOut ? 600 : 700,
+                                color: isBlankRow ? 'rgba(0,0,0,0.35)' : isGrayedOut ? '#444' : '#000',
                               }}>
                                 {member.member_id}
                               </Box>
                               <Box sx={{ 
-                                pl: 0.8,
-                                border: '1px solid #333',
-                                borderLeft: 'none',
-                                borderTop: memberIndex === 0 ? '1px solid #333' : 'none',
-                                borderBottom: isLastRow ? '1px solid #333' : '1px solid #ccc',
-                                p: '1px 3px',
-                                fontSize: '11px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                ...rowStyle,
+                                ...commonCellStyle,
+                                borderRight: '1px solid #000',
+                                px: '4px',
+                                fontSize: '13px',
+                                fontWeight: 500,
+                                fontStyle: isGrayedOut ? 'italic' : 'normal',
+                                color: isGrayedOut ? '#444' : '#000',
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
                                 whiteSpace: 'nowrap'
@@ -387,16 +459,13 @@ const CommonWorkAttendanceSheet = () => {
                                 {isBlankRow ? '' : member.name}
                               </Box>
                               <Box sx={{ 
+                                ...commonCellStyle,
                                 textAlign: 'left',
-                                border: '1px solid #333',
-                                borderLeft: 'none',
-                                borderTop: memberIndex === 0 ? '1px solid #333' : 'none',
-                                borderBottom: isLastRow ? '1px solid #333' : '1px solid #ccc',
-                                p: '1px 3px',
-                                fontSize: '9px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                ...rowStyle,
+                                borderRight: '1px solid #000',
+                                px: '3px',
+                                fontSize: '9.5px',
+                                fontStyle: isGrayedOut ? 'italic' : 'normal',
+                                color: isGrayedOut ? '#444' : '#000',
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
                                 whiteSpace: 'nowrap'
@@ -404,37 +473,71 @@ const CommonWorkAttendanceSheet = () => {
                                 {isBlankRow ? '' : member.area}
                               </Box>
                               <Box sx={{ 
-                                textAlign: 'center',
-                                border: '1px solid #333',
-                                borderLeft: 'none',
-                                borderTop: memberIndex === 0 ? '1px solid #333' : 'none',
-                                borderBottom: isLastRow ? '1px solid #333' : '1px solid #ccc',
-                                p: '1px 3px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                ...rowStyle
+                                ...commonCellStyle,
+                                justifyContent: isBlankRow ? 'center' : 'flex-start',
+                                pl: isBlankRow ? '2px' : '5px',
+                                pr: '2px',
+                                gap: '3px',
                               }}>
-                                {!isBlankRow && isGrayedOut ? (
-                                  <Typography variant="caption" sx={{ color: '#888', fontSize: '8px', fontWeight: 'bold' }}>
-                                    {commonWorkExemptStatuses.includes(member.status) && member.status === 'free' ? 'නිදහස්' : 
-                                     commonWorkExemptStatuses.includes(member.status) && member.status === 'attendance-free' ? 'පැ.නිදහස්' :
-                                     commonWorkExemptStatuses.includes(member.status) && member.status === 'paid-free' ? 'මු.නිදහස්' :
-                                     commonWorkExemptStatuses.includes(member.status) && member.status === 'funeral-free' ? 'අව.නිදහස්' :
-                                     (member.isCommonWorkOfficer || member.isOfficer) ? 'නිලධාරී' : ''}
-                                  </Typography>
-                                ) : null}
+                                {isBlankRow ? (
+                                  <Box component="span" sx={{ color: 'rgba(0,0,0,0.3)', fontSize: '11px' }}>—</Box>
+                                ) : (
+                                  <>
+                                    <Box sx={{ width: '17px', height: '17px', border: '1.5px solid #000', bgcolor: '#fff', flexShrink: 0, boxSizing: 'border-box' }} />
+                                    {isGrayedOut && (
+                                      <Typography variant="caption" sx={{ color: '#555', fontSize: '7.5px', fontWeight: 700, lineHeight: 1, whiteSpace: 'nowrap' }}>
+                                        {exemptShortLabel}
+                                      </Typography>
+                                    )}
+                                  </>
+                                )}
                               </Box>
                             </React.Fragment>
                           );
                         })}
+                        {/* Attendance count summary box at bottom of each column */}
+                        <React.Fragment key="col-count-summary">
+                          <Box sx={{
+                            gridColumn: '1 / span 3',
+                            textAlign: 'right',
+                            borderTop: '2px solid #000',
+                            borderRight: '1px solid #000',
+                            py: '2.5px',
+                            px: 1,
+                            fontSize: '11px',
+                            fontWeight: 'bold',
+                            bgcolor: '#e2e8f0',
+                            color: '#000',
+                          }}>
+                            පැමිණීම (Count):
+                          </Box>
+                          <Box sx={{
+                            textAlign: 'center',
+                            borderTop: '2px solid #000',
+                            py: '2.5px',
+                            px: '2px',
+                            fontSize: '11px',
+                            fontWeight: 'bold',
+                            bgcolor: '#e2e8f0',
+                            color: '#000',
+                          }}>
+                            ..........
+                          </Box>
+                        </React.Fragment>
                       </Box>
                     </Box>
                   );
                 })}
               </Box>
+
+              {/* Compact bottom legend for human markers and AI */}
+              <Typography sx={{ fontSize: '8.5px', color: '#444', mt: 0.4, lineHeight: 1.2 }}>
+                * අළු පැහැති පේළි: පැමිණීමෙන් නිදහස් සාමාජිකයන් (නිද./පැ.නි/මු.නි/නිල.) | කොටුව (□) තුළ පමණක් ✓ සලකුණු කරන්න.
+              </Typography>
+              </Box>
             </Paper>
-          ))}
+            );
+          })}
         </Box>
       )}
 
@@ -444,6 +547,11 @@ const CommonWorkAttendanceSheet = () => {
           body {
             margin: 0 !important;
             padding: 0 !important;
+          }
+          
+          * {
+            print-color-adjust: exact !important;
+            -webkit-print-color-adjust: exact !important;
           }
           
           /* Hide navigation bar and other non-print elements */
@@ -470,25 +578,36 @@ const CommonWorkAttendanceSheet = () => {
             padding: 0 !important;
             display: block !important;
           }
+
+          #___gatsby,
+          #gatsby-focus-wrapper,
+          #gatsby-focus-wrapper > div,
+          #gatsby-focus-wrapper > div > div,
+          main {
+            margin: 0 !important;
+            padding: 0 !important;
+            max-width: none !important;
+            width: 100% !important;
+          }
           
           /* Ensure each page fits properly */
           @page {
             size: A4 portrait;
-            margin: 5mm 5mm 5mm 25mm;
+            margin: 4mm 6mm;
           }
           
           /* Page break settings */
           .print-page {
             page-break-after: always;
             page-break-inside: avoid;
-            height: 100vh !important;
-            max-height: 100vh !important;
-            min-height: 100vh !important;
+            height: 289mm !important;
+            max-height: 289mm !important;
+            min-height: 289mm !important;
             display: flex !important;
             flex-direction: column !important;
             overflow: hidden !important;
             box-sizing: border-box !important;
-            padding: 2mm 3mm 2mm 0 !important;
+            padding: 0 !important;
             margin: 0 !important;
             border-radius: 0 !important;
             box-shadow: none !important;
@@ -504,31 +623,6 @@ const CommonWorkAttendanceSheet = () => {
             min-height: 0 !important;
             overflow: hidden !important;
           }
-          
-          /* Force two-column layout to fill remaining height */
-          .two-col-layout {
-            flex: 1 !important;
-            display: grid !important;
-            align-items: stretch !important;
-            min-height: 0 !important;
-          }
-          
-          /* Column wrappers stretch full height */
-          .col-wrapper {
-            display: flex !important;
-            flex-direction: column !important;
-            min-height: 0 !important;
-            height: 100% !important;
-          }
-          
-          /* Data grid fills remaining column space */
-          .col-data {
-            flex: 1 !important;
-            display: grid !important;
-            grid-auto-rows: 1fr !important;
-            min-height: 0 !important;
-            height: 100% !important;
-          }
         }
         
         @media screen {
@@ -540,7 +634,7 @@ const CommonWorkAttendanceSheet = () => {
           }
         }
       `}</style>
-    </>
+    </Layout>
   );
 };
 

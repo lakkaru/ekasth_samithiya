@@ -166,17 +166,19 @@ const FuneralAttendanceSheet = () => {
     return pages;
   };
 
-  const pages = selectedFuneral && members.length > 0 ? groupMembersIntoPages(members) : [];
+  const activeMembers = useMemo(
+    () => members.filter(m => !m.isDeactivated && !m.isDeceased),
+    [members]
+  );
+
+  const pages = selectedFuneral && activeMembers.length > 0 ? groupMembersIntoPages(activeMembers) : [];
 
   return (
-    <>
-      {/* Layout only for screen view */}
-      <Box className="no-print">
-        <Layout>
-          <AuthComponent onAuthStateChange={handleAuthStateChange} />
-          <Container maxWidth="lg" sx={{ py: 4 }}>
-            {/* Header - Hide on print */}
-            <Box sx={{ mb: 4 }}>
+    <Layout>
+      <AuthComponent onAuthStateChange={handleAuthStateChange} />
+      <Container maxWidth="lg" className="no-print" sx={{ py: 4 }}>
+        {/* Header - Hide on print */}
+        <Box sx={{ mb: 4 }}>
               <Typography variant="h4" gutterBottom align="center">
                 අවමංගල්‍ය පැමිණීම ලේඛණය
               </Typography>
@@ -208,11 +210,11 @@ const FuneralAttendanceSheet = () => {
                     <Typography><strong>නම:</strong> {getDeceasedName(selectedFuneral)}</Typography>
                     <Typography><strong>දිනය:</strong> {formatDate(selectedFuneral.date)}</Typography>
                     <Typography><strong>පිටු ගණන:</strong> {pages.length}</Typography>
-                    <Typography><strong>සාමාජික ගණන:</strong> {members.length}</Typography>
+                    <Typography><strong>සාමාජික ගණන:</strong> {activeMembers.length}</Typography>
                   </Paper>
                 )}
 
-                {selectedFuneral && members.length === 0 && !loading && (
+                {selectedFuneral && activeMembers.length === 0 && !loading && (
                   <Paper sx={{ p: 4, textAlign: 'center' }}>
                     <Typography variant="h6" color="text.secondary">
                       මෙම අවමංගල්‍යය සඳහා සාමාජික දත්ත සොයා ගත නොහැක
@@ -228,14 +230,7 @@ const FuneralAttendanceSheet = () => {
                   </Paper>
                 )}
               </Box>
-          </Container>
-        </Layout>
-      </Box>
-
-      {/* AuthComponent for print view */}
-      <Box className="print-only" sx={{ display: 'none' }}>
-        <AuthComponent onAuthStateChange={handleAuthStateChange} />
-      </Box>
+      </Container>
 
           {/* Funeral Selection Dialog */}
           <Dialog 
@@ -499,8 +494,8 @@ const FuneralAttendanceSheet = () => {
                               const bottomBorder = isLastRow
                                 ? 'none'
                                 : isGroupEnd
-                                ? '2px solid #111'
-                                : '1px solid #555';
+                                ? '2px solid #000'
+                                : '1px solid #000';
                               const exemptShortLabel = isGrayedOut
                                 ? (funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'free' ? 'නිද.' :
                                    funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'attendance-free' ? 'පැ.නි' :
@@ -512,9 +507,11 @@ const FuneralAttendanceSheet = () => {
                               const commonCellStyle = {
                                 bgcolor: rowBg,
                                 borderBottom: bottomBorder,
-                                py: '1px',
+                                py: 0,
                                 lineHeight: 1.15,
-                                minHeight: '22px',
+                                height: '24px',
+                                minHeight: '24px',
+                                boxSizing: 'border-box',
                                 display: 'flex',
                                 alignItems: 'center',
                               };
@@ -572,7 +569,7 @@ const FuneralAttendanceSheet = () => {
                                       <Box component="span" sx={{ color: 'rgba(0,0,0,0.3)', fontSize: '11px' }}>—</Box>
                                     ) : (
                                       <>
-                                        <Box sx={{ width: '16px', height: '16px', border: '1.5px solid #000', bgcolor: '#fff', flexShrink: 0 }} />
+                                        <Box sx={{ width: '17px', height: '17px', border: '1.5px solid #000', bgcolor: '#fff', flexShrink: 0, boxSizing: 'border-box' }} />
                                         {isGrayedOut && (
                                           <Typography variant="caption" sx={{ color: '#555', fontSize: '7.5px', fontWeight: 700, lineHeight: 1, whiteSpace: 'nowrap' }}>
                                             {exemptShortLabel}
@@ -667,6 +664,17 @@ const FuneralAttendanceSheet = () => {
               padding: 0 !important;
               display: block !important;
             }
+
+            #___gatsby,
+            #gatsby-focus-wrapper,
+            #gatsby-focus-wrapper > div,
+            #gatsby-focus-wrapper > div > div,
+            main {
+              margin: 0 !important;
+              padding: 0 !important;
+              max-width: none !important;
+              width: 100% !important;
+            }
             
             /* Ensure each page fits properly */
             @page {
@@ -707,7 +715,7 @@ const FuneralAttendanceSheet = () => {
             }
           }
         `}</style>
-    </>
+    </Layout>
   );
 };
 
