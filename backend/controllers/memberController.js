@@ -3144,8 +3144,14 @@ exports.createMember = async (req, res) => {
     }
 
     // Check if email already exists (if provided)
-    if (email) {
-      const existingEmail = await Member.findOne({ email });
+    const normalizedEmail =
+      typeof email === "string" && email.trim()
+        ? email.trim().toLowerCase()
+        : undefined;
+    const normalizedNic = normalizeOptionalNic(nic);
+
+    if (normalizedEmail) {
+      const existingEmail = await Member.findOne({ email: normalizedEmail });
       if (existingEmail) {
         return res.status(400).json({
           error: "Email already exists"
@@ -3154,8 +3160,8 @@ exports.createMember = async (req, res) => {
     }
 
     // Check if NIC already exists (if provided)
-    if (nic) {
-      const existingNIC = await Member.findOne({ nic });
+    if (normalizedNic) {
+      const existingNIC = await Member.findOne({ nic: normalizedNic });
       if (existingNIC) {
         return res.status(400).json({
           error: "NIC already exists"
@@ -3177,7 +3183,7 @@ exports.createMember = async (req, res) => {
           name: depData.name.trim(),
           relationship: depData.relationship,
           birthday: new Date(depData.birthday),
-          nic: depData.nic || null,
+          nic: normalizeOptionalNic(depData.nic) || null,
           dateOfDeath: depData.dateOfDeath ? new Date(depData.dateOfDeath) : null,
           isRepresentative: Boolean(depData.isRepresentative),
         });
@@ -3241,8 +3247,8 @@ exports.createMember = async (req, res) => {
       mobile,
       whatsApp,
       address: address?.trim(),
-      email: email?.toLowerCase(),
-      nic,
+      email: normalizedEmail,
+      nic: normalizedNic,
       birthday: birthday ? new Date(birthday) : undefined,
       siblingsCount: initialSiblingsCount,
       siblingsHistory: initialSiblingsHistory,

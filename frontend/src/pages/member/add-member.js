@@ -16,7 +16,6 @@ import PaidFreeYearsSection from "../../components/member/PaidFreeYearsSection"
 import Layout from "../../components/layout"
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers"
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
-import { DemoContainer } from "@mui/x-date-pickers/internals/demo"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
@@ -274,15 +273,19 @@ export default function AddMember() {
       showAlert(feeCalc.ineligibleReason || "තෝරාගත් කාණ්ඩය යටතේ අයදුම් කළ නොහැක", "error")
       return false
     }
-    if (memberData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(memberData.email)) {
+    const trimmedEmail = (memberData.email || "").trim()
+    const trimmedMobile = (memberData.mobile || "").trim()
+    const trimmedNic = (memberData.nic || "").trim()
+
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       showAlert("වලංගු Email ලිපිනයක් ඇතුලත් කරන්න", "error")
       return false
     }
-    if (memberData.mobile && !/^[0-9]{10}$/.test(memberData.mobile)) {
+    if (trimmedMobile && !/^[0-9]{10}$/.test(trimmedMobile)) {
       showAlert("වලංගු ජංගම දුරකථන අංකයක් ඇතුලත් කරන්න (10 digits)", "error")
       return false
     }
-    if (memberData.nic && !/^([0-9]{9}[vVxX]|[0-9]{12})$/.test(memberData.nic)) {
+    if (trimmedNic && !/^([0-9]{9}[vVxX]|[0-9]{12})$/.test(trimmedNic)) {
       showAlert("වලංගු ජාතික හැඳුනුම්පත් අංකයක් ඇතුලත් කරන්න", "error")
       return false
     }
@@ -309,6 +312,8 @@ export default function AddMember() {
     try {
       const submitData = {
         ...memberData,
+        email: memberData.email.trim() || undefined,
+        nic: memberData.nic.trim() || undefined,
         birthday: memberData.birthday ? memberData.birthday.format("YYYY-MM-DD") : null,
         joiningReferenceDate: memberData.joiningReferenceDate
           ? memberData.joiningReferenceDate.format("YYYY-MM-DD")
@@ -317,6 +322,7 @@ export default function AddMember() {
         siblingsCount: getSiblingsCount(), // Auto-calculated from dependents
         dependents: dependents.map(d => ({
           ...d,
+          nic: d.nic ? d.nic.trim() : "",
           birthday: d.birthday ? d.birthday.format("YYYY-MM-DD") : null,
           dateOfDeath: d.dateOfDeath ? d.dateOfDeath.format("YYYY-MM-DD") : null,
           isRepresentative: Boolean(d.isRepresentative),
@@ -383,20 +389,21 @@ export default function AddMember() {
           sx={{
             maxWidth: "800px",
             margin: "20px auto",
-            padding: "20px",
-            border: "1px solid #ddd",
-            borderRadius: "8px",
+            padding: { xs: "16px", sm: "28px" },
+            border: "1px solid #e2e8f0",
+            borderRadius: 3,
             background: "#fff",
+            boxShadow: "0 2px 12px rgba(15, 23, 42, 0.05)",
           }}
         >
           <Typography
             variant="h5"
-            sx={{ marginBottom: "20px", textAlign: "center" }}
+            sx={{ marginBottom: "24px", textAlign: "center", fontWeight: 700 }}
           >
             නව සාමාජිකයෙකු ඇතුලත් කිරීම
           </Typography>
 
-          <Grid2 container spacing={3}>
+          <Grid2 container spacing={2.5} alignItems="flex-start">
             {/* Member fields ...existing code... */}
             <Grid2 size={{ xs: 12, sm: 6 }}>
               <TextField
@@ -498,7 +505,7 @@ export default function AddMember() {
             <Grid2 size={{ xs: 12, sm: 6 }}>
               <TextField
                 fullWidth
-                label="ජාතික හැඳුනුම්පත් අංකය"
+                label="ජාතික හැඳුනුම්පත් අංකය (විකල්ප)"
                 name="nic"
                 value={memberData.nic}
                 onChange={handleInputChange}
@@ -507,19 +514,19 @@ export default function AddMember() {
             </Grid2>
             <Grid2 size={{ xs: 12, sm: 6 }}>
               <LocalizationProvider dateAdapter={AdapterDayjs}>
-                <DemoContainer components={["DatePicker"]}>
-                  <DatePicker
-                    label="උපන් දිනය"
-                    value={memberData.birthday}
-                    onChange={handleDateChange}
-                    format="YYYY-MM-DD"
-                    slotProps={{
-                      textField: {
-                        fullWidth: true,
-                      },
-                    }}
-                  />
-                </DemoContainer>
+                <DatePicker
+                  label="උපන් දිනය"
+                  value={memberData.birthday}
+                  onChange={handleDateChange}
+                  views={["year", "month", "day"]}
+                  format="YYYY-MM-DD"
+                  slotProps={{
+                    textField: {
+                      fullWidth: true,
+                    },
+                    actionBar: { actions: ["today", "clear"] },
+                  }}
+                />
               </LocalizationProvider>
             </Grid2>
             <Grid2 size={12}>
@@ -595,6 +602,7 @@ export default function AddMember() {
                             }
                             value={memberData.joiningReferenceDate}
                             onChange={handleJoiningRefDateChange}
+                            views={["year", "month", "day"]}
                             format="YYYY-MM-DD"
                             slotProps={{
                               textField: {
@@ -604,6 +612,7 @@ export default function AddMember() {
                                     ? "විවාහ වූ දිනය තහවුරු කිරීම අවශ්‍ය වූ විට එය ලබාදීම ඉල්ලුම්කරුගේ වගකීමකි."
                                     : "පදිංචි වූ දිනය අනුව සහන කාලය සහ ප්‍රමාද මාස ගණනය වේ.",
                               },
+                              actionBar: { actions: ["today", "clear"] },
                             }}
                           />
                         </LocalizationProvider>

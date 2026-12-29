@@ -55,12 +55,16 @@ const MemberSchema = new Schema(
     email: {
       type: String,
       unique: true, // Ensure unique email addresses
+      sparse: true,
       lowercase: true, // Convert emails to lowercase
+      trim: true,
       // match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, // Validate email format
     },
     nic: {
       type: String,
       unique: true, // Ensure unique NIC numbers
+      sparse: true,
+      trim: true,
       // match: /^[0-9]{9}[vVxX]$|^[0-9]{12}$/, // Validate NIC (Sri Lankan format)
     },
     birthday: {
