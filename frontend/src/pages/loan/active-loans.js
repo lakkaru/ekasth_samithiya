@@ -214,19 +214,27 @@ export default function ActiveLoans() {
         </Paper>
 
         {/* Statistics Cards */}
-        <Grid2 container spacing={3} sx={{ mb: 3 }}>
-          <Grid2 xs={12} sm={6} md={3}>
-            <Card elevation={2} sx={{ borderRadius: 3, overflow: 'visible' }}>
-              <CardContent sx={{ p: 3, position: 'relative' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                  <Avatar sx={{ bgcolor: '#2196f3', width: 48, height: 48 }}>
-                    <PeopleIcon />
+        <Grid2 container spacing={2} sx={{ mb: 3 }}>
+          <Grid2 size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card elevation={2} sx={{ borderRadius: 3, height: "100%", display: "flex", alignItems: "center" }}>
+              <CardContent sx={{ p: 2, width: "100%", "&:last-child": { pb: 2 } }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                  <Avatar sx={{ bgcolor: "#2196f3", width: 42, height: 42, flexShrink: 0 }}>
+                    <PeopleIcon fontSize="small" />
                   </Avatar>
-                  <Box>
-                    <Typography variant="h4" sx={{ fontWeight: 'bold', color: '#2196f3' }}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography
+                      sx={{
+                        fontWeight: 700,
+                        color: "#2196f3",
+                        lineHeight: 1.2,
+                        fontSize: { xs: "1.15rem", md: "1.02rem", lg: "1.12rem" },
+                        whiteSpace: "nowrap",
+                      }}
+                    >
                       {loading ? <Skeleton width={40} /> : stats.totalLoans}
                     </Typography>
-                    <Typography variant="body2" color="textSecondary">
+                    <Typography variant="body2" color="textSecondary" sx={{ fontSize: "0.82rem", lineHeight: 1.25 }}>
                       මුළු ණය ගණන
                     </Typography>
                   </Box>
@@ -235,18 +243,26 @@ export default function ActiveLoans() {
             </Card>
           </Grid2>
 
-          <Grid2 xs={12} sm={6} md={3}>
-            <Card elevation={2} sx={{ borderRadius: 3 }}>
-              <CardContent sx={{ p: 3 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                  <Avatar sx={{ bgcolor: '#4caf50', width: 48, height: 48 }}>
-                    <TrendingUpIcon />
+          <Grid2 size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card elevation={2} sx={{ borderRadius: 3, height: "100%", display: "flex", alignItems: "center" }}>
+              <CardContent sx={{ p: 2, width: "100%", "&:last-child": { pb: 2 } }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                  <Avatar sx={{ bgcolor: "#4caf50", width: 42, height: 42, flexShrink: 0 }}>
+                    <TrendingUpIcon fontSize="small" />
                   </Avatar>
-                  <Box>
-                    <Typography variant="h6" sx={{ fontWeight: 'bold', color: '#4caf50' }}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography
+                      sx={{
+                        fontWeight: 700,
+                        color: "#4caf50",
+                        lineHeight: 1.2,
+                        fontSize: { xs: "1.15rem", md: "1.02rem", lg: "1.12rem" },
+                        whiteSpace: "nowrap",
+                      }}
+                    >
                       {loading ? <Skeleton width={80} /> : formatCurrency(stats.totalAmount)}
                     </Typography>
-                    <Typography variant="body2" color="textSecondary">
+                    <Typography variant="body2" color="textSecondary" sx={{ fontSize: "0.82rem", lineHeight: 1.25 }}>
                       මුළු ණය මුදල
                     </Typography>
                   </Box>
@@ -255,18 +271,26 @@ export default function ActiveLoans() {
             </Card>
           </Grid2>
 
-          <Grid2 xs={12} sm={6} md={3}>
-            <Card elevation={2} sx={{ borderRadius: 3 }}>
-              <CardContent sx={{ p: 3 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                  <Avatar sx={{ bgcolor: '#ff9800', width: 48, height: 48 }}>
-                    <AccountBalanceIcon />
+          <Grid2 size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card elevation={2} sx={{ borderRadius: 3, height: "100%", display: "flex", alignItems: "center" }}>
+              <CardContent sx={{ p: 2, width: "100%", "&:last-child": { pb: 2 } }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                  <Avatar sx={{ bgcolor: "#ff9800", width: 42, height: 42, flexShrink: 0 }}>
+                    <AccountBalanceIcon fontSize="small" />
                   </Avatar>
-                  <Box>
-                    <Typography variant="h6" sx={{ fontWeight: 'bold', color: '#ff9800' }}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography
+                      sx={{
+                        fontWeight: 700,
+                        color: "#ff9800",
+                        lineHeight: 1.2,
+                        fontSize: { xs: "1.15rem", md: "1.02rem", lg: "1.12rem" },
+                        whiteSpace: "nowrap",
+                      }}
+                    >
                       {loading ? <Skeleton width={80} /> : formatCurrency(stats.totalRemaining)}
                     </Typography>
-                    <Typography variant="body2" color="textSecondary">
+                    <Typography variant="body2" color="textSecondary" sx={{ fontSize: "0.82rem", lineHeight: 1.25 }}>
                       ඉතිරි මුදල
                     </Typography>
                   </Box>
@@ -275,25 +299,41 @@ export default function ActiveLoans() {
             </Card>
           </Grid2>
 
-          <Grid2 xs={12} sm={6} md={3}>
-            <Card elevation={2} sx={{ borderRadius: 3 }}>
-              <CardContent sx={{ p: 3 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                  <Avatar sx={{ bgcolor: '#f44336', width: 48, height: 48 }}>
-                    <WarningIcon />
+          <Grid2 size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card elevation={2} sx={{ borderRadius: 3, height: "100%", display: "flex", alignItems: "center" }}>
+              <CardContent sx={{ p: 2, width: "100%", "&:last-child": { pb: 2 } }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                  <Avatar sx={{ bgcolor: "#f44336", width: 42, height: 42, flexShrink: 0 }}>
+                    <WarningIcon fontSize="small" />
                   </Avatar>
-                  <Box>
-                    <Typography variant="h4" sx={{ fontWeight: 'bold', color: '#f44336' }}>
-                      {loading ? <Skeleton width={40} /> : stats.overdue}
-                    </Typography>
-                    <Typography variant="body2" color="textSecondary">
+                  <Box sx={{ minWidth: 0 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "nowrap" }}>
+                      <Typography
+                        sx={{
+                          fontWeight: 700,
+                          color: "#f44336",
+                          lineHeight: 1.2,
+                          fontSize: { xs: "1.15rem", md: "1.02rem", lg: "1.12rem" },
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {loading ? <Skeleton width={40} /> : stats.overdue}
+                      </Typography>
+                      {!loading && stats.guarantorSuspendedCount > 0 && (
+                        <Tooltip title="ඇපකරුවන්ගේද සාමාජිකත්වය අත්හිටුවූ ණය">
+                          <Chip
+                            size="small"
+                            color="error"
+                            variant="outlined"
+                            label={`ඇපකරුවන්ද: ${stats.guarantorSuspendedCount}`}
+                            sx={{ height: 20, fontSize: "0.68rem", fontWeight: 600 }}
+                          />
+                        </Tooltip>
+                      )}
+                    </Box>
+                    <Typography variant="body2" color="textSecondary" sx={{ fontSize: "0.82rem", lineHeight: 1.25 }}>
                       සාමාජිකත්වය අත්හිටුවූ ණය
                     </Typography>
-                    {!loading && stats.guarantorSuspendedCount > 0 && (
-                      <Typography variant="caption" color="error" display="block" sx={{ fontWeight: 600 }}>
-                        ඇපකරුවන්ගේද සාමාජිකත්වය අත්හිටුවූ: {stats.guarantorSuspendedCount}
-                      </Typography>
-                    )}
                   </Box>
                 </Box>
               </CardContent>
