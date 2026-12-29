@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
+  Alert,
   Avatar,
   Box,
   Button,
@@ -17,11 +18,15 @@ import {
 import {
   Assignment as AssignmentIcon,
   CalendarToday as CalendarIcon,
+  CheckCircle as CheckCircleIcon,
   Close as CloseIcon,
   Description as DescriptionIcon,
   Groups as GroupsIcon,
+  OpenInNew as OpenInNewIcon,
   Print as PrintIcon,
+  Save as SaveIcon,
 } from '@mui/icons-material';
+import { navigate } from 'gatsby';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
@@ -29,6 +34,19 @@ import Layout from '../../components/layout';
 import AuthComponent from '../../components/common/AuthComponent';
 import api from '../../utils/api';
 import { DEFAULT_EXEMPTION_SETTINGS, fetchExemptionSettings } from '../../utils/exemptionSettings';
+
+const toLocalDateKey = (date) => {
+  const d = new Date(date);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const toLocalNoonDate = (date) => {
+  const d = new Date(date);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0);
+};
 
 const CommonWorkAttendanceSheet = () => {
   const [members, setMembers] = useState([]);
@@ -38,10 +56,22 @@ const CommonWorkAttendanceSheet = () => {
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [workDescription, setWorkDescription] = useState('');
   const [loading, setLoading] = useState(false);
+  const [savingWork, setSavingWork] = useState(false);
+  const [savedWorkInfo, setSavedWorkInfo] = useState(null);
+  const [saveNotice, setSaveNotice] = useState(null);
+  const checkSeqRef = useRef(0);
   
   // Authentication state
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [roles, setRoles] = useState([]);
+
+  const isDateValid = Boolean(selectedDate && !Number.isNaN(new Date(selectedDate).getTime()));
+  const currentDateKey = isDateValid ? toLocalDateKey(selectedDate) : '';
+  const isCurrentWorkSaved = Boolean(
+    savedWorkInfo &&
+      savedWorkInfo.dateKey === currentDateKey &&
+      savedWorkInfo.title === workDescription.trim()
+  );
 
   // Handle authentication state changes
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
@@ -76,7 +106,75 @@ const CommonWorkAttendanceSheet = () => {
     setLoading(false);
   };
 
-  const handlePrint = () => {
+  useEffect(() => {
+    if (!isAuthenticated || !roles.includes("vice-secretary") || !isDateValid) {
+      setSavedWorkInfo(null);
+      return;
+    }
+
+    const reqId = ++checkSeqRef.current;
+    api
+      .get(`${process.env.GATSBY_API_BASE_URL}/commonwork/date?date=${encodeURIComponent(currentDateKey)}`)
+      .then((response) => {
+        if (reqId !== checkSeqRef.current) return;
+        const work = response.data?.commonWork;
+        if (work) {
+          setSavedWorkInfo({
+            id: work._id,
+            dateKey: currentDateKey,
+            title: work.title || '',
+            isExisting: true,
+          });
+          setWorkDescription((prev) => (prev.trim() ? prev : work.title || ''));
+        } else {
+          setSavedWorkInfo(null);
+        }
+      })
+      .catch(() => {
+        if (reqId === checkSeqRef.current) {
+          setSavedWorkInfo(null);
+        }
+      });
+  }, [isAuthenticated, roles, isDateValid, currentDateKey]);
+
+  const saveCommonWork = async () => {
+    const trimmedTitle = workDescription.trim();
+    if (!isDateValid || !trimmedTitle) return false;
+
+    setSavingWork(true);
+    setSaveNotice(null);
+    try {
+      const response = await api.post(`${process.env.GATSBY_API_BASE_URL}/commonwork/create`, {
+        date: toLocalNoonDate(selectedDate),
+        title: trimmedTitle,
+      });
+      const savedWork = response.data?.commonWork;
+      setSavedWorkInfo({
+        id: savedWork?._id,
+        dateKey: currentDateKey,
+        title: trimmedTitle,
+        isExisting: true,
+      });
+      setSaveNotice({
+        type: 'success',
+        text: 'සාමූහික වැඩය පද්ධතියේ සුරකින ලදී — දැන් පැමිණීම සටහන් කිරීමේ පිටුවෙන් තෝරාගත හැක.',
+      });
+      return true;
+    } catch (error) {
+      setSaveNotice({
+        type: 'warning',
+        text: 'සාමූහික වැඩය පද්ධතියේ සුරැකීමට නොහැකි විය. අන්තර්ජාල සබඳතාව පරීක්ෂා කර නැවත උත්සාහ කරන්න.',
+      });
+      return false;
+    } finally {
+      setSavingWork(false);
+    }
+  };
+
+  const handlePrint = async () => {
+    if (isDateValid && workDescription.trim() && !isCurrentWorkSaved) {
+      await saveCommonWork();
+    }
     window.print();
   };
 
@@ -124,7 +222,6 @@ const CommonWorkAttendanceSheet = () => {
   );
 
   const pages = activeMembers.length > 0 ? groupMembersIntoPages(activeMembers) : [];
-  const isDateValid = Boolean(selectedDate && !Number.isNaN(new Date(selectedDate).getTime()));
   const isReadyToPrint = isDateValid && Boolean(workDescription.trim()) && pages.length > 0 && !loading;
 
   // Check if user has permission to access this page
@@ -205,31 +302,83 @@ const CommonWorkAttendanceSheet = () => {
               </Box>
             </Box>
 
-            <Button
-              variant="contained"
-              startIcon={<PrintIcon />}
-              onClick={handlePrint}
-              disabled={!isReadyToPrint}
-              sx={{
-                bgcolor: '#fff',
-                color: '#4c51bf',
-                fontWeight: 700,
-                px: 2.5,
-                py: 1,
-                borderRadius: 2,
-                textTransform: 'none',
-                boxShadow: '0 2px 10px rgba(0,0,0,0.12)',
-                '&:hover': { bgcolor: '#f1f5f9' },
-                '&.Mui-disabled': {
-                  bgcolor: 'rgba(255,255,255,0.28)',
-                  color: 'rgba(255,255,255,0.8)',
-                },
-              }}
-            >
-              මුද්‍රණය කරන්න
-            </Button>
+            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+              <Button
+                variant="outlined"
+                startIcon={savingWork ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
+                onClick={saveCommonWork}
+                disabled={!isReadyToPrint || savingWork || isCurrentWorkSaved}
+                sx={{
+                  color: '#fff',
+                  borderColor: 'rgba(255,255,255,0.65)',
+                  bgcolor: 'rgba(255,255,255,0.14)',
+                  fontWeight: 600,
+                  px: 2.25,
+                  py: 1,
+                  borderRadius: 2,
+                  textTransform: 'none',
+                  '&:hover': {
+                    borderColor: '#fff',
+                    bgcolor: 'rgba(255,255,255,0.24)',
+                  },
+                  '&.Mui-disabled': {
+                    color: 'rgba(255,255,255,0.65)',
+                    borderColor: 'rgba(255,255,255,0.3)',
+                    bgcolor: 'rgba(255,255,255,0.08)',
+                  },
+                }}
+              >
+                {isCurrentWorkSaved ? 'සුරකින ලදී' : 'සුරකින්න'}
+              </Button>
+              <Button
+                variant="contained"
+                startIcon={savingWork ? <CircularProgress size={16} color="inherit" /> : <PrintIcon />}
+                onClick={handlePrint}
+                disabled={!isReadyToPrint || savingWork}
+                sx={{
+                  bgcolor: '#fff',
+                  color: '#4c51bf',
+                  fontWeight: 700,
+                  px: 2.5,
+                  py: 1,
+                  borderRadius: 2,
+                  textTransform: 'none',
+                  boxShadow: '0 2px 10px rgba(0,0,0,0.12)',
+                  '&:hover': { bgcolor: '#f1f5f9' },
+                  '&.Mui-disabled': {
+                    bgcolor: 'rgba(255,255,255,0.28)',
+                    color: 'rgba(255,255,255,0.8)',
+                  },
+                }}
+              >
+                {isCurrentWorkSaved ? 'මුද්‍රණය කරන්න' : 'සුරකින්න සහ මුද්‍රණය කරන්න'}
+              </Button>
+            </Box>
           </Box>
         </Paper>
+
+        {saveNotice && (
+          <Alert
+            severity={saveNotice.type}
+            onClose={() => setSaveNotice(null)}
+            sx={{ mb: 2.5, borderRadius: 2 }}
+            action={
+              saveNotice.type === 'success' && currentDateKey ? (
+                <Button
+                  color="inherit"
+                  size="small"
+                  endIcon={<OpenInNewIcon fontSize="small" />}
+                  onClick={() => navigate(`/commonworks/attendance?date=${encodeURIComponent(currentDateKey)}`)}
+                  sx={{ fontWeight: 700, textTransform: 'none', whiteSpace: 'nowrap' }}
+                >
+                  පැමිණීම සටහන් කරන්න
+                </Button>
+              ) : null
+            }
+          >
+            {saveNotice.text}
+          </Alert>
+        )}
 
         {/* Details & Summary Card */}
         <Paper
@@ -337,7 +486,7 @@ const CommonWorkAttendanceSheet = () => {
             </Box>
           ) : (
             <>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2, alignItems: 'center' }}>
                 <Chip
                   size="small"
                   icon={<CalendarIcon sx={{ fontSize: 14 }} />}
@@ -350,6 +499,16 @@ const CommonWorkAttendanceSheet = () => {
                   label={workDescription.trim()}
                   sx={{ bgcolor: '#eef2ff', color: '#3730a3', fontWeight: 600 }}
                 />
+                {isCurrentWorkSaved && (
+                  <Chip
+                    size="small"
+                    color="success"
+                    variant="outlined"
+                    icon={<CheckCircleIcon sx={{ fontSize: 16 }} />}
+                    label="පද්ධතියේ සුරකින ලදී"
+                    sx={{ fontWeight: 600 }}
+                  />
+                )}
               </Box>
 
               <Grid container spacing={2}>

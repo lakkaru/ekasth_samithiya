@@ -167,6 +167,79 @@ exports.getAllCommonWorks = async (req, res) => {
   }
 };
 
+// Create or update common work metadata (e.g., when printing attendance sheet, without creating fines)
+exports.createOrUpdateCommonWorkMetadata = async (req, res) => {
+  try {
+    const { date, title, remarks } = req.body || {};
+    const trimmedTitle = typeof title === "string" ? title.trim() : "";
+
+    if (!date || !trimmedTitle) {
+      return res.status(400).json({
+        message: "Date and title are required",
+      });
+    }
+
+    const selectedDate = new Date(date);
+    if (Number.isNaN(selectedDate.getTime())) {
+      return res.status(400).json({
+        message: "Invalid date provided",
+      });
+    }
+
+    const startOfDay = new Date(selectedDate);
+    startOfDay.setHours(0, 0, 0, 0);
+    const endOfDay = new Date(selectedDate);
+    endOfDay.setHours(23, 59, 59, 999);
+
+    const existingWork = await CommonWork.findOne({
+      date: {
+        $gte: startOfDay,
+        $lte: endOfDay,
+      },
+    });
+
+    if (existingWork) {
+      existingWork.title = trimmedTitle;
+      if (remarks !== undefined) {
+        existingWork.remarks = String(remarks).trim();
+      }
+      await existingWork.save();
+      return res.status(200).json({
+        success: true,
+        isUpdate: true,
+        commonWork: existingWork,
+        message: "Common work updated successfully.",
+      });
+    }
+
+    const newCommonWork = new CommonWork({
+      date: selectedDate,
+      title: trimmedTitle,
+      remarks: typeof remarks === "string" ? remarks.trim() : "",
+      absents: [],
+      exemptPresents: [],
+      totalExpectedMembers: 0,
+      totalPresentMembers: 0,
+      totalFineAmount: 0,
+      attendanceMarked: false,
+    });
+
+    const savedWork = await newCommonWork.save();
+    return res.status(201).json({
+      success: true,
+      isUpdate: false,
+      commonWork: savedWork,
+      message: "Common work saved successfully.",
+    });
+  } catch (error) {
+    console.error("Error saving common work metadata:", error);
+    return res.status(500).json({
+      message: "Internal server error.",
+      error: error.message,
+    });
+  }
+};
+
 // Create or update common work attendance
 exports.saveCommonWorkAttendance = async (req, res) => {
   try {
@@ -278,6 +351,7 @@ exports.saveCommonWorkAttendance = async (req, res) => {
       existingWork.totalExpectedMembers = totalExpectedMembers;
       existingWork.totalPresentMembers = totalPresentMembers;
       existingWork.totalFineAmount = totalFineAmount;
+      existingWork.attendanceMarked = true;
       
       await existingWork.save();
       workId = existingWork._id;
@@ -294,6 +368,7 @@ exports.saveCommonWorkAttendance = async (req, res) => {
         totalExpectedMembers,
         totalPresentMembers,
         totalFineAmount,
+        attendanceMarked: true,
       });
       
       const savedWork = await newCommonWork.save();
@@ -371,7 +446,9 @@ exports.getCommonWorkStats = async (req, res) => {
       date: {
         $gte: new Date(`${currentYear}-01-01`),
         $lte: new Date(`${currentYear}-12-31`)
-      }
+      },
+      attendanceMarked: { $ne: false },
+      totalExpectedMembers: { $gt: 0 },
     };
     
     if (workType && workType !== 'all') {

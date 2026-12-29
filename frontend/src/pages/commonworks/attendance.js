@@ -327,8 +327,8 @@ export default function CommonWorkAttendance() {
       return
     }
 
-    // Check if there are changes (for updates)
-    if (currentWork) {
+    // Check if there are changes (for updates to already-marked works)
+    if (currentWork && currentWork.attendanceMarked !== false) {
       const currentAbsents = [...absentMemberIds].map(Number).sort((a, b) => a - b)
       const originalAbsentsSorted = [...originalAbsents].map(Number).sort((a, b) => a - b)
       const currentExemptPresents = [...exemptPresentMemberIds].map(Number).sort((a, b) => a - b)
@@ -519,7 +519,15 @@ export default function CommonWorkAttendance() {
                 <Typography variant="h6" sx={{ fontWeight: 700, color: "#0f172a" }}>
                   සාමූහික වැඩ තොරතුරු
                 </Typography>
-                {currentWork ? (
+                {currentWork && currentWork.attendanceMarked === false ? (
+                  <Chip
+                    size="small"
+                    color="warning"
+                    variant="outlined"
+                    label="පැමිණීම තවම සටහන් කර නැත"
+                    sx={{ fontWeight: 600 }}
+                  />
+                ) : currentWork ? (
                   <Chip
                     size="small"
                     color="success"
@@ -593,7 +601,7 @@ export default function CommonWorkAttendance() {
                         </ListSubheader>,
                         ...works.map((w) => (
                           <MenuItem key={w._id} value={w._id} sx={{ pl: 3 }}>
-                            {`${dayjs(w.date).format("YYYY-MM-DD")} — ${w.title || "මාතෘකාවක් නැත"}`}
+                            {`${dayjs(w.date).format("YYYY-MM-DD")} — ${w.title || "මාතෘකාවක් නැත"}${w.attendanceMarked === false ? " (පැමිණීම සටහන් කර නැත)" : ""}`}
                           </MenuItem>
                         )),
                       ])
@@ -668,7 +676,7 @@ export default function CommonWorkAttendance() {
         )}
 
         {/* Work Statistics KPI Card */}
-        {!fetchingWork && currentWork && (
+        {!fetchingWork && currentWork && currentWork.attendanceMarked !== false && (
           <Card elevation={0} sx={{ mb: 3, borderRadius: 3, border: "1px solid #e2e8f0" }}>
             <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
               <Box

@@ -35,6 +35,10 @@ const CommonWorkSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    attendanceMarked: {
+      type: Boolean,
+      default: true, // existing documents already have attendance saved
+    },
   },
   {
     timestamps: true, // Automatically manage `createdAt` and `updatedAt` fields

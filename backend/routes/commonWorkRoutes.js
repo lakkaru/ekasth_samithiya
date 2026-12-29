@@ -6,6 +6,7 @@ const {
   getCommonWorkById,
   getCommonWorkByDate,
   getAllCommonWorks,
+  createOrUpdateCommonWorkMetadata,
   saveCommonWorkAttendance,
   deleteCommonWork,
   getCommonWorkStats,
@@ -26,6 +27,9 @@ router.get("/:workId", authMiddleware(['vice-secretary', 'treasurer', 'auditor',
 
 // Get fine amount for a common work from member documents
 router.get("/fineAmount/:workId", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getCommonWorkFineAmount);
+
+// Create or update common work metadata (e.g., when printing attendance sheet, without creating fines)
+router.post("/create", authMiddleware(['vice-secretary']), createOrUpdateCommonWorkMetadata);
 
 // Save/update common work attendance
 router.post("/attendance", authMiddleware(['vice-secretary']), saveCommonWorkAttendance);
