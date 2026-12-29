@@ -4,33 +4,43 @@ import StickyHeadTable from "../../components/StickyHeadTable"
 import ConfirmDialog from "../../components/common/ConfirmDialog"
 import { groupByYear } from "../../utils/groupByYear"
 import {
-  Grid2,
-  TextField,
-  Typography,
-  Button,
+  Alert,
+  Avatar,
   Box,
-  Select,
-  MenuItem,
-  ListSubheader,
-  Paper,
+  Button,
   Card,
   CardContent,
-  Container,
-  Divider,
-  CircularProgress,
-  Alert,
   Chip,
-  InputAdornment,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControl,
+  Grid2,
   IconButton,
+  InputAdornment,
+  InputLabel,
+  ListSubheader,
+  MenuItem,
+  Paper,
+  Select,
+  TextField,
+  Typography,
 } from "@mui/material"
 import {
-  Search as SearchIcon,
-  Clear as ClearIcon,
-  Person as PersonIcon,
-  Payment as PaymentIcon,
-  LocalFlorist as FuneralIcon,
   Add as AddIcon,
+  CalendarToday as CalendarIcon,
+  Clear as ClearIcon,
   Delete as DeleteIcon,
+  Edit as EditIcon,
+  LocalFlorist as FuneralIcon,
+  LocationOn as LocationIcon,
+  Payment as PaymentIcon,
+  Person as PersonIcon,
+  RestartAlt as RestartAltIcon,
+  Search as SearchIcon,
 } from "@mui/icons-material"
 
 import { navigate } from "gatsby"
@@ -43,15 +53,26 @@ const AuthComponent = loadable(() =>
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
 export default function ExtraDue() {
-  //un authorized access preventing
   const [roles, setRoles] = useState([])
   const [isAuthenticated, setIsAuthenticated] = useState(false)
 
-  const [member, setMember] = useState({})
-  const [dueMemberId, setDueMemberId] = useState("")
-  const [deceasedOptions, setDeceasedOptions] = useState([])
   const [availableFunerals, setAvailableFunerals] = useState([])
+  const [loadingFunerals, setLoadingFunerals] = useState(false)
   const [selectedFuneralId, setSelectedFuneralId] = useState("")
+  const [selectedDeceased, setSelectedDeceased] = useState("")
+
+  const [dueMemberId, setDueMemberId] = useState("")
+  const [amount, setAmount] = useState("")
+  const [updateTrigger, setUpdateTrigger] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [loadingDues, setLoadingDues] = useState(false)
+  const [error, setError] = useState("")
+  const [success, setSuccess] = useState("")
+
+  const [dataArray, setDataArray] = useState([])
+  const [searchMemberId, setSearchMemberId] = useState("")
+  const [lockedTableHeight, setLockedTableHeight] = useState(0)
+
   const [deleteDialog, setDeleteDialog] = useState({
     open: false,
     fineId: null,
@@ -60,29 +81,94 @@ export default function ExtraDue() {
     amount: "",
   })
   const [deletingFine, setDeletingFine] = useState(false)
-  const groupedFunerals = useMemo(() => groupByYear(availableFunerals), [availableFunerals])
+  const [editDialog, setEditDialog] = useState({
+    open: false,
+    fineId: null,
+    originalMemberId: "",
+    memberName: "",
+    memberId: "",
+    initialAmount: "",
+    amount: "",
+  })
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editError, setEditError] = useState("")
 
-  // Fetch available funerals on mount so the treasurer can pick without searching
+  const inputRef = useRef(null)
+  const tableWrapperRef = useRef(null)
+
+  const canEditExtraDue =
+    roles.includes("vice-secretary") || roles.includes("treasurer")
+
+  const groupedFunerals = useMemo(
+    () => groupByYear(availableFunerals),
+    [availableFunerals]
+  )
+  const recentFunerals = useMemo(
+    () => availableFunerals.slice(0, 6),
+    [availableFunerals]
+  )
+
+  const selectedFuneral = useMemo(
+    () =>
+      (availableFunerals || []).find(
+        (f) => String(f._id) === String(selectedFuneralId)
+      ) || null,
+    [availableFunerals, selectedFuneralId]
+  )
+
+  const columnsArray = useMemo(() => {
+    const base = [
+      { id: "memberId", label: "සාමාජික අංකය", minWidth: 110 },
+      { id: "name", label: "නම", minWidth: 220 },
+      { id: "extraDue", label: "හිඟ මුදල (රු.)", minWidth: 140 },
+    ]
+    if (canEditExtraDue) {
+      base.push({ id: "delete", label: "ක්‍රියාව", minWidth: 220 })
+    }
+    return base
+  }, [canEditExtraDue])
+
+  const handleAuthStateChange = ({ isAuthenticated: authed, roles: nextRoles }) => {
+    setIsAuthenticated(authed)
+    setRoles(nextRoles)
+    if (
+      !authed ||
+      !(
+        nextRoles.includes("vice-secretary") ||
+        nextRoles.includes("treasurer") ||
+        nextRoles.includes("auditor") ||
+        nextRoles.includes("chairman")
+      )
+    ) {
+      navigate("/login/user-login")
+    }
+  }
+
+  // Fetch available funerals once authenticated
   useEffect(() => {
+    if (!isAuthenticated) return
     let mounted = true
+    setLoadingFunerals(true)
     api
       .get(`${baseUrl}/funeral/getAvailableFunerals`)
-      .then(res => {
+      .then((res) => {
         if (!mounted) return
-        const funerals = res?.data?.funerals || []
-        setAvailableFunerals(funerals)
+        setAvailableFunerals(res?.data?.funerals || [])
       })
-      .catch(err => {
-        console.warn("Could not fetch available funerals on mount:", err)
+      .catch((err) => {
+        if (!mounted) return
+        console.warn("Could not fetch available funerals:", err)
+        setError("අවමංගල්‍ය ලැයිස්තුව ලබා ගැනීමේදී දෝෂයක් ඇති විය")
+      })
+      .finally(() => {
+        if (mounted) setLoadingFunerals(false)
       })
     return () => {
       mounted = false
     }
-  }, [])
+  }, [isAuthenticated])
 
-  // Helper: derive deceased name from a funeral doc. deceased_id may be the member id
-  // or a dependent id. getAvailableFunerals populates `member_id` and its `dependents`.
-  const getDeceasedName = fun => {
+  const getDeceasedName = (fun) => {
     if (!fun) return ""
     const deceasedId =
       fun.deceased_id && fun.deceased_id._id
@@ -92,48 +178,46 @@ export default function ExtraDue() {
       return fun.member_id.name || ""
     }
     const dep = ((fun.member_id && fun.member_id.dependents) || []).find(
-      d => String(d._id) === deceasedId
+      (d) => String(d._id) === deceasedId
     )
     if (dep) return dep.name || ""
     if (
       fun.deceased_id &&
       typeof fun.deceased_id === "object" &&
       fun.deceased_id.name
-    )
+    ) {
       return fun.deceased_id.name
+    }
     return ""
   }
 
-  // Return relationship string for the deceased (e.g. dependent.relationship or 'සාමාජිකයා' when the member is deceased)
-  const getDeceasedRelationship = fun => {
+  const getDeceasedRelationship = (fun) => {
     if (!fun) return ""
     const deceasedId =
       fun.deceased_id && fun.deceased_id._id
         ? String(fun.deceased_id._id)
         : String(fun.deceased_id || "")
-    // If deceased is the member themself
     if (fun.member_id && String(fun.member_id._id) === deceasedId) {
       return "සාමාජිකයා"
     }
-    // find dependent
     const dep = ((fun.member_id && fun.member_id.dependents) || []).find(
-      d => String(d._id) === deceasedId
+      (d) => String(d._id) === deceasedId
     )
     if (dep && dep.relationship) return dep.relationship
-    // if funeral.deceased_id is populated as an object with relationship
     if (
       fun.deceased_id &&
       typeof fun.deceased_id === "object" &&
       fun.deceased_id.relationship
-    )
+    ) {
       return fun.deceased_id.relationship
+    }
     return ""
   }
-  // Format a date as DD/Mon/YYYY (e.g. 12/Jan/2025). Returns empty string for falsy values
-  const formatDate = d => {
+
+  const formatDate = (d) => {
     if (!d) return ""
     const date = new Date(d)
-    if (isNaN(date)) return ""
+    if (Number.isNaN(date.getTime())) return ""
     const dd = String(date.getDate()).padStart(2, "0")
     const monthNames = [
       "Jan",
@@ -153,76 +237,17 @@ export default function ExtraDue() {
     const yyyy = date.getFullYear()
     return `${dd}/${mon}/${yyyy}`
   }
-  const [selectedDeceased, setSelectedDeceased] = useState("")
-  const [amount, setAmount] = useState("")
-  const [updateTrigger, setUpdateTrigger] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [searchLoading, setSearchLoading] = useState(false)
-  const [error, setError] = useState("")
-  const [lastAddedExtraDue, setLastAddedExtraDue] = useState(null)
-
-  // const [dueData, setDueData] = useState(0)
-  const [dataArray, setDataArray] = useState([])
-  const [searchMemberId, setSearchMemberId] = useState("")
-  const [lockedTableHeight, setLockedTableHeight] = useState(0)
-
-  const inputRef = useRef(null)
-  const tableWrapperRef = useRef(null)
-
-  const columnsArray = [
-    { id: "memberId", label: "සාමාජික අංකය", minWidth: 120 },
-    { id: "name", label: "නම", minWidth: 250 },
-    { id: "extraDue", label: "හිග මුදල (රු.)", minWidth: 150 },
-    { id: "delete", label: "ක්‍රියාව", minWidth: 150 },
-  ]
-
-  const canEditExtraDue = roles.includes("vice-secretary") || roles.includes("treasurer")
-
-  const handleAuthStateChange = ({ isAuthenticated, roles }) => {
-    setIsAuthenticated(isAuthenticated)
-    setRoles(roles)
-    if (
-      !isAuthenticated ||
-      !(
-        roles.includes("vice-secretary") ||
-        roles.includes("treasurer") ||
-        roles.includes("auditor") ||
-        roles.includes("chairman")
-      )
-    ) {
-      navigate("/login/user-login")
-    }
-  }
-
-  const formatCurrency = amount => {
-    return new Intl.NumberFormat("si-LK", {
-      style: "currency",
-      currency: "LKR",
-    }).format(Math.abs(amount) || 0)
-  }
-
-  // Member search removed — treasurer can select funerals directly
-  const handleSelectChange = event => {
-    setSelectedDeceased(event.target.value)
-    // console.log(event.target.value)
-  }
-  const nextDisabled = dueMemberId === "" || amount === ""
 
   const handleDelete = async (fine_id, member_id) => {
-    console.log("fine_id: ", fine_id)
-    console.log("member_id: ", member_id)
-
-    const fineData = { member_id, fine_id }
     setDeletingFine(true)
-
+    setError("")
     try {
-      const res = await api.post(`${baseUrl}/member/deleteFine`, fineData)
-      console.log(res)
-      // Ensure re-render by updating state
-      setUpdateTrigger(prev => !prev)
+      await api.post(`${baseUrl}/member/deleteFine`, { member_id, fine_id })
+      setSuccess(`සාමාජික #${member_id} ගේ අතිරේක ආධාර හිඟ සටහන ඉවත් කරන ලදී`)
+      setUpdateTrigger((prev) => !prev)
     } catch (err) {
       console.error("Error deleting fine:", err)
-      setError("දඩ මුදල් ඉවත් කිරීමේදී දෝෂයක් ඇති විය")
+      setError("අතිරේක ආධාර හිඟ සටහන ඉවත් කිරීමේදී දෝෂයක් ඇති විය")
     } finally {
       setDeletingFine(false)
       setDeleteDialog({
@@ -240,9 +265,64 @@ export default function ExtraDue() {
     await handleDelete(deleteDialog.fineId, deleteDialog.memberId)
   }
 
+  const closeEditDialog = () => {
+    if (savingEdit) return
+    setEditDialog({
+      open: false,
+      fineId: null,
+      originalMemberId: "",
+      memberName: "",
+      memberId: "",
+      initialAmount: "",
+      amount: "",
+    })
+    setEditError("")
+  }
+
+  const handleSaveEdit = async (e) => {
+    if (e) e.preventDefault()
+    const newId = Number(String(editDialog.memberId).trim())
+    const origId = Number(editDialog.originalMemberId)
+    const parsedAmount = Number(String(editDialog.amount).trim())
+    if (!Number.isInteger(newId) || newId <= 0 || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setEditError("කරුණාකර වලංගු සාමාජික අංකයක් සහ මුදලක් ඇතුළත් කරන්න.")
+      return
+    }
+    setSavingEdit(true)
+    setEditError("")
+    try {
+      await api.put(`${baseUrl}/funeral/updateExtraDueFine`, {
+        fine_id: editDialog.fineId,
+        original_member_id: origId,
+        new_member_id: newId,
+        amount: parsedAmount,
+        deceased_id: selectedDeceased,
+      })
+      setSuccess(
+        `සාමාජික #${newId} සඳහා අතිරේක ආධාර හිඟ මුදල රු. ${parsedAmount.toLocaleString()} ලෙස යාවත්කාලීන කරන ලදී`
+      )
+      setEditDialog({
+        open: false,
+        fineId: null,
+        originalMemberId: "",
+        memberName: "",
+        memberId: "",
+        initialAmount: "",
+        amount: "",
+      })
+      setUpdateTrigger((prev) => !prev)
+    } catch (err) {
+      setEditError(
+        err?.response?.data?.message ||
+          "අතිරේක ආධාර හිඟ සටහන යාවත්කාලීන කිරීමේදී දෝෂයක් ඇති විය."
+      )
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
   const resetForm = () => {
-    setMember({})
-    setDeceasedOptions([])
+    setSelectedFuneralId("")
     setSelectedDeceased("")
     setDueMemberId("")
     setAmount("")
@@ -250,79 +330,186 @@ export default function ExtraDue() {
     setLockedTableHeight(0)
     setDataArray([])
     setError("")
+    setSuccess("")
   }
 
-  const handleNext = async () => {
+  const handleNext = async (e) => {
+    if (e) e.preventDefault()
     if (!dueMemberId || !amount) {
-      setError("සාමාජික අංකය සහ මුදල ඇතුලත් කරන්න")
+      setError("සාමාජික අංකය සහ මුදල ඇතුළත් කරන්න")
+      return
+    }
+    if (Number(amount) <= 0) {
+      setError("වලංගු මුදල් ප්‍රමාණයක් ඇතුළත් කරන්න")
       return
     }
 
     setLoading(true)
     setError("")
+    setSuccess("")
 
     try {
-      // derive deceased_id from selected funeral
-      const selectedFun = (availableFunerals || []).find(
-        f => String(f._id) === String(selectedFuneralId)
-      )
-      const deceasedIdToSend = selectedFun
-        ? selectedFun.deceased_id && selectedFun.deceased_id._id
-          ? selectedFun.deceased_id._id
-          : selectedFun.deceased_id || ""
+      const deceasedIdToSend = selectedFuneral
+        ? selectedFuneral.deceased_id && selectedFuneral.deceased_id._id
+          ? selectedFuneral.deceased_id._id
+          : selectedFuneral.deceased_id || ""
         : selectedDeceased
-      let dueData = {
+
+      const res = await api.post(`${baseUrl}/funeral/updateMemberExtraDueFines`, {
         dueMemberId,
         amount,
         deceased_id: deceasedIdToSend,
-      }
-
-      const res = await api.post(
-        `${baseUrl}/funeral/updateMemberExtraDueFines`,
-        dueData
-      )
-      const updatedDue = res?.data?.updatedDue || null
-
-      // Find funeral object for the selected deceased (if available)
-      const matchingFuneral =
-        (availableFunerals || []).find(
-          fun => String(fun._id) === String(selectedFuneralId)
-        ) || null
-
-      // Save last added extra due for confirmation display
-      setLastAddedExtraDue({
-        member_id: updatedDue?.member_id || dueMemberId,
-        name: updatedDue?.name || "",
-        amount: Number(amount),
-        funeral: matchingFuneral,
-        fines: updatedDue?.fines || [],
       })
+      const updatedDue = res?.data?.updatedDue || null
+      const savedId = updatedDue?.member_id || dueMemberId
 
-      // Clear form after successful submission
+      setSuccess(
+        `සාමාජික #${savedId}${updatedDue?.name ? ` (${updatedDue.name})` : ""} සඳහා රු. ${Number(amount).toLocaleString()} සාර්ථකව ඇතුළත් කරන ලදී`
+      )
       setDueMemberId("")
       setAmount("")
-      // Trigger re-render by updating state
-      setUpdateTrigger(prev => !prev)
-    } catch (error) {
-      console.error("Error in handleNext:", error)
-      setError(error?.response?.data?.message || "මුදල් ගෙවීමේදී දෝෂයක් ඇති විය")
+      setUpdateTrigger((prev) => !prev)
+      if (inputRef.current) {
+        inputRef.current.focus()
+      }
+    } catch (err) {
+      console.error("Error in handleNext:", err)
+      setError(
+        err?.response?.data?.message || "අතිරේක ආධාර හිඟ ඇතුළත් කිරීමේදී දෝෂයක් ඇති විය"
+      )
     } finally {
       setLoading(false)
     }
   }
+
   useEffect(() => {
     setSearchMemberId("")
+    setLockedTableHeight(0)
   }, [selectedFuneralId])
+
+  useEffect(() => {
+    if (!selectedFuneralId) {
+      setSelectedDeceased("")
+      setDataArray([])
+      return
+    }
+    if (!selectedFuneral) return
+
+    const deceasedId =
+      selectedFuneral.deceased_id && selectedFuneral.deceased_id._id
+        ? selectedFuneral.deceased_id._id
+        : selectedFuneral.deceased_id || ""
+    setSelectedDeceased(deceasedId)
+
+    let active = true
+    setLoadingDues(true)
+    api
+      .get(
+        `${baseUrl}/funeral/getFuneralExDueMembersByDeceasedId?deceased_id=${deceasedId}`
+      )
+      .then((res) => {
+        if (!active) return
+        const addedDues = res.data.extraDueMembersPaidInfo || []
+        setDataArray(
+          addedDues.map((addedDue) => ({
+            ...addedDue,
+            delete: canEditExtraDue ? (
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "center",
+                  alignItems: "center",
+                  gap: 1,
+                  flexWrap: "wrap",
+                }}
+              >
+                <Button
+                  variant="outlined"
+                  color="primary"
+                  size="small"
+                  startIcon={<EditIcon fontSize="small" />}
+                  onClick={() => {
+                    const currentAmount =
+                      addedDue.extraDue ??
+                      addedDue.fineAmount ??
+                      addedDue.amount ??
+                      ""
+                    setEditError("")
+                    setEditDialog({
+                      open: true,
+                      fineId: addedDue.id,
+                      originalMemberId: String(addedDue.memberId ?? ""),
+                      memberName: addedDue.name || "",
+                      memberId: String(addedDue.memberId ?? ""),
+                      initialAmount: String(currentAmount),
+                      amount: String(currentAmount),
+                    })
+                  }}
+                  sx={{
+                    textTransform: "none",
+                    borderRadius: 2,
+                    fontWeight: 600,
+                  }}
+                >
+                  සංස්කරණය
+                </Button>
+                <Button
+                  variant="outlined"
+                  color="error"
+                  size="small"
+                  startIcon={<DeleteIcon fontSize="small" />}
+                  onClick={() =>
+                    setDeleteDialog({
+                      open: true,
+                      fineId: addedDue.id,
+                      memberId: addedDue.memberId,
+                      memberName: addedDue.name || "",
+                      amount:
+                        addedDue.extraDue ??
+                        addedDue.fineAmount ??
+                        addedDue.amount ??
+                        "",
+                    })
+                  }
+                  sx={{
+                    textTransform: "none",
+                    borderRadius: 2,
+                    fontWeight: 600,
+                  }}
+                >
+                  ඉවත් කරන්න
+                </Button>
+              </Box>
+            ) : null,
+          }))
+        )
+      })
+      .catch((err) => {
+        if (!active) return
+        console.error("Error loading extraDue members for funeral:", err)
+        setError("අතිරේක ආධාර හිඟ තොරතුරු ලබා ගැනීමේදී දෝෂයක් ඇති විය")
+      })
+      .finally(() => {
+        if (active) setLoadingDues(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [selectedFuneralId, selectedFuneral, updateTrigger, canEditExtraDue])
 
   const filteredDataArray = useMemo(() => {
     const term = searchMemberId.trim()
     if (!term) return dataArray
     const lower = term.toLowerCase()
     return dataArray
-      .filter(row => {
+      .filter((row) => {
         const idStr = String(row.memberId ?? "").trim()
         const nameStr = String(row.name || "").toLowerCase()
-        return idStr.includes(term) || (Number.isNaN(Number(term)) && nameStr.includes(lower))
+        return (
+          idStr.includes(term) ||
+          (Number.isNaN(Number(term)) && nameStr.includes(lower))
+        )
       })
       .sort((a, b) => {
         const aExact = String(a.memberId ?? "").trim() === term ? 0 : 1
@@ -331,387 +518,582 @@ export default function ExtraDue() {
       })
   }, [dataArray, searchMemberId])
 
-  useEffect(() => {
-    setLockedTableHeight(0)
-    // When a funeral is selected, derive its deceased_id and load extraDue members
-    if (!selectedFuneralId) return
-    const fun = (availableFunerals || []).find(
-      f => String(f._id) === String(selectedFuneralId)
-    )
-    if (!fun) return
-    const deceasedId =
-      fun.deceased_id && fun.deceased_id._id
-        ? fun.deceased_id._id
-        : fun.deceased_id || ""
-    setSelectedDeceased(deceasedId)
-    api
-      .get(
-        `${baseUrl}/funeral/getFuneralExDueMembersByDeceasedId?deceased_id=${deceasedId}`
-      )
-      .then(res => {
-        const addedDues = res.data.extraDueMembersPaidInfo || []
-        setDataArray(
-          addedDues.map(addedDue => ({
-            ...addedDue,
-            delete: canEditExtraDue ? (
-              <Button
-                variant="contained"
-                color="error"
-                size="small"
-                startIcon={<DeleteIcon />}
-                onClick={() =>
-                  setDeleteDialog({
-                    open: true,
-                    fineId: addedDue.id,
-                    memberId: addedDue.memberId,
-                    memberName: addedDue.name || "",
-                    amount: addedDue.fineAmount ?? addedDue.amount ?? "",
-                  })
-                }
-                sx={{
-                  textTransform: "none",
-                  borderRadius: "6px",
-                  boxShadow: "0 2px 4px rgba(0,0,0,0.1)",
-                }}
-              >
-                ඉවත් කරන්න
-              </Button>
-            ) : null,
-          }))
-        )
-      })
-      .catch(err =>
-        console.error("Error loading extraDue members for funeral:", err)
-      )
-  }, [selectedFuneralId, updateTrigger, availableFunerals, canEditExtraDue])
+  const totalExtraDueAmount = useMemo(
+    () =>
+      dataArray.reduce((sum, row) => {
+        const val = Number(String(row.extraDue ?? 0).replace(/,/g, ""))
+        return sum + (Number.isFinite(val) ? val : 0)
+      }, 0),
+    [dataArray]
+  )
+
+  const nextDisabled = String(dueMemberId).trim() === "" || String(amount).trim() === ""
+  const parsedEditMemberId = Number(String(editDialog.memberId).trim())
+  const parsedEditAmount = Number(String(editDialog.amount).trim())
+  const isEditValid =
+    Number.isInteger(parsedEditMemberId) &&
+    parsedEditMemberId > 0 &&
+    Number.isFinite(parsedEditAmount) &&
+    parsedEditAmount > 0
+  const hasEditChanges =
+    parsedEditMemberId !== Number(editDialog.originalMemberId) ||
+    parsedEditAmount !== Number(editDialog.initialAmount)
+
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
-      <Container maxWidth="lg" sx={{ padding: "20px" }}>
-        {/* Page Header */}
-        <Box sx={{ textAlign: "center", marginBottom: "40px" }}>
-          <Typography
-            variant="h4"
-            gutterBottom
+      <Box sx={{ pb: 4 }}>
+        {/* Gradient Hero Header */}
+        <Paper
+          elevation={0}
+          sx={{
+            borderRadius: 3,
+            p: { xs: 2.5, sm: 3.25 },
+            mb: 3,
+            background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+            color: "white",
+            boxShadow: "0 6px 24px rgba(102, 126, 234, 0.28)",
+          }}
+        >
+          <Box
             sx={{
-              fontWeight: "bold",
-              color: "#2c3e50",
-              marginBottom: "10px",
               display: "flex",
+              justifyContent: "space-between",
               alignItems: "center",
-              justifyContent: "center",
+              flexWrap: "wrap",
+              gap: 2,
             }}
           >
-            <FuneralIcon sx={{ marginRight: "10px", fontSize: "2rem" }} />
-            අවමංගල්‍ය අතිරේක ආධාර හිඟ
-          </Typography>
-          <Typography variant="subtitle1" color="textSecondary">
-            අවමංගල්‍ය සම්බන්ධ අතිරේක ආධාර හිඟ මුදල් කළමනාකරණය
-          </Typography>
-        </Box>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>
+              <Avatar
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.95)",
+                  color: "#667eea",
+                  width: { xs: 44, sm: 52 },
+                  height: { xs: 44, sm: 52 },
+                  flexShrink: 0,
+                  boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+                }}
+              >
+                <FuneralIcon sx={{ fontSize: { xs: 24, sm: 28 } }} />
+              </Avatar>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  variant="h5"
+                  component="h1"
+                  sx={{
+                    fontWeight: 700,
+                    fontSize: { xs: "1.2rem", sm: "1.6rem" },
+                    lineHeight: 1.25,
+                    textShadow: "0 1px 2px rgba(0,0,0,0.15)",
+                  }}
+                >
+                  අවමංගල්‍ය අතිරේක ආධාර හිඟ
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{ opacity: 0.9, mt: 0.4, fontSize: { xs: "0.8rem", sm: "0.9rem" } }}
+                >
+                  අවමංගල්‍ය සම්බන්ධ අතිරේක ආධාර හිඟ මුදල් කළමනාකරණය
+                </Typography>
+              </Box>
+            </Box>
+            {!canEditExtraDue && (
+              <Chip
+                label="බැලීමට පමණි (Read-only)"
+                size="small"
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.18)",
+                  color: "#fff",
+                  border: "1px solid rgba(255,255,255,0.45)",
+                  fontWeight: 600,
+                }}
+              />
+            )}
+          </Box>
+        </Paper>
 
-        {/* Error Display */}
         {error && (
-          <Alert
-            severity="error"
-            sx={{ marginBottom: "20px" }}
-            onClose={() => setError("")}
-          >
+          <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }} onClose={() => setError("")}>
             {error}
           </Alert>
         )}
 
-        {/* Member Search Section */}
-        <Paper
-          elevation={4}
-          sx={{
-            padding: "30px",
-            marginBottom: "30px",
-            borderRadius: "12px",
-            border: "1px solid #e0e0e0",
-          }}
-        >
-          <Typography
-            variant="h6"
-            sx={{
-              marginBottom: "20px",
-              fontWeight: "bold",
-              color: "#2c3e50",
-              display: "flex",
-              alignItems: "center",
-            }}
-          >
-            <PersonIcon sx={{ marginRight: "8px" }} />
-            අවමංගල්‍ය සොයන්න
-          </Typography>
+        {success && (
+          <Alert severity="success" sx={{ mb: 2, borderRadius: 2 }} onClose={() => setSuccess("")}>
+            {success}
+          </Alert>
+        )}
 
-          <Grid2 container spacing={3} alignItems="flex-start">
-            <Grid2 size={{ xs: 12, sm: 6 }}>
-              {/* Deceased options from searched member (if any) */}
-              {member._id && (
+        {/* Funeral Selection Card */}
+        <Card elevation={0} sx={{ mb: 3, borderRadius: 3, border: "1px solid #e2e8f0" }}>
+          <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+            <Box
+              sx={{
+                display: "flex",
+                flexDirection: { xs: "column", sm: "row" },
+                gap: 1.5,
+                alignItems: { xs: "stretch", sm: "center" },
+              }}
+            >
+              <FormControl fullWidth size="small">
+                <InputLabel id="extra-due-funeral-select-label">
+                  අවමංගල්‍ය උත්සවය තෝරන්න
+                </InputLabel>
                 <Select
-                  fullWidth
-                  value={selectedDeceased}
-                  onChange={handleSelectChange}
-                  displayEmpty
-                  sx={{ height: "56px", mb: 1 }}
-                >
-                  <MenuItem value="" disabled>
-                    මියගිය පුද්ගලයා තෝරන්න
-                  </MenuItem>
-                  {deceasedOptions.map(option => (
-                    <MenuItem key={option.id} value={option.id}>
-                      <Box sx={{ display: "flex", alignItems: "center" }}>
-                        <FuneralIcon
-                          sx={{ marginRight: "8px", color: "text.secondary" }}
-                        />
-                        {option.name}
-                      </Box>
-                    </MenuItem>
-                  ))}
-                </Select>
-              )}
-
-              {/* Always show available funerals selector (newest first) so treasurer can pick without searching a member */}
-              {availableFunerals && availableFunerals.length > 0 && (
-                <Select
-                  fullWidth
+                  labelId="extra-due-funeral-select-label"
                   value={selectedFuneralId}
-                  onChange={e => setSelectedFuneralId(e.target.value)}
-                  displayEmpty
-                  sx={{ height: "56px" }}
+                  label="අවමංගල්‍ය උත්සවය තෝරන්න"
+                  onChange={(e) => {
+                    setSelectedFuneralId(e.target.value)
+                    setError("")
+                    setSuccess("")
+                  }}
+                  disabled={loadingFunerals}
                 >
-                  <MenuItem value="" disabled>
-                    ලබා ගත හැකි අවමංගල්‍ය තෝරන්න
+                  <MenuItem value="">
+                    <em>
+                      {loadingFunerals
+                        ? "අවමංගල්‍ය ලැයිස්තුව පූරණය වෙමින්..."
+                        : "අවමංගල්‍ය උත්සවයක් තෝරන්න"}
+                    </em>
                   </MenuItem>
                   {groupedFunerals.flatMap(([year, funerals]) => [
                     <ListSubheader
                       key={`year-${year}`}
                       sx={{
-                        fontWeight: "bold",
+                        fontWeight: 700,
                         lineHeight: "34px",
-                        bgcolor: "#f5f5f5",
-                        color: "primary.main",
+                        bgcolor: "#eef2ff",
+                        color: "#4338ca",
                       }}
                     >
                       {year}
                     </ListSubheader>,
-                    ...funerals.map(fun => {
+                    ...funerals.map((fun) => {
+                      const deceasedName = getDeceasedName(fun)
                       const dateStr = fun.date ? formatDate(fun.date) : ""
-                      const displayName = fun.member_id?.name || "Unknown"
-                      const memberId = fun.member_id?.member_id || ""
+                      const memberId = fun.member_id?.member_id
+                        ? `#${fun.member_id.member_id} - `
+                        : ""
+                      const memberName = fun.member_id?.name || ""
+                      const area = fun.member_id?.area ? `, ${fun.member_id.area}` : ""
                       return (
                         <MenuItem key={fun._id} value={fun._id} sx={{ pl: 3 }}>
-                          <Box sx={{ display: "flex", alignItems: "center" }}>
-                            <FuneralIcon sx={{ marginRight: "8px", color: "text.secondary" }} />
-                            <Box>
-                              <div style={{ fontWeight: 700 }}>{memberId} - {displayName}</div>
-                              {dateStr && (
-                                <div style={{ fontSize: ".8rem", color: "#666" }}>{dateStr}</div>
-                              )}
-                            </Box>
-                          </Box>
+                          {`${dateStr} — ${deceasedName || memberName} (${memberId}${memberName}${area})`}
                         </MenuItem>
                       )
                     }),
                   ])}
                 </Select>
-              )}
-            </Grid2>
+              </FormControl>
 
-            {/* Deceased person details next to select box for horizontal layout */}
-            <Grid2 size={{ xs: 12, sm: 6 }}>
-              {selectedFuneralId &&
-                (() => {
-                  const fun = (availableFunerals || []).find(
-                    f => String(f._id) === String(selectedFuneralId)
-                  )
-                  if (!fun) return null
-                  const deceasedName = getDeceasedName(fun)
-                  const relationship = getDeceasedRelationship(fun)
-                  const areaText = fun.member_id?.area || ""
-                  const dateText = fun.date ? formatDate(fun.date) : ""
-                  const secondLineParts = []
-                  if (areaText) secondLineParts.push(areaText)
-                  if (dateText) secondLineParts.push(dateText)
-                  // const secondLine = secondLineParts.join(' · ')
-                  return (
-                    <Card sx={{ backgroundColor: "#fffde7", height: "100%" }}>
-                      <CardContent
-                        sx={{ py: 1.5, px: 2, "&:last-child": { pb: 1.5 } }}
-                      >
-                        <Typography
-                          variant="subtitle2"
-                          sx={{ fontWeight: 700, mb: 0.5 }}
-                        >
-                          මියගිය පුද්ගලයා :- {deceasedName}
-                          {relationship ? ` — (${relationship})` : ""}
-                        </Typography>
-                        {/* {secondLine && (
-                          <Typography variant="body2" sx={{ color: '#666', mt: 0.25 }}>
-                            {secondLine}
-                          </Typography>
-                        )} */}
-                      </CardContent>
-                    </Card>
-                  )
-                })()}
-            </Grid2>
-          </Grid2>
+              <Button
+                variant="outlined"
+                startIcon={<RestartAltIcon />}
+                onClick={resetForm}
+                disabled={!selectedFuneralId}
+                sx={{
+                  flexShrink: 0,
+                  height: 40,
+                  borderRadius: 2,
+                  textTransform: "none",
+                  fontWeight: 600,
+                }}
+              >
+                යළි සකසන්න
+              </Button>
+            </Box>
+          </CardContent>
+        </Card>
 
-          {/* Member info display removed — selection is via available funerals */}
-        </Paper>
-        {/* Add Extra Due Section - Hidden for read-only roles (auditor, chairman) */}
-        {selectedFuneralId && canEditExtraDue && (
+        {/* Empty State + Quick Recent Funerals Grid */}
+        {!selectedFuneralId && (
           <Paper
-            elevation={4}
+            elevation={0}
             sx={{
-              padding: "30px",
-              marginBottom: "30px",
-              borderRadius: "12px",
-              border: "1px solid #e0e0e0",
-              backgroundColor: "#fafafa",
+              borderRadius: 3,
+              p: { xs: 2.5, sm: 3 },
+              border: "1px solid #e2e8f0",
+              bgcolor: "#fff",
             }}
           >
-            <Typography
-              variant="h6"
-              sx={{
-                marginBottom: "20px",
-                fontWeight: "bold",
-                color: "#2c3e50",
-                display: "flex",
-                alignItems: "center",
-              }}
-            >
-              <AddIcon sx={{ marginRight: "8px" }} />
-              අතිරේක ආධාර හිඟ මුදල් ඇතුලත් කරන්න
-            </Typography>
-
-            <Grid2 container spacing={3} alignItems="center">
-              <Grid2 size={{ xs: 12, sm: 4 }}>
-                <TextField
-                  fullWidth
-                  inputRef={inputRef}
-                  label="සාමාජික අංකය"
-                  variant="outlined"
-                  type="number"
-                  value={dueMemberId}
-                  onChange={e => setDueMemberId(e.target.value)}
-                  placeholder="සා. අංකය"
-                  InputProps={{
-                    startAdornment: (
-                      <PersonIcon sx={{ mr: 1, color: "text.secondary" }} />
-                    ),
-                  }}
-                />
-              </Grid2>
-
-              <Grid2 size={{ xs: 12, sm: 4 }}>
-                <TextField
-                  fullWidth
-                  label="මුදල (රු.)"
-                  variant="outlined"
-                  type="number"
-                  value={amount}
-                  onChange={e => setAmount(e.target.value)}
-                  placeholder="මුදල ඇතුලත් කරන්න"
-                  InputProps={{
-                    startAdornment: (
-                      <PaymentIcon sx={{ mr: 1, color: "text.secondary" }} />
-                    ),
-                  }}
-                />
-                {/* Amount preview removed - value shown in the table below */}
-              </Grid2>
-
-              <Grid2 size={{ xs: 12, sm: 4 }}>
-                <Button
-                  variant="contained"
-                  onClick={handleNext}
-                  disabled={nextDisabled || loading}
-                  startIcon={
-                    loading ? (
-                      <CircularProgress size={20} color="inherit" />
-                    ) : (
-                      <AddIcon />
-                    )
-                  }
+            {loadingFunerals ? (
+              <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", py: 5, gap: 2 }}>
+                <CircularProgress size={32} />
+                <Typography color="text.secondary">
+                  අවමංගල්‍ය උත්සව ලබා ගනිමින් පවතී...
+                </Typography>
+              </Box>
+            ) : (
+              <>
+                <Box
                   sx={{
-                    height: "56px",
-                    textTransform: "none",
-                    borderRadius: "8px",
-                    background:
-                      "linear-gradient(135deg, #4caf50 0%, #45a049 100%)",
+                    bgcolor: "#f8fafc",
+                    border: "1px dashed #cbd5e1",
+                    borderRadius: 2.5,
+                    p: { xs: 2.5, sm: 3 },
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    textAlign: "center",
+                    gap: 1,
                   }}
                 >
-                  {loading ? "ඇතුලත් කරමින්..." : "ඇතුලත් කරන්න"}
-                </Button>
-              </Grid2>
-            </Grid2>
+                  <Avatar
+                    sx={{
+                      bgcolor: "#eef2ff",
+                      color: "#4f46e5",
+                      width: 48,
+                      height: 48,
+                      mb: 0.5,
+                    }}
+                  >
+                    <FuneralIcon />
+                  </Avatar>
+                  <Typography variant="h6" sx={{ fontWeight: 700, color: "#1e293b" }}>
+                    අතිරේක ආධාර හිඟ බැලීමට හෝ ඇතුළත් කිරීමට
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 500 }}>
+                    ඉහත ලැයිස්තුවෙන් හෝ පහත මෑතකාලීන අවමංගල්‍ය උත්සවවලින් එකක් තෝරන්න
+                  </Typography>
+                </Box>
+
+                {recentFunerals.length > 0 && (
+                  <Box sx={{ mt: 3 }}>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#1e293b", mb: 1.5 }}>
+                      මෑතකාලීන අවමංගල්‍ය උත්සව
+                    </Typography>
+                    <Grid2 container spacing={2}>
+                      {recentFunerals.map((fun) => {
+                        const deceasedName = getDeceasedName(fun)
+                        const relationship = getDeceasedRelationship(fun)
+                        const memberId = fun.member_id?.member_id
+                        const memberName = fun.member_id?.name || ""
+                        const area = fun.member_id?.area || ""
+                        return (
+                          <Grid2 size={{ xs: 12, sm: 6, md: 4 }} key={fun._id}>
+                            <Paper
+                              variant="outlined"
+                              onClick={() => {
+                                setSelectedFuneralId(fun._id)
+                                setError("")
+                                setSuccess("")
+                              }}
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault()
+                                  setSelectedFuneralId(fun._id)
+                                  setError("")
+                                  setSuccess("")
+                                }
+                              }}
+                              sx={{
+                                p: 2,
+                                borderRadius: 2.5,
+                                cursor: "pointer",
+                                height: "100%",
+                                transition: "all 0.15s ease",
+                                borderColor: "#e2e8f0",
+                                "&:hover": {
+                                  borderColor: "#667eea",
+                                  bgcolor: "#f5f7ff",
+                                  transform: "translateY(-1px)",
+                                  boxShadow: "0 4px 12px rgba(102, 126, 234, 0.12)",
+                                },
+                              }}
+                            >
+                              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, mb: 1 }}>
+                                <Chip
+                                  size="small"
+                                  icon={<CalendarIcon sx={{ fontSize: 13 }} />}
+                                  label={formatDate(fun.date)}
+                                  sx={{ bgcolor: "#eef2ff", color: "#3730a3", fontWeight: 600, fontSize: "0.72rem" }}
+                                />
+                                {relationship && (
+                                  <Chip
+                                    size="small"
+                                    variant="outlined"
+                                    label={relationship}
+                                    sx={{ fontSize: "0.7rem" }}
+                                  />
+                                )}
+                              </Box>
+                              <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "#0f172a", mb: 0.5 }}>
+                                {deceasedName || memberName}
+                              </Typography>
+                              <Typography variant="caption" display="block" color="text.secondary">
+                                {memberId ? `#${memberId} - ` : ""}
+                                {memberName}
+                              </Typography>
+                              {area && (
+                                <Box sx={{ display: "flex", alignItems: "center", gap: 0.4, mt: 0.5 }}>
+                                  <LocationIcon sx={{ fontSize: 13, color: "#64748b" }} />
+                                  <Typography variant="caption" color="text.secondary">
+                                    {area}
+                                  </Typography>
+                                </Box>
+                              )}
+                            </Paper>
+                          </Grid2>
+                        )
+                      })}
+                    </Grid2>
+                  </Box>
+                )}
+              </>
+            )}
           </Paper>
         )}
 
-        {/* Confirmation panel removed: extra due entries are visible in the table below */}
+        {/* Selected Funeral Info & KPI Summary */}
+        {selectedFuneral && (
+          <Card elevation={0} sx={{ mb: 3, borderRadius: 3, border: "1px solid #e2e8f0" }}>
+            <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: 1.5,
+                }}
+              >
+                <Box>
+                  <Typography variant="caption" sx={{ color: "#64748b", fontWeight: 600 }}>
+                    මියගිය පුද්ගලයා
+                  </Typography>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                    <Typography variant="h6" sx={{ fontWeight: 700, color: "#0f172a" }}>
+                      {getDeceasedName(selectedFuneral)}
+                    </Typography>
+                    {getDeceasedRelationship(selectedFuneral) && (
+                      <Chip
+                        size="small"
+                        color="warning"
+                        variant="outlined"
+                        label={getDeceasedRelationship(selectedFuneral)}
+                        sx={{ fontWeight: 600 }}
+                      />
+                    )}
+                  </Box>
+                </Box>
+                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+                  <Chip
+                    size="small"
+                    icon={<PersonIcon sx={{ fontSize: 16 }} />}
+                    label={`${selectedFuneral.member_id?.member_id ? `#${selectedFuneral.member_id.member_id} - ` : ""}${selectedFuneral.member_id?.name || ""}`}
+                    sx={{ bgcolor: "#eef2ff", color: "#3730a3", fontWeight: 600 }}
+                  />
+                  <Chip
+                    size="small"
+                    icon={<CalendarIcon sx={{ fontSize: 14 }} />}
+                    label={formatDate(selectedFuneral.date)}
+                    sx={{ bgcolor: "#f1f5f9", color: "#334155", fontWeight: 600 }}
+                  />
+                  {selectedFuneral.member_id?.area && (
+                    <Chip
+                      size="small"
+                      icon={<LocationIcon sx={{ fontSize: 16 }} />}
+                      label={selectedFuneral.member_id.area}
+                      sx={{ bgcolor: "#f1f5f9", color: "#334155", fontWeight: 600 }}
+                    />
+                  )}
+                </Box>
+              </Box>
 
-        <Divider sx={{ marginY: "30px" }} />
+              <Divider sx={{ my: 2 }} />
+
+              <Grid2 container spacing={1.5}>
+                <Grid2 size={{ xs: 6, sm: 4 }}>
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                    <Typography variant="caption" sx={{ color: "#475569", fontWeight: 600 }}>
+                      හිඟ සාමාජිකයන් ගණන
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: "#1e293b", lineHeight: 1.2 }}>
+                      {dataArray.length}
+                    </Typography>
+                  </Box>
+                </Grid2>
+                <Grid2 size={{ xs: 6, sm: 4 }}>
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#fff7ed", border: "1px solid #fed7aa" }}>
+                    <Typography variant="caption" sx={{ color: "#c2410c", fontWeight: 600 }}>
+                      මුළු හිඟ මුදල
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: "#7c2d12", lineHeight: 1.2 }}>
+                      රු. {totalExtraDueAmount.toLocaleString()}
+                    </Typography>
+                  </Box>
+                </Grid2>
+              </Grid2>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Add Extra Due Section */}
+        {selectedFuneralId && canEditExtraDue && (
+          <Card elevation={0} sx={{ mb: 3, borderRadius: 3, border: "1px solid #e2e8f0" }}>
+            <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+              <Typography
+                variant="subtitle1"
+                sx={{
+                  mb: 2,
+                  fontWeight: 700,
+                  color: "#0f172a",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1,
+                }}
+              >
+                <AddIcon color="primary" fontSize="small" />
+                අතිරේක ආධාර හිඟ මුදල් ඇතුළත් කරන්න
+              </Typography>
+
+              <Box component="form" onSubmit={handleNext}>
+                <Grid2 container spacing={2} alignItems="center">
+                  <Grid2 size={{ xs: 12, sm: 4 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      inputRef={inputRef}
+                      label="සාමාජික අංකය"
+                      variant="outlined"
+                      type="number"
+                      value={dueMemberId}
+                      onChange={(e) => setDueMemberId(e.target.value)}
+                      onWheel={(e) => e.target.blur()}
+                      placeholder="උදා: 147"
+                      InputProps={{
+                        startAdornment: (
+                          <InputAdornment position="start">
+                            <PersonIcon fontSize="small" color="action" />
+                          </InputAdornment>
+                        ),
+                      }}
+                    />
+                  </Grid2>
+
+                  <Grid2 size={{ xs: 12, sm: 4 }}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="මුදල (රු.)"
+                      variant="outlined"
+                      type="number"
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      onWheel={(e) => e.target.blur()}
+                      placeholder="උදා: 500"
+                      InputProps={{
+                        startAdornment: (
+                          <InputAdornment position="start">
+                            <PaymentIcon fontSize="small" color="action" />
+                          </InputAdornment>
+                        ),
+                      }}
+                    />
+                  </Grid2>
+
+                  <Grid2 size={{ xs: 12, sm: 4 }}>
+                    <Button
+                      fullWidth
+                      type="submit"
+                      variant="contained"
+                      disabled={nextDisabled || loading}
+                      startIcon={
+                        loading ? (
+                          <CircularProgress size={18} color="inherit" />
+                        ) : (
+                          <AddIcon />
+                        )
+                      }
+                      sx={{
+                        height: 40,
+                        textTransform: "none",
+                        borderRadius: 2,
+                        fontWeight: 700,
+                      }}
+                    >
+                      {loading ? "ඇතුළත් කරමින්..." : "ඇතුළත් කරන්න"}
+                    </Button>
+                  </Grid2>
+                </Grid2>
+              </Box>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Loading Dues State */}
+        {loadingDues && (
+          <Card elevation={0} sx={{ borderRadius: 3, border: "1px solid #e2e8f0" }}>
+            <CardContent sx={{ display: "flex", flexDirection: "column", alignItems: "center", py: 5, gap: 2 }}>
+              <CircularProgress size={32} />
+              <Typography color="text.secondary">
+                අතිරේක ආධාර හිඟ තොරතුරු ලබා ගනිමින් පවතී...
+              </Typography>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Extra Due Members Table */}
-        {dataArray.length > 0 && (
+        {!loadingDues && selectedFuneralId && dataArray.length > 0 && (
           <Paper
-            elevation={4}
+            elevation={0}
             sx={{
-              borderRadius: "12px",
+              borderRadius: 3,
               overflow: "hidden",
-              border: "1px solid #e0e0e0",
+              border: "1px solid #e2e8f0",
             }}
           >
             <Box
               sx={{
-                background: "linear-gradient(135deg, #ff9800 0%, #f57c00 100%)",
-                color: "white",
-                padding: "20px",
-                textAlign: "center",
+                px: { xs: 2, sm: 2.5 },
+                py: 1.5,
+                bgcolor: "#f8fafc",
+                borderBottom: "1px solid #e2e8f0",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 1.5,
               }}
             >
-              <Typography
-                variant="h6"
-                sx={{
-                  fontWeight: "bold",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <PaymentIcon sx={{ marginRight: "8px" }} />
-                අතිරේක ආධාර හිඟ සාමාජිකයන්
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                <PaymentIcon color="warning" fontSize="small" />
+                <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#0f172a" }}>
+                  අතිරේක ආධාර හිඟ සාමාජිකයන්
+                </Typography>
+              </Box>
+              <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>
+                {searchMemberId.trim()
+                  ? `ගැළපෙන: ${filteredDataArray.length} / ${dataArray.length}`
+                  : `මුළු සාමාජිකයන්: ${dataArray.length}`}
               </Typography>
             </Box>
-            <Box sx={{ padding: "20px" }}>
-              <Box
-                sx={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: 1.5,
-                  mb: 2,
-                }}
-              >
+
+            <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
+              <Box sx={{ mb: 2 }}>
                 <TextField
                   size="small"
-                  label="සාමාජික අංකය සොයන්න"
+                  label="සාමාජික අංකය හෝ නම සොයන්න"
                   placeholder="උදා: 219"
                   value={searchMemberId}
-                  onChange={e => {
+                  onChange={(e) => {
                     const nextVal = e.target.value
-                    if (!searchMemberId.trim() && nextVal.trim() && tableWrapperRef.current) {
+                    if (
+                      !searchMemberId.trim() &&
+                      nextVal.trim() &&
+                      tableWrapperRef.current
+                    ) {
                       setLockedTableHeight(tableWrapperRef.current.offsetHeight || 0)
                     } else if (!nextVal.trim()) {
                       setLockedTableHeight(0)
                     }
                     setSearchMemberId(nextVal)
                   }}
-                  sx={{ minWidth: { xs: "100%", sm: 260 } }}
+                  sx={{ minWidth: { xs: "100%", sm: 280 } }}
                   slotProps={{
                     input: {
                       startAdornment: (
@@ -736,12 +1118,8 @@ export default function ExtraDue() {
                     },
                   }}
                 />
-                <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>
-                  {searchMemberId.trim()
-                    ? `ගැලපෙන: ${filteredDataArray.length} / ${dataArray.length}`
-                    : `මුළු සාමාජිකයන්: ${dataArray.length}`}
-                </Typography>
               </Box>
+
               <Box
                 ref={tableWrapperRef}
                 sx={{
@@ -753,7 +1131,7 @@ export default function ExtraDue() {
               >
                 {searchMemberId.trim() && filteredDataArray.length === 0 ? (
                   <Alert severity="info">
-                    සාමාජික අංකය "{searchMemberId.trim()}" සඳහා වාර්තා හමු නොවීය
+                    සාමාජික අංකය &ldquo;{searchMemberId.trim()}&rdquo; සඳහා වාර්තා හමු නොවීය
                   </Alert>
                 ) : (
                   <StickyHeadTable
@@ -771,48 +1149,96 @@ export default function ExtraDue() {
           </Paper>
         )}
 
-        {/* No Data Display */}
-        {selectedDeceased && dataArray.length === 0 && (
+        {/* No Extra Due Records for Selected Funeral */}
+        {!loadingDues && selectedDeceased && dataArray.length === 0 && (
           <Paper
-            elevation={2}
+            elevation={0}
             sx={{
-              padding: "40px",
+              p: { xs: 4, sm: 5 },
               textAlign: "center",
-              borderRadius: "12px",
-              background: "linear-gradient(135deg, #f5f5f5 0%, #eeeeee 100%)",
+              borderRadius: 3,
+              border: "1px dashed #cbd5e1",
+              bgcolor: "#f8fafc",
             }}
           >
-            <FuneralIcon
-              sx={{ fontSize: 60, color: "#ccc", marginBottom: "20px" }}
-            />
-            <Typography variant="h6" color="textSecondary" gutterBottom>
+            <FuneralIcon sx={{ fontSize: 48, color: "#94a3b8", mb: 1 }} />
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#334155", mb: 0.5 }}>
               අතිරේක ආධාර හිඟ සාමාජිකයන් නොමැත
             </Typography>
-            <Typography variant="body2" color="textSecondary">
+            <Typography variant="body2" color="text.secondary">
               මෙම අවමංගල්‍යය සඳහා අතිරේක ආධාර හිඟ සාමාජිකයන් මෙහි පෙන්වනු ඇත
             </Typography>
           </Paper>
         )}
+      </Box>
 
-        {/* Reset Button */}
-        {(member.name || selectedDeceased || dataArray.length > 0) && (
-          <Box sx={{ textAlign: "center", marginTop: "30px" }}>
-            <Button
-              variant="outlined"
-              color="secondary"
-              onClick={resetForm}
-              sx={{
-                textTransform: "none",
-                borderRadius: "8px",
-                paddingX: "30px",
-                paddingY: "12px",
-              }}
-            >
-              නව සෙවුමක් ආරම්භ කරන්න
+      <Dialog
+        open={editDialog.open}
+        onClose={closeEditDialog}
+        maxWidth="xs"
+        fullWidth
+      >
+        <Box component="form" onSubmit={handleSaveEdit}>
+          <DialogTitle>අතිරේක ආධාර හිඟ සටහන සංස්කරණය</DialogTitle>
+          <DialogContent dividers>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 2, pt: 0.5 }}>
+              {editError && (
+                <Alert severity="error" onClose={() => setEditError("")}>
+                  {editError}
+                </Alert>
+              )}
+              {editDialog.memberName && (
+                <Typography variant="body2" color="text.secondary">
+                  වත්මන් සාමාජිකයා: <strong>#{editDialog.originalMemberId} — {editDialog.memberName}</strong>
+                </Typography>
+              )}
+              <TextField
+                fullWidth
+                size="small"
+                type="number"
+                label="සාමාජික අංකය"
+                value={editDialog.memberId}
+                onChange={(e) =>
+                  setEditDialog((prev) => ({ ...prev, memberId: e.target.value }))
+                }
+                onWheel={(e) => e.target.blur()}
+                disabled={savingEdit}
+                required
+              />
+              <TextField
+                fullWidth
+                size="small"
+                type="number"
+                label="හිඟ මුදල (රු.)"
+                value={editDialog.amount}
+                onChange={(e) =>
+                  setEditDialog((prev) => ({ ...prev, amount: e.target.value }))
+                }
+                onWheel={(e) => e.target.blur()}
+                disabled={savingEdit}
+                inputProps={{ min: 1 }}
+                required
+              />
+            </Box>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={closeEditDialog} disabled={savingEdit}>
+              අවලංගු කරන්න
             </Button>
-          </Box>
-        )}
-      </Container>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={savingEdit || !isEditValid || !hasEditChanges}
+              startIcon={
+                savingEdit ? <CircularProgress size={16} color="inherit" /> : null
+              }
+            >
+              {savingEdit ? "සුරකිමින්..." : "සුරකින්න"}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
+
       <ConfirmDialog
         open={deleteDialog.open}
         title="අතිරේක ආධාර හිඟ සටහන ඉවත් කිරීම"

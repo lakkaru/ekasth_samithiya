@@ -577,6 +577,137 @@ exports.updateMemberExtraDueFines = async (req, res) => {
   }
 };
 
+// Edit an existing extraDue fine (amount and/or member)
+exports.editMemberExtraDueFine = async (req, res) => {
+  try {
+    const {
+      fine_id,
+      original_member_id,
+      new_member_id,
+      amount,
+      deceased_id,
+    } = req.body || {};
+
+    const origId = Number(original_member_id);
+    const newId = Number(new_member_id);
+    const parsedAmount = Number(amount);
+
+    if (
+      !fine_id ||
+      !Number.isInteger(origId) ||
+      origId <= 0 ||
+      !Number.isInteger(newId) ||
+      newId <= 0 ||
+      !Number.isFinite(parsedAmount) ||
+      parsedAmount <= 0
+    ) {
+      return res.status(400).json({
+        message: "කරුණාකර වලංගු සාමාජික අංකයක් සහ මුදලක් ඇතුළත් කරන්න.",
+      });
+    }
+
+    const originalMember = await Member.findOne({ member_id: origId });
+    if (!originalMember) {
+      return res.status(404).json({ message: "මුල් සාමාජිකයා සොයා ගත නොහැක." });
+    }
+
+    const fineDoc = originalMember.fines.id(fine_id);
+    if (!fineDoc || fineDoc.eventType !== "extraDue") {
+      return res.status(404).json({ message: "අදාළ අතිරේක ආධාර හිඟ සටහන සොයා ගත නොහැක." });
+    }
+
+    if (newId === origId) {
+      fineDoc.amount = parsedAmount;
+      await originalMember.save();
+      return res.status(200).json({
+        message: "අතිරේක ආධාර හිඟ සටහන සාර්ථකව යාවත්කාලීන කරන ලදී.",
+        member_id: newId,
+        amount: parsedAmount,
+      });
+    }
+
+    const targetMember = await Member.findOne({ member_id: newId }).select(
+      "_id member_id name area status statusHistory paidFreeYears roles fines"
+    );
+    if (!targetMember) {
+      return res.status(404).json({ message: "නව සාමාජිකයා සොයා ගත නොහැක." });
+    }
+
+    const funeralDoc = fineDoc.eventId
+      ? await Funeral.findById(fineDoc.eventId).select("_id date")
+      : deceased_id
+        ? await Funeral.findOne({ deceased_id }).select("_id date")
+        : null;
+
+    const funeralYear = funeralDoc?.date
+      ? new Date(funeralDoc.date).getFullYear()
+      : new Date().getFullYear();
+    const [{ extraDonationExemptStatuses }, adminStructure] = await Promise.all([
+      getExemptionSettings(),
+      getAdminForYear(funeralYear),
+    ]);
+    const extraDonationOfficerData = getExemptOfficerData(
+      adminStructure,
+      extraDonationExemptStatuses,
+      targetMember.area || null
+    );
+    if (
+      isMemberExempt(
+        targetMember,
+        extraDonationExemptStatuses,
+        extraDonationOfficerData,
+        funeralDoc?.date || new Date()
+      )
+    ) {
+      return res.status(400).json({
+        message: "මෙම සාමාජිකයා අතිරේක ආධාර ගෙවීමෙන් නිදහස් කර ඇත.",
+      });
+    }
+
+    const eventId = fineDoc.eventId || funeralDoc?._id;
+    const fineDate = fineDoc.date || funeralDoc?.date || new Date();
+
+    // Remove old fine from original member
+    originalMember.fines.pull({ _id: fine_id });
+    await originalMember.save();
+
+    // Add updated fine to target member
+    targetMember.fines.push({
+      eventId,
+      eventType: "extraDue",
+      amount: parsedAmount,
+      date: fineDate,
+    });
+    await targetMember.save();
+
+    if (eventId) {
+      const stillHasOtherExtraDue = (originalMember.fines || []).some(
+        (f) =>
+          f.eventType === "extraDue" &&
+          f.eventId &&
+          f.eventId.toString() === eventId.toString()
+      );
+      await Funeral.findByIdAndUpdate(eventId, {
+        $addToSet: { extraDueMembers: newId },
+      });
+      if (!stillHasOtherExtraDue) {
+        await Funeral.findByIdAndUpdate(eventId, {
+          $pull: { extraDueMembers: { $in: [origId, String(origId)] } },
+        });
+      }
+    }
+
+    return res.status(200).json({
+      message: "අතිරේක ආධාර හිඟ සටහන සාර්ථකව යාවත්කාලීන කරන ලදී.",
+      member_id: newId,
+      amount: parsedAmount,
+    });
+  } catch (error) {
+    console.error("Error editing extra due fine:", error);
+    return res.status(500).json({ message: "Internal server error." });
+  }
+};
+
 //get Funeral Extra Due Members By DeceasedId
 exports.getFuneralExDueMembersByDeceasedId = async (req, res) => {
   try {

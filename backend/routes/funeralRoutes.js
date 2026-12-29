@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 const authMiddleware = require("../middleware/authMiddleware");
 
-const {getLastAssignmentInfo, createFuneral, updateFuneralAssignments, getFuneralByDeceasedId, deleteFuneralByDeceasedId, safeRemoveDeath, updateDeathAndFuneralDate, updateFuneralAbsents, getFuneralFines, updateMemberExtraDueFines, getFuneralExDueMembersByDeceasedId, getAvailableFunerals, getFuneralById, updateWorkAttendance, getFuneralWorkFineAmounts} = require("../controllers/funeralController");
+const {getLastAssignmentInfo, createFuneral, updateFuneralAssignments, getFuneralByDeceasedId, deleteFuneralByDeceasedId, safeRemoveDeath, updateDeathAndFuneralDate, updateFuneralAbsents, getFuneralFines, updateMemberExtraDueFines, editMemberExtraDueFine, getFuneralExDueMembersByDeceasedId, getAvailableFunerals, getFuneralById, updateWorkAttendance, getFuneralWorkFineAmounts} = require("../controllers/funeralController");
 
 
 router.get("/getLastAssignmentInfo",  authMiddleware(['vice-secretary']), getLastAssignmentInfo);
@@ -15,6 +15,7 @@ router.patch("/updateDeathDate", authMiddleware(['vice-secretary']), updateDeath
 router.post("/funeralAbsents",  authMiddleware(['vice-secretary']), updateFuneralAbsents);
 router.get("/getFuneralFines/:funeral_id",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralFines);
 router.post("/updateMemberExtraDueFines",  authMiddleware(['vice-secretary', 'treasurer']), updateMemberExtraDueFines);
+router.put("/updateExtraDueFine", authMiddleware(['vice-secretary', 'treasurer']), editMemberExtraDueFine);
 router.get("/getFuneralExDueMembersByDeceasedId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralExDueMembersByDeceasedId);
 router.get("/getAvailableFunerals",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getAvailableFunerals);
 router.get("/getFuneralById/:funeralId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralById);
