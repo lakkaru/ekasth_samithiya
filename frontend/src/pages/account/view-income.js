@@ -1,174 +1,303 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useCallback } from "react"
+import { navigate } from "gatsby"
 import {
+  Alert,
+  Avatar,
   Box,
-  Paper,
-  Typography,
   Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  Grid2,
+  IconButton,
+  LinearProgress,
+  ListSubheader,
+  MenuItem,
+  Paper,
+  Snackbar,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
-  IconButton,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Snackbar,
-  Alert,
-  Chip,
-  Grid2,
   TextField,
-  MenuItem
+  Tooltip,
+  Typography,
 } from "@mui/material"
 import {
-  Edit as EditIcon,
+  AccountBalanceWallet as WalletIcon,
+  Add as AddIcon,
+  CalendarMonth as CalendarIcon,
   Delete as DeleteIcon,
-  Visibility as ViewIcon
+  Edit as EditIcon,
+  ReceiptLong as ReceiptIcon,
+  Search as SearchIcon,
+  TrendingUp as TrendingUpIcon,
+  Visibility as ViewIcon,
 } from "@mui/icons-material"
 import { DatePicker } from "@mui/x-date-pickers/DatePicker"
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider"
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns"
-import { navigate } from "gatsby"
 
 import Layout from "../../components/layout"
 import AuthComponent from "../../components/common/AuthComponent"
+import ConfirmDialog from "../../components/common/ConfirmDialog"
 import api from "../../utils/api"
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
+
+const formatCurrency = (amount) => {
+  const num = Number(amount || 0)
+  return `රු. ${num.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`
+}
+
+const formatAmount = (amount) => {
+  const num = Number(amount || 0)
+  return num.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+}
+
+const formatDate = (dateInput) => {
+  if (!dateInput) return "-"
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput)
+  if (Number.isNaN(d.getTime())) return String(dateInput)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, "0")
+  const day = String(d.getDate()).padStart(2, "0")
+  return `${y}/${m}/${day}`
+}
+
+const toDateKey = (dateInput) => {
+  if (!dateInput) return ""
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput)
+  if (Number.isNaN(d.getTime())) return ""
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, "0")
+  const day = String(d.getDate()).padStart(2, "0")
+  return `${y}-${m}-${day}`
+}
+
+const subheaderSx = {
+  fontWeight: 700,
+  lineHeight: "32px",
+  bgcolor: "#f1f5f9",
+  color: "#334155",
+  fontSize: "0.78rem",
+}
 
 export default function ViewIncome() {
   const [roles, setRoles] = useState([])
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [incomes, setIncomes] = useState([])
   const [loading, setLoading] = useState(false)
-  const [alert, setAlert] = useState({ open: false, message: "", severity: "success" })
+  const [deleting, setDeleting] = useState(false)
+  const [alert, setAlert] = useState({
+    open: false,
+    message: "",
+    severity: "success",
+  })
   const [totalAmount, setTotalAmount] = useState(0)
   const [categoryFilter, setCategoryFilter] = useState("all")
-  
+
   // Date range filters
-  const [startDate, setStartDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
-  const [endDate, setEndDate] = useState(new Date())
-  
+  const [startDate, setStartDate] = useState(
+    () => new Date(new Date().getFullYear(), new Date().getMonth(), 1)
+  )
+  const [endDate, setEndDate] = useState(() => new Date())
+  const [activePreset, setActivePreset] = useState("this-month")
+  const [lastFetchedQuery, setLastFetchedQuery] = useState(null)
+
   // Delete confirmation dialog
-  const [deleteDialog, setDeleteDialog] = useState({ open: false, incomeId: null })
-  
+  const [deleteDialog, setDeleteDialog] = useState({ open: false, income: null })
+
   // View details dialog
   const [viewDialog, setViewDialog] = useState({ open: false, income: null })
 
   const isTreasurer = roles.includes("treasurer")
+  const canView =
+    roles.includes("treasurer") ||
+    roles.includes("auditor") ||
+    roles.includes("chairman")
 
-  const handleAuthStateChange = ({ isAuthenticated, roles }) => {
-    setIsAuthenticated(isAuthenticated)
-    setRoles(roles)
-    if (!isAuthenticated) {
-      navigate("/login/user-login")
-    } else if (!roles.includes("treasurer") && !roles.includes("auditor") && !roles.includes("chairman")) {
-      // User is authenticated but doesn't have permission - show error instead of redirecting
-      showAlert("ඔබට මෙම පිටුව බැලීමට අවසර නැත. භාණ්ඩාගාරික, ගණකාධිකාරී හෝ සභාපතිවරුන්ට පමණක් මෙම තොරතුරු ප්‍රවේශ විය හැක.", "error")
-    }
-  }
-
-  const showAlert = (message, severity) => {
+  const showAlert = useCallback((message, severity = "success") => {
     setAlert({ open: true, message, severity })
-  }
+  }, [])
 
   const handleCloseAlert = () => {
-    setAlert({ open: false, message: "", severity: "success" })
+    setAlert((prev) => ({ ...prev, open: false }))
   }
 
-  const fetchIncomes = async () => {
-    if (!startDate || !endDate) {
-      showAlert("කරුණාකර දින පරාසය තෝරන්න", "error")
-      return
+  const handleAuthStateChange = ({ isAuthenticated: auth, roles: userRoles }) => {
+    setIsAuthenticated(auth)
+    setRoles(userRoles || [])
+    if (!auth) {
+      navigate("/login/user-login")
+    } else if (
+      !userRoles?.includes("treasurer") &&
+      !userRoles?.includes("auditor") &&
+      !userRoles?.includes("chairman")
+    ) {
+      showAlert(
+        "ඔබට මෙම පිටුව බැලීමට අවසර නැත. භාණ්ඩාගාරික, විගණක හෝ සභාපතිවරුන්ට පමණක් මෙම තොරතුරු ප්‍රවේශ විය හැක.",
+        "error"
+      )
     }
+  }
 
-    setLoading(true)
-    try {
-      const response = await api.get(`${baseUrl}/account/incomes`, {
-        params: {
-          startDate: startDate.toISOString(),
-          endDate: endDate.toISOString(),
-          category: categoryFilter
+  const fetchIncomes = useCallback(
+    async (
+      overrideStart = startDate,
+      overrideEnd = endDate,
+      overrideCategory = categoryFilter
+    ) => {
+      if (!overrideStart || !overrideEnd) {
+        showAlert("කරුණාකර දින පරාසය තෝරන්න", "error")
+        return
+      }
+
+      const startKey = toDateKey(overrideStart)
+      const endKey = toDateKey(overrideEnd)
+      if (!startKey || !endKey) {
+        showAlert("වලංගු දින පරාසයක් තෝරන්න", "error")
+        return
+      }
+
+      setLoading(true)
+      try {
+        const response = await api.get(`${baseUrl}/account/incomes`, {
+          params: {
+            startDate: startKey,
+            endDate: endKey,
+            category: overrideCategory,
+          },
+        })
+
+        if (response.data.success) {
+          setIncomes(response.data.incomes || [])
+          setTotalAmount(response.data.totalAmount || 0)
+          setLastFetchedQuery({
+            startKey,
+            endKey,
+            category: overrideCategory,
+          })
         }
-      })
+      } catch (error) {
+        console.error("Error fetching incomes:", error)
 
-      if (response.data.success) {
-        setIncomes(response.data.incomes)
-        setTotalAmount(response.data.totalAmount || 0)
-        showAlert(`${response.data.incomes.length} ආදායම් සොයා ගන්නා ලදී`, "success")
+        if (error.response?.status === 403) {
+          showAlert("ඔබට මෙම තොරතුරු බැලීමට අවසර නැත.", "error")
+        } else if (error.response?.status === 401) {
+          showAlert("ඔබගේ ප්‍රවේශ කාලය අවසන් වී ඇත", "error")
+        } else {
+          showAlert("ආදායම් ලබා ගැනීමේදී දෝෂයක් සිදුවිය", "error")
+        }
+      } finally {
+        setLoading(false)
       }
-    } catch (error) {
-      console.error("Error fetching incomes:", error)
-      
-      if (error.response && error.response.status === 403) {
-        showAlert("ඔබට මෙම තොරතුරු බැලීමට අවසර නැත. අධිකරණ හෝ භාණ්ඩාගාරිකට සම්බන්ධ වන්න.", "error")
-      } else if (error.response && error.response.status === 401) {
-        showAlert("ඔබගේ ප්‍රවේශ කාලය අවසන් වී ඇත", "error")
-      } else {
-        showAlert("ආදායම් ලබා ගැනීමේදී දෝෂයක් සිදුවිය", "error")
-      }
-    } finally {
-      setLoading(false)
+    },
+    [startDate, endDate, categoryFilter, showAlert]
+  )
+
+  // Load incomes on auth confirmation
+  useEffect(() => {
+    if (isAuthenticated && canView) {
+      fetchIncomes()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, canView])
+
+  const applyPreset = (preset) => {
+    const now = new Date()
+    let nextStart
+    let nextEnd
+    if (preset === "this-month") {
+      nextStart = new Date(now.getFullYear(), now.getMonth(), 1)
+      nextEnd = now
+    } else if (preset === "last-month") {
+      nextStart = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+      nextEnd = new Date(now.getFullYear(), now.getMonth(), 0)
+    } else {
+      nextStart = new Date(now.getFullYear(), 0, 1)
+      nextEnd = now
+    }
+    setActivePreset(preset)
+    setStartDate(nextStart)
+    setEndDate(nextEnd)
+    setIncomes([])
+    setTotalAmount(0)
+    fetchIncomes(nextStart, nextEnd, categoryFilter)
   }
 
-  const handleDelete = async (incomeId) => {
+  const currentStartKey = toDateKey(startDate)
+  const currentEndKey = toDateKey(endDate)
+  const hasValidRange = Boolean(currentStartKey && currentEndKey)
+  const hasFilterChanged =
+    !lastFetchedQuery ||
+    lastFetchedQuery.startKey !== currentStartKey ||
+    lastFetchedQuery.endKey !== currentEndKey ||
+    lastFetchedQuery.category !== categoryFilter
+
+  const handleFilterChange = (setter, value, { clearPreset = false } = {}) => {
+    if (clearPreset) setActivePreset("")
+    setter(value)
+    setIncomes([])
+    setTotalAmount(0)
+  }
+
+  const handleConfirmDelete = async () => {
+    const incomeId = deleteDialog.income?._id
+    if (!incomeId) return
+    setDeleting(true)
     try {
       const response = await api.delete(`${baseUrl}/account/income/${incomeId}`)
-      
+
       if (response.data.success) {
-        const deletedIncome = incomes.find(income => income._id === incomeId)
-        const updatedIncomes = incomes.filter(income => income._id !== incomeId)
-        setIncomes(updatedIncomes)
-        setTotalAmount(prevTotal => prevTotal - (deletedIncome?.amount || 0))
-        setDeleteDialog({ open: false, incomeId: null })
+        const deletedIncome = incomes.find((income) => income._id === incomeId)
+        setIncomes((prev) => prev.filter((income) => income._id !== incomeId))
+        setTotalAmount((prev) => prev - (deletedIncome?.amount || 0))
+        setDeleteDialog({ open: false, income: null })
         showAlert("ආදායම සාර්ථකව මකා දමන ලදී", "success")
       }
     } catch (error) {
       console.error("Error deleting income:", error)
       showAlert("ආදායම මකා දැමීමේදී දෝෂයක් සිදුවිය", "error")
+    } finally {
+      setDeleting(false)
     }
-  }
-
-  const formatCurrency = (amount) => {
-    return new Intl.NumberFormat('si-LK', {
-      style: 'currency',
-      currency: 'LKR'
-    }).format(amount)
-  }
-
-  const formatDate = (dateInput) => {
-    const date = dateInput instanceof Date ? dateInput : new Date(dateInput)
-    return date.toLocaleDateString('si-LK')
   }
 
   const getCategoryChipColor = (category) => {
     const serviceIncomeCategories = [
       "කූඩාරම් කුලිය",
-      "පිඟන් කුලිය", 
+      "පිඟන් කුලිය",
       "පුටු කුලිය",
       "බුෆේ සෙට් කුලිය",
-      "ශබ්ද විකාශන කුලිය"
+      "ශබ්ද විකාශන කුලිය",
     ]
-    
     const financialIncomeCategories = [
       "බැංකු පොලී ආදායම",
-      "බැංකු මුදල් ආපසු ගැනීම"
+      "බැංකු මුදල් ආපසු ගැනීම",
+      "අවමංගල්‍යයක් සඳහා අතිරේක ආධාර",
     ]
-
     const donationCategories = [
       "වෙනත් සංවිධානවලින් පරිත්‍යාග",
       "පුද්ගලික පරිත්‍යාග",
-      "රජයේ ආධාර"
+      "රජයේ ආධාර",
     ]
+    const memberIncomeCategories = ["සාමාජික ගාස්තු", "දඩ මුදල්"]
 
-    const memberIncomeCategories = [
-      "සාමාජික ගාස්තු",
-      "දඩ මුදල්"
-    ]
-    
     if (serviceIncomeCategories.includes(category)) return "primary"
     if (financialIncomeCategories.includes(category)) return "success"
     if (donationCategories.includes(category)) return "secondary"
@@ -176,42 +305,49 @@ export default function ViewIncome() {
     return "default"
   }
 
-  // Load incomes on component mount
-  useEffect(() => {
-    if (isAuthenticated && (roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman"))) {
-      fetchIncomes()
-    }
-  }, [isAuthenticated, roles])
-
   if (!isAuthenticated) {
     return (
       <Layout>
         <AuthComponent onAuthStateChange={handleAuthStateChange} />
-        <Box sx={{ padding: "20px", textAlign: "center" }}>
-          <Typography>පුරනය වන්න...</Typography>
+        <Box sx={{ p: 4, textAlign: "center" }}>
+          <CircularProgress size={28} sx={{ mb: 1.5 }} />
+          <Typography color="text.secondary">පුරනය වන්න...</Typography>
         </Box>
       </Layout>
     )
   }
 
-  // Check if user has permission to view income records
-  if (!roles.includes("treasurer") && !roles.includes("auditor") && !roles.includes("chairman")) {
+  if (!canView) {
     return (
       <Layout>
         <AuthComponent onAuthStateChange={handleAuthStateChange} />
-        <Box sx={{ padding: "20px", textAlign: "center" }}>
-          <Paper sx={{ padding: "40px", borderRadius: "10px", maxWidth: "600px", margin: "0 auto" }}>
-            <Typography variant="h5" gutterBottom sx={{ color: "#f44336", marginBottom: "20px" }}>
+        <Box sx={{ p: 3, textAlign: "center" }}>
+          <Paper
+            elevation={0}
+            sx={{
+              p: 5,
+              borderRadius: 3,
+              border: "1px solid #fecaca",
+              bgcolor: "#fef2f2",
+              maxWidth: 600,
+              mx: "auto",
+            }}
+          >
+            <Typography
+              variant="h5"
+              gutterBottom
+              sx={{ color: "#dc2626", fontWeight: 700, mb: 1.5 }}
+            >
               ප්‍රවේශ අවසරයක් නැත
             </Typography>
-            <Typography variant="body1" sx={{ marginBottom: "20px" }}>
-              ආදායම් වාර්තා බැලීමට ඔබට අවසර නැත. මෙම තොරතුරු භාණ්ඩාගාරික, ගණකාධිකාරී හෝ සභාපතිවරුන්ට පමණක් ප්‍රවේශ විය හැක.
+            <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
+              ආදායම් වාර්තා බැලීමට ඔබට අවසර නැත. මෙම තොරතුරු භාණ්ඩාගාරික,
+              විගණක හෝ සභාපතිවරුන්ට පමණක් ප්‍රවේශ විය හැක.
             </Typography>
-            <Button 
-              variant="contained" 
-              color="primary" 
+            <Button
+              variant="contained"
               onClick={() => navigate("/member/home")}
-              sx={{ marginTop: "10px" }}
+              sx={{ borderRadius: 2 }}
             >
               මුල් පිටුවට යන්න
             </Button>
@@ -221,235 +357,673 @@ export default function ViewIncome() {
     )
   }
 
+  const valueTypographySx = {
+    fontWeight: 700,
+    lineHeight: 1.2,
+    fontSize: { xs: "1.15rem", md: "1.02rem", lg: "1.12rem" },
+    whiteSpace: "nowrap",
+  }
+
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
-      <section style={{ padding: "20px" }}>
-        <Box sx={{ maxWidth: "1200px", margin: "0 auto" }}>
-          <Paper sx={{ padding: "30px", borderRadius: "10px" }}>
-            <Typography
-              variant="h4"
-              gutterBottom
-              sx={{ textAlign: "center", marginBottom: "30px", color: "#2c3e50" }}
+      <Box sx={{ maxWidth: 1280, mx: "auto", px: { xs: 1.5, sm: 3 }, py: 3 }}>
+        {/* Header Banner */}
+        <Paper
+          elevation={0}
+          sx={{
+            p: { xs: 2.5, sm: 3 },
+            mb: 3,
+            borderRadius: 3,
+            background: "linear-gradient(135deg, #047857 0%, #0d9488 100%)",
+            color: "#fff",
+          }}
+        >
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 2,
+            }}
+          >
+            <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+              <Avatar
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.2)",
+                  width: 52,
+                  height: 52,
+                  flexShrink: 0,
+                }}
+              >
+                <TrendingUpIcon sx={{ fontSize: 30, color: "#fff" }} />
+              </Avatar>
+              <Box>
+                <Typography
+                  variant="h5"
+                  sx={{
+                    fontWeight: 700,
+                    fontSize: { xs: "1.2rem", sm: "1.55rem" },
+                  }}
+                >
+                  ආදායම් වාර්තාව
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    opacity: 0.9,
+                    mt: 0.3,
+                    fontSize: { xs: "0.8rem", sm: "0.9rem" },
+                  }}
+                >
+                  දින පරාසය සහ ප්‍රවර්ගය අනුව සමිතියේ ආදායම් පරීක්ෂා කිරීම
+                </Typography>
+              </Box>
+            </Box>
+            {isTreasurer ? (
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={() => navigate("/account/add-income")}
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.2)",
+                  color: "#fff",
+                  border: "1px solid rgba(255,255,255,0.45)",
+                  fontWeight: 700,
+                  borderRadius: 2,
+                  textTransform: "none",
+                  "&:hover": { bgcolor: "rgba(255,255,255,0.3)" },
+                }}
+              >
+                නව ආදායමක් එක් කරන්න
+              </Button>
+            ) : (
+              <Chip
+                label="බැලීමට පමණි (Read-only)"
+                size="small"
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.2)",
+                  color: "#fff",
+                  border: "1px solid rgba(255,255,255,0.45)",
+                  fontWeight: 600,
+                }}
+              />
+            )}
+          </Box>
+        </Paper>
+
+        {/* Filter Card */}
+        <Card
+          elevation={0}
+          sx={{
+            mb: 3,
+            borderRadius: 3,
+            border: "1px solid #e2e8f0",
+          }}
+        >
+          <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+            {/* Quick Date Presets */}
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 1,
+                flexWrap: "wrap",
+                mb: 2,
+              }}
             >
-              ආදායම් පෙන්වන්න
-            </Typography>
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ fontWeight: 700, mr: 0.5 }}
+              >
+                ඉක්මන් තේරීම්:
+              </Typography>
+              {[
+                { key: "this-month", label: "මෙම මාසය" },
+                { key: "last-month", label: "පසුගිය මාසය" },
+                { key: "this-year", label: "මෙම වසර" },
+              ].map((p) => (
+                <Chip
+                  key={p.key}
+                  label={p.label}
+                  size="small"
+                  clickable
+                  color={activePreset === p.key ? "success" : "default"}
+                  variant={activePreset === p.key ? "filled" : "outlined"}
+                  onClick={() => applyPreset(p.key)}
+                  sx={{ fontWeight: 600 }}
+                />
+              ))}
+            </Box>
 
             <LocalizationProvider dateAdapter={AdapterDateFns}>
-              {/* Date Range Filter and Category Filter */}
-              <Grid2 container spacing={3} sx={{ marginBottom: "30px" }}>
-                <Grid2 size={{ xs: 12, sm: 3 }}>
+              <Grid2 container spacing={2} alignItems="center">
+                <Grid2 size={{ xs: 12, sm: 6, md: 3 }}>
                   <DatePicker
                     label="ආරම්භක දිනය"
                     value={startDate}
-                    onChange={setStartDate}
+                    onChange={(val) =>
+                      handleFilterChange(setStartDate, val, { clearPreset: true })
+                    }
+                    format="yyyy/MM/dd"
                     slotProps={{
                       textField: {
                         fullWidth: true,
+                        size: "small",
                       },
                     }}
                   />
                 </Grid2>
-                <Grid2 size={{ xs: 12, sm: 3 }}>
+                <Grid2 size={{ xs: 12, sm: 6, md: 3 }}>
                   <DatePicker
                     label="අවසාන දිනය"
                     value={endDate}
-                    onChange={setEndDate}
+                    onChange={(val) =>
+                      handleFilterChange(setEndDate, val, { clearPreset: true })
+                    }
+                    format="yyyy/MM/dd"
                     slotProps={{
                       textField: {
                         fullWidth: true,
+                        size: "small",
                       },
                     }}
                   />
                 </Grid2>
-                <Grid2 size={{ xs: 12, sm: 3 }}>
+                <Grid2 size={{ xs: 12, sm: 7, md: 4 }}>
                   <TextField
                     fullWidth
+                    size="small"
                     select
                     label="ප්‍රවර්ගය"
                     value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value)}
-                    sx={{ height: "56px" }}
+                    onChange={(e) =>
+                      handleFilterChange(setCategoryFilter, e.target.value)
+                    }
                   >
                     <MenuItem value="all">සියලුම ආදායම්</MenuItem>
-                    
-                    <MenuItem disabled>
-                      <em>සාමාජික ආදායම්</em>
+
+                    <ListSubheader sx={subheaderSx}>සාමාජික ආදායම්</ListSubheader>
+                    <MenuItem value="සාමාජික ගාස්තු" sx={{ pl: 3 }}>
+                      සාමාජික ගාස්තු
                     </MenuItem>
-                    <MenuItem value="සාමාජික ගාස්තු">සාමාජික ගාස්තු</MenuItem>
-                    <MenuItem value="දඩ මුදල්">දඩ මුදල්</MenuItem>
-                    
-                    <MenuItem disabled>
-                      <em>සේවා ආදායම්</em>
+                    <MenuItem value="දඩ මුදල්" sx={{ pl: 3 }}>
+                      දඩ මුදල්
                     </MenuItem>
-                    <MenuItem value="කූඩාරම් කුලිය">කූඩාරම් කුලිය</MenuItem>
-                    <MenuItem value="පිඟන් කුලිය">පිඟන් කුලිය</MenuItem>
-                    <MenuItem value="පුටු කුලිය">පුටු කුලිය</MenuItem>
-                    <MenuItem value="බුෆේ සෙට් කුලිය">බුෆේ සෙට් කුලිය</MenuItem>
-                    <MenuItem value="ශබ්ද විකාශන කුලිය">ශබ්ද විකාශන කුලිය</MenuItem>
-                    
-                    <MenuItem disabled>
-                      <em>මූල්‍ය ආදායම්</em>
+
+                    <ListSubheader sx={subheaderSx}>සේවා ආදායම්</ListSubheader>
+                    <MenuItem value="කූඩාරම් කුලිය" sx={{ pl: 3 }}>
+                      කූඩාරම් කුලිය
                     </MenuItem>
-                    <MenuItem value="බැංකු පොලී ආදායම">බැංකු පොලී ආදායම</MenuItem>
-                    <MenuItem value="බැංකු මුදල් ආපසු ගැනීම">බැංකු මුදල් ආපසු ගැනීම</MenuItem>
-                    
-                    <MenuItem disabled>
-                      <em>පරිත්‍යාග</em>
+                    <MenuItem value="පිඟන් කුලිය" sx={{ pl: 3 }}>
+                      පිඟන් කුලිය
                     </MenuItem>
-                    <MenuItem value="වෙනත් සංවිධානවලින් පරිත්‍යාග">වෙනත් සංවිධානවලින් පරිත්‍යාග</MenuItem>
-                    <MenuItem value="පුද්ගලික පරිත්‍යාග">පුද්ගලික පරිත්‍යාග</MenuItem>
-                    <MenuItem value="රජයේ ආධාර">රජයේ ආධාර</MenuItem>
-                    
-                    <MenuItem disabled>
-                      <em>අනෙකුත් ආදායම්</em>
+                    <MenuItem value="පුටු කුලිය" sx={{ pl: 3 }}>
+                      පුටු කුලිය
                     </MenuItem>
-                    <MenuItem value="වෙනත් ආදායම්">වෙනත් ආදායම්</MenuItem>
-                    <MenuItem value="විශේෂ ඉසව්">විශේෂ ඉසව්</MenuItem>
+                    <MenuItem value="බුෆේ සෙට් කුලිය" sx={{ pl: 3 }}>
+                      බුෆේ සෙට් කුලිය
+                    </MenuItem>
+                    <MenuItem value="ශබ්ද විකාශන කුලිය" sx={{ pl: 3 }}>
+                      ශබ්ද විකාශන කුලිය
+                    </MenuItem>
+
+                    <ListSubheader sx={subheaderSx}>මූල්‍ය ආදායම්</ListSubheader>
+                    <MenuItem value="බැංකු පොලී ආදායම" sx={{ pl: 3 }}>
+                      බැංකු පොලී ආදායම
+                    </MenuItem>
+                    <MenuItem value="බැංකු මුදල් ආපසු ගැනීම" sx={{ pl: 3 }}>
+                      බැංකු මුදල් ආපසු ගැනීම
+                    </MenuItem>
+                    <MenuItem
+                      value="අවමංගල්‍යයක් සඳහා අතිරේක ආධාර"
+                      sx={{ pl: 3 }}
+                    >
+                      අවමංගල්‍යයක් සඳහා අතිරේක ආධාර
+                    </MenuItem>
+
+                    <ListSubheader sx={subheaderSx}>පරිත්‍යාග</ListSubheader>
+                    <MenuItem
+                      value="වෙනත් සංවිධානවලින් පරිත්‍යාග"
+                      sx={{ pl: 3 }}
+                    >
+                      වෙනත් සංවිධානවලින් පරිත්‍යාග
+                    </MenuItem>
+                    <MenuItem value="පුද්ගලික පරිත්‍යාග" sx={{ pl: 3 }}>
+                      පුද්ගලික පරිත්‍යාග
+                    </MenuItem>
+                    <MenuItem value="රජයේ ආධාර" sx={{ pl: 3 }}>
+                      රජයේ ආධාර
+                    </MenuItem>
+
+                    <ListSubheader sx={subheaderSx}>අනෙකුත් ආදායම්</ListSubheader>
+                    <MenuItem value="වෙනත් ආදායම්" sx={{ pl: 3 }}>
+                      වෙනත් ආදායම්
+                    </MenuItem>
+                    <MenuItem value="විශේෂ ඉසව්" sx={{ pl: 3 }}>
+                      විශේෂ ඉසව්
+                    </MenuItem>
                   </TextField>
                 </Grid2>
-                <Grid2 size={{ xs: 12, sm: 3 }}>
+                <Grid2 size={{ xs: 12, sm: 5, md: 2 }}>
                   <Button
+                    fullWidth
                     variant="contained"
-                    onClick={fetchIncomes}
-                    disabled={loading}
-                    sx={{ 
-                      height: "56px", 
-                      width: "100%",
-                      textTransform: "none" 
+                    color="success"
+                    startIcon={
+                      loading ? (
+                        <CircularProgress size={16} color="inherit" />
+                      ) : (
+                        <SearchIcon />
+                      )
+                    }
+                    onClick={() => fetchIncomes()}
+                    disabled={loading || !hasValidRange || !hasFilterChanged}
+                    sx={{
+                      height: 40,
+                      borderRadius: 2,
+                      fontWeight: 700,
+                      textTransform: "none",
+                      whiteSpace: "nowrap",
                     }}
                   >
-                    {loading ? "සොයමින්..." : "ආදායම් සොයන්න"}
+                    සොයන්න
                   </Button>
                 </Grid2>
               </Grid2>
             </LocalizationProvider>
+          </CardContent>
+        </Card>
 
-            {/* Total Amount Summary */}
-            {incomes.length > 0 && (
-              <Box sx={{ marginTop: "20px", marginBottom: "10px" }}>
-                <Paper sx={{ padding: "20px", backgroundColor: "#e8f5e8", border: "1px solid #4caf50" }}>
-                  <Typography variant="h6" sx={{ textAlign: "center", color: "#2e7d32", fontWeight: "bold" }}>
-                    තෝරාගත් දින පරාසයේ මුළු ආදායම: {formatCurrency(totalAmount)}
-                  </Typography>
-                  <Typography variant="body2" sx={{ textAlign: "center", color: "#666", marginTop: "5px" }}>
-                    {formatDate(startDate)} සිට {formatDate(endDate)} දක්වා
-                  </Typography>
-                </Paper>
-              </Box>
-            )}
+        {loading && <LinearProgress sx={{ mb: 2, borderRadius: 1 }} />}
 
-            {/* Incomes Table */}
-            {incomes.length > 0 && (
-              <TableContainer component={Paper} sx={{ marginTop: "20px" }}>
-                <Table>
-                  <TableHead>
-                    <TableRow sx={{ backgroundColor: "#f5f5f5" }}>
-                      <TableCell sx={{ fontWeight: "bold" }}>දිනය</TableCell>
-                      <TableCell sx={{ fontWeight: "bold" }}>වර්ගය</TableCell>
-                      <TableCell sx={{ fontWeight: "bold" }}>විස්තර</TableCell>
-                      <TableCell sx={{ fontWeight: "bold" }} align="right">මුදල</TableCell>
-                      <TableCell sx={{ fontWeight: "bold" }}>ක්‍රියා</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {incomes.map((income) => (
+        {hasFilterChanged && !loading ? (
+          <Paper
+            elevation={0}
+            sx={{
+              p: 5,
+              textAlign: "center",
+              borderRadius: 3,
+              border: "1px dashed #93c5fd",
+              bgcolor: "#f8fafc",
+            }}
+          >
+            <SearchIcon sx={{ fontSize: 42, color: "#60a5fa", mb: 1 }} />
+            <Typography variant="subtitle1" sx={{ fontWeight: 600, color: "#334155" }}>
+              තෝරාගත් දින පරාසය / ප්‍රවර්ගය සඳහා ආදායම් බැලීමට &quot;සොයන්න&quot; බොත්තම ඔබන්න.
+            </Typography>
+          </Paper>
+        ) : (
+          !hasFilterChanged && (
+            <>
+              {/* 3 Uniform KPI Summary Cards */}
+              <Grid2 container spacing={2} sx={{ mb: 3 }}>
+          <Grid2 size={{ xs: 12, sm: 4 }}>
+            <Card
+              elevation={0}
+              sx={{
+                borderRadius: 3,
+                border: "1px solid #e2e8f0",
+                height: "100%",
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              <CardContent sx={{ p: 2, width: "100%", "&:last-child": { pb: 2 } }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                  <Avatar
+                    sx={{ bgcolor: "#2196f3", width: 42, height: 42, flexShrink: 0 }}
+                  >
+                    <ReceiptIcon fontSize="small" />
+                  </Avatar>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ ...valueTypographySx, color: "#2196f3" }}>
+                      {incomes.length}
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      color="text.secondary"
+                      sx={{ fontSize: "0.82rem", lineHeight: 1.25 }}
+                    >
+                      ආදායම් වාර්තා
+                    </Typography>
+                  </Box>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid2>
+
+          <Grid2 size={{ xs: 12, sm: 4 }}>
+            <Card
+              elevation={0}
+              sx={{
+                borderRadius: 3,
+                border: "1px solid #e2e8f0",
+                height: "100%",
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              <CardContent sx={{ p: 2, width: "100%", "&:last-child": { pb: 2 } }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                  <Avatar
+                    sx={{ bgcolor: "#4338ca", width: 42, height: 42, flexShrink: 0 }}
+                  >
+                    <CalendarIcon fontSize="small" />
+                  </Avatar>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography
+                      sx={{
+                        fontWeight: 700,
+                        color: "#312e81",
+                        lineHeight: 1.2,
+                        fontSize: { xs: "0.95rem", lg: "1rem" },
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {formatDate(startDate)} – {formatDate(endDate)}
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      color="text.secondary"
+                      sx={{ fontSize: "0.82rem", lineHeight: 1.25 }}
+                    >
+                      තෝරාගත් කාල සීමාව
+                    </Typography>
+                  </Box>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid2>
+
+          <Grid2 size={{ xs: 12, sm: 4 }}>
+            <Card
+              elevation={0}
+              sx={{
+                borderRadius: 3,
+                border: "1px solid #86efac",
+                bgcolor: "#f0fdf4",
+                height: "100%",
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              <CardContent sx={{ p: 2, width: "100%", "&:last-child": { pb: 2 } }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                  <Avatar
+                    sx={{ bgcolor: "#16a34a", width: 42, height: 42, flexShrink: 0 }}
+                  >
+                    <WalletIcon fontSize="small" />
+                  </Avatar>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ ...valueTypographySx, color: "#14532d" }}>
+                      {formatCurrency(totalAmount)}
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      sx={{ fontSize: "0.82rem", lineHeight: 1.25, color: "#15803d" }}
+                    >
+                      මුළු ආදායම
+                    </Typography>
+                  </Box>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid2>
+        </Grid2>
+
+        {/* Incomes Table */}
+        {incomes.length > 0 ? (
+          <Paper
+            elevation={0}
+            sx={{
+              borderRadius: 3,
+              border: "1px solid #e2e8f0",
+              overflow: "hidden",
+            }}
+          >
+            <TableContainer sx={{ maxHeight: "65vh" }}>
+              <Table size="small" stickyHeader sx={{ minWidth: 720 }}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell
+                      sx={{ fontWeight: 700, py: 1.5, width: 120, bgcolor: "#f1f5f9" }}
+                    >
+                      දිනය
+                    </TableCell>
+                    <TableCell
+                      sx={{ fontWeight: 700, py: 1.5, width: 220, bgcolor: "#f1f5f9" }}
+                    >
+                      වර්ගය
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 700, py: 1.5, bgcolor: "#f1f5f9" }}>
+                      විස්තර
+                    </TableCell>
+                    <TableCell
+                      align="right"
+                      sx={{ fontWeight: 700, py: 1.5, width: 160, bgcolor: "#f1f5f9" }}
+                    >
+                      මුදල (රු.)
+                    </TableCell>
+                    <TableCell
+                      align="right"
+                      sx={{ fontWeight: 700, py: 1.5, width: 140, bgcolor: "#f1f5f9" }}
+                    >
+                      ක්‍රියා
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {incomes.map((income) => {
+                    const isEditable =
+                      isTreasurer &&
+                      income.category !== "සාමාජික ගාස්තු" &&
+                      income.category !== "දඩ මුදල්" &&
+                      income.type !== "membership-summary" &&
+                      income.type !== "fine-summary"
+
+                    return (
                       <TableRow key={income._id} hover>
-                        <TableCell>{formatDate(income.date)}</TableCell>
+                        <TableCell sx={{ whiteSpace: "nowrap", fontWeight: 500 }}>
+                          {formatDate(income.date)}
+                        </TableCell>
                         <TableCell>
-                          <Chip 
-                            label={income.category} 
+                          <Chip
+                            label={income.category}
                             color={getCategoryChipColor(income.category)}
                             size="small"
+                            sx={{ fontWeight: 600 }}
                           />
                         </TableCell>
                         <TableCell>
                           {income.source && (
-                            <Typography variant="body2" sx={{ marginBottom: "2px" }}>
+                            <Typography variant="body2" sx={{ mb: 0.25 }}>
                               <strong>ප්‍රභවය:</strong> {income.source}
                             </Typography>
                           )}
                           {income.description && (
-                            <Typography variant="body2" sx={{ marginBottom: "2px" }}>
+                            <Typography variant="body2">
                               <strong>විස්තරය:</strong> {income.description}
                             </Typography>
                           )}
                           {!income.source && !income.description && "-"}
                         </TableCell>
-                        <TableCell align="right" sx={{ fontWeight: "bold", color: "#2e7d32" }}>
-                          {formatCurrency(income.amount)}
+                        <TableCell
+                          align="right"
+                          sx={{
+                            fontWeight: 700,
+                            color: "#15803d",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {formatAmount(income.amount)}
                         </TableCell>
-                        <TableCell>
-                          <IconButton
-                            onClick={() => setViewDialog({ open: true, income })}
-                            color="primary"
-                            size="small"
+                        <TableCell align="right">
+                          <Box
+                            sx={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 0.5,
+                              flexWrap: "nowrap",
+                            }}
                           >
-                            <ViewIcon />
-                          </IconButton>
-                          {/* Only show edit and delete buttons for regular income entries, and only for treasurer */}
-                          {isTreasurer && income.category !== 'සාමාජික ගාස්තු' && income.category !== 'දඩ මුදල්' && income.type !== 'membership-summary' && income.type !== 'fine-summary' && (
-                            <>
+                            <Tooltip title="විස්තර බලන්න">
                               <IconButton
-                                onClick={() => navigate(`/account/edit-income?id=${income._id}`)}
-                                color="warning"
+                                onClick={() =>
+                                  setViewDialog({ open: true, income })
+                                }
+                                color="primary"
                                 size="small"
                               >
-                                <EditIcon />
+                                <ViewIcon fontSize="small" />
                               </IconButton>
-                              <IconButton
-                                onClick={() => setDeleteDialog({ open: true, incomeId: income._id })}
-                                color="error"
-                                size="small"
-                              >
-                                <DeleteIcon />
-                              </IconButton>
-                            </>
-                          )}
+                            </Tooltip>
+                            {isEditable && (
+                              <>
+                                <Tooltip title="සංස්කරණය">
+                                  <IconButton
+                                    onClick={() =>
+                                      navigate(
+                                        `/account/edit-income?id=${income._id}`
+                                      )
+                                    }
+                                    color="warning"
+                                    size="small"
+                                  >
+                                    <EditIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                                <Tooltip title="ඉවත් කරන්න">
+                                  <IconButton
+                                    onClick={() =>
+                                      setDeleteDialog({ open: true, income })
+                                    }
+                                    color="error"
+                                    size="small"
+                                  >
+                                    <DeleteIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              </>
+                            )}
+                          </Box>
                         </TableCell>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-
-            {incomes.length === 0 && !loading && (
-              <Box sx={{ textAlign: "center", marginTop: "40px" }}>
-                <Typography variant="h6" color="textSecondary">
-                  තෝරාගත් දින පරාසයේ ආදායම් සොයා ගත නොහැක
-                </Typography>
-              </Box>
-            )}
+                    )
+                  })}
+                  <TableRow
+                    sx={{
+                      bgcolor: "#ecfdf5",
+                      "& td": {
+                        position: "sticky",
+                        bottom: 0,
+                        bgcolor: "#ecfdf5",
+                        borderTop: "2px solid #86efac",
+                        zIndex: 2,
+                      },
+                    }}
+                  >
+                    <TableCell colSpan={3} sx={{ fontWeight: 700, color: "#065f46", py: 1.5 }}>
+                      මුළු ආදායම ({incomes.length} වාර්තා)
+                    </TableCell>
+                    <TableCell
+                      align="right"
+                      sx={{
+                        fontWeight: 800,
+                        color: "#065f46",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {formatAmount(totalAmount)}
+                    </TableCell>
+                    <TableCell />
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </TableContainer>
           </Paper>
-        </Box>
-      </section>
+        ) : (
+          !loading && (
+            <Paper
+              elevation={0}
+              sx={{
+                p: 5,
+                textAlign: "center",
+                borderRadius: 3,
+                border: "1px dashed #cbd5e1",
+                bgcolor: "#f8fafc",
+              }}
+            >
+              <TrendingUpIcon sx={{ fontSize: 44, color: "#94a3b8", mb: 1 }} />
+              <Typography variant="subtitle1" sx={{ fontWeight: 600, color: "#475569" }}>
+                තෝරාගත් දින පරාසයේ ආදායම් සොයා ගත නොහැක
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                වෙනත් දින පරාසයක් හෝ ප්‍රවර්ගයක් තෝරා නැවත සොයන්න.
+              </Typography>
+            </Paper>
+          )
+        )}
+            </>
+          )
+        )}
+      </Box>
 
       {/* View Details Dialog */}
-      <Dialog 
-        open={viewDialog.open} 
+      <Dialog
+        open={viewDialog.open}
         onClose={() => setViewDialog({ open: false, income: null })}
-        maxWidth="md"
+        maxWidth="sm"
         fullWidth
       >
-        <DialogTitle>ආදායම් විස්තර</DialogTitle>
-        <DialogContent>
+        <DialogTitle sx={{ fontWeight: 700 }}>ආදායම් විස්තර</DialogTitle>
+        <DialogContent dividers>
           {viewDialog.income && (
-            <Box sx={{ padding: "10px" }}>
-              <Typography><strong>දිනය:</strong> {formatDate(viewDialog.income.date)}</Typography>
-              <Typography><strong>වර්ගය:</strong> {viewDialog.income.category}</Typography>
-              <Typography><strong>මුදල:</strong> {formatCurrency(viewDialog.income.amount)}</Typography>
-              {viewDialog.income.description && (
-                <Typography><strong>විස්තරය:</strong> {viewDialog.income.description}</Typography>
-              )}
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 1,
+                }}
+              >
+                <Chip
+                  label={viewDialog.income.category}
+                  color={getCategoryChipColor(viewDialog.income.category)}
+                  size="small"
+                  sx={{ fontWeight: 600 }}
+                />
+                <Typography variant="h6" sx={{ fontWeight: 800, color: "#15803d" }}>
+                  {formatCurrency(viewDialog.income.amount)}
+                </Typography>
+              </Box>
+              <Divider />
+              <Typography variant="body2">
+                <strong>දිනය:</strong> {formatDate(viewDialog.income.date)}
+              </Typography>
               {viewDialog.income.source && (
-                <Typography><strong>ප්‍රභවය:</strong> {viewDialog.income.source}</Typography>
+                <Typography variant="body2">
+                  <strong>ප්‍රභවය:</strong> {viewDialog.income.source}
+                </Typography>
               )}
-              <Typography><strong>එක් කළ දිනය:</strong> {formatDate(viewDialog.income.created_at)}</Typography>
+              {viewDialog.income.description && (
+                <Typography variant="body2">
+                  <strong>විස්තරය:</strong> {viewDialog.income.description}
+                </Typography>
+              )}
+              {viewDialog.income.created_at && (
+                <Typography variant="caption" color="text.secondary">
+                  එක් කළ දිනය: {formatDate(viewDialog.income.created_at)}
+                </Typography>
+              )}
             </Box>
           )}
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: 3, py: 1.5 }}>
           <Button onClick={() => setViewDialog({ open: false, income: null })}>
             වසන්න
           </Button>
@@ -457,38 +1031,29 @@ export default function ViewIncome() {
       </Dialog>
 
       {/* Delete Confirmation Dialog */}
-      <Dialog 
-        open={deleteDialog.open} 
-        onClose={() => setDeleteDialog({ open: false, incomeId: null })}
-      >
-        <DialogTitle>ආදායම මකා දැමීම</DialogTitle>
-        <DialogContent>
-          <Typography>
-            ඔබට මෙම ආදායම මකා දැමීමට අවශ්‍ය බව විශ්වාසද? මෙම ක්‍රියාව ආපසු හැරවිය නොහැක.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteDialog({ open: false, incomeId: null })}>
-            අවලංගු කරන්න
-          </Button>
-          <Button 
-            onClick={() => handleDelete(deleteDialog.incomeId)}
-            color="error"
-            variant="contained"
-          >
-            මකා දමන්න
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConfirmDialog
+        open={deleteDialog.open}
+        title="ආදායම ඉවත් කිරීම"
+        message={
+          deleteDialog.income
+            ? `${formatDate(deleteDialog.income.date)} දින "${deleteDialog.income.category}" (${formatCurrency(deleteDialog.income.amount)}) ආදායම් සටහන ඉවත් කරන්නද?`
+            : "මෙම ආදායම් සටහන ඉවත් කරන්නද?"
+        }
+        details="මෙම ක්‍රියාව ආපසු හැරවිය නොහැක."
+        confirmLabel="ඉවත් කරන්න"
+        loading={deleting}
+        onClose={() => setDeleteDialog({ open: false, income: null })}
+        onConfirm={handleConfirmDelete}
+      />
 
       {/* Alert Snackbar */}
       <Snackbar
         open={alert.open}
-        autoHideDuration={6000}
+        autoHideDuration={5000}
         onClose={handleCloseAlert}
         anchorOrigin={{ vertical: "top", horizontal: "center" }}
       >
-        <Alert onClose={handleCloseAlert} severity={alert.severity}>
+        <Alert onClose={handleCloseAlert} severity={alert.severity} sx={{ borderRadius: 2 }}>
           {alert.message}
         </Alert>
       </Snackbar>
