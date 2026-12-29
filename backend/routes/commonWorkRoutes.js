@@ -7,6 +7,7 @@ const {
   getCommonWorkByDate,
   getAllCommonWorks,
   createOrUpdateCommonWorkMetadata,
+  updateCommonWorkMetadata,
   saveCommonWorkAttendance,
   deleteCommonWork,
   getCommonWorkStats,
@@ -34,7 +35,10 @@ router.post("/create", authMiddleware(['vice-secretary']), createOrUpdateCommonW
 // Save/update common work attendance
 router.post("/attendance", authMiddleware(['vice-secretary']), saveCommonWorkAttendance);
 
-// Delete common work
+// Update common work metadata (non-critical fields)
+router.patch("/:workId", authMiddleware(['vice-secretary']), updateCommonWorkMetadata);
+
+// Delete common work (guarded)
 router.delete("/:workId", authMiddleware(['vice-secretary']), deleteCommonWork);
 
 module.exports = router;

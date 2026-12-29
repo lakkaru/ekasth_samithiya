@@ -12,6 +12,10 @@ import {
   Card,
   CardContent,
   Collapse,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   Grid,
   FormControl,
@@ -25,6 +29,7 @@ import CommonWorkAttChart from "../../components/common/CommonWorkAttChart"
 import TwoColumnCameraScannerModal from "../../components/common/TwoColumnCameraScannerModal"
 import BasicDatePicker from "../../components/common/basicDatePicker"
 import PhotoCameraIcon from "@mui/icons-material/PhotoCamera"
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline"
 import ExpandLessIcon from "@mui/icons-material/ExpandLess"
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore"
 import HandymanIcon from "@mui/icons-material/Handyman"
@@ -70,6 +75,8 @@ export default function CommonWorkAttendance() {
   const [isFormValid, setIsFormValid] = useState(false)
   const [titleTouched, setTitleTouched] = useState(false)
   const [showFinedMembers, setShowFinedMembers] = useState(false)
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [deletingWork, setDeletingWork] = useState(false)
   const [cameraScannerOpen, setCameraScannerOpen] = useState(false)
   const [chartMeta, setChartMeta] = useState({ activeMemberIds: [], exemptMemberIds: [] })
   const [importedAttendance, setImportedAttendance] = useState(null)
@@ -406,6 +413,25 @@ export default function CommonWorkAttendance() {
     setSuccess("")
   }
 
+  const handleDeleteDraftWork = async () => {
+    if (!currentWork?._id) return
+    setDeletingWork(true)
+    setError("")
+    setSuccess("")
+    try {
+      await api.delete(`${baseUrl}/commonwork/${currentWork._id}`)
+      setDeleteDialogOpen(false)
+      resetForm()
+      setSuccess("සාමූහික වැඩය සාර්ථකව ඉවත් කරන ලදී")
+      fetchRecentWorks(false)
+    } catch (err) {
+      setDeleteDialogOpen(false)
+      setError(err.response?.data?.message || "සාමූහික වැඩය ඉවත් කිරීමේදී දෝෂයක් ඇති විය")
+    } finally {
+      setDeletingWork(false)
+    }
+  }
+
   const attendancePercent =
     currentWork && currentWork.totalExpectedMembers > 0
       ? ((currentWork.totalPresentMembers / currentWork.totalExpectedMembers) * 100).toFixed(1)
@@ -544,20 +570,35 @@ export default function CommonWorkAttendance() {
                 ) : null}
               </Box>
               {(workId || title || remarks) && (
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<RestartAltIcon />}
-                  onClick={() => {
-                    requestSeqRef.current++
-                    setFetchingWork(false)
-                    resetForm()
-                  }}
-                  disabled={loading}
-                  sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600 }}
-                >
-                  {isViceSecretary ? "නව වැඩක් / යළි සකසන්න" : "යළි සකසන්න"}
-                </Button>
+                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+                  {isViceSecretary && currentWork && currentWork.attendanceMarked === false && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="error"
+                      startIcon={<DeleteOutlineIcon />}
+                      onClick={() => setDeleteDialogOpen(true)}
+                      disabled={loading || deletingWork}
+                      sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600 }}
+                    >
+                      ඉවත් කරන්න
+                    </Button>
+                  )}
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<RestartAltIcon />}
+                    onClick={() => {
+                      requestSeqRef.current++
+                      setFetchingWork(false)
+                      resetForm()
+                    }}
+                    disabled={loading}
+                    sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600 }}
+                  >
+                    {isViceSecretary ? "නව වැඩක් / යළි සකසන්න" : "යළි සකසන්න"}
+                  </Button>
+                </Box>
               )}
             </Box>
 
@@ -883,6 +924,35 @@ export default function CommonWorkAttendance() {
             </CardContent>
           </Card>
         )}
+        <Dialog
+          open={deleteDialogOpen}
+          onClose={() => !deletingWork && setDeleteDialogOpen(false)}
+          maxWidth="xs"
+          fullWidth
+        >
+          <DialogTitle>සාමූහික වැඩය ඉවත් කිරීම</DialogTitle>
+          <DialogContent>
+            <Typography>
+              &ldquo;{currentWork?.title || title}&rdquo; ({currentWork?.date ? dayjs(currentWork.date).format("YYYY-MM-DD") : ""}) සාමූහික වැඩය ඉවත් කිරීමට අවශ්‍යද?
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+              පැමිණීම සටහන් කර නැති බැවින් මෙම සටහන ආරක්ෂිතව ඉවත් කළ හැක.
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setDeleteDialogOpen(false)} disabled={deletingWork}>
+              අවලංගු කරන්න
+            </Button>
+            <Button
+              onClick={handleDeleteDraftWork}
+              color="error"
+              variant="contained"
+              disabled={deletingWork}
+            >
+              {deletingWork ? "ඉවත් කරමින්..." : "ඉවත් කරන්න"}
+            </Button>
+          </DialogActions>
+        </Dialog>
       </section>
     </Layout>
   )

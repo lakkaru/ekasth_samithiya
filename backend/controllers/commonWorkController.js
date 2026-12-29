@@ -124,6 +124,43 @@ exports.getCommonWorkByDate = async (req, res) => {
   }
 };
 
+// Compute reasons blocking safe deletion (or date change) of a common work
+async function getCommonWorkDeleteBlockers(work, hasFineOverride = null) {
+  const blockers = [];
+  if (!work) {
+    return { canDelete: false, blockers: ["සාමූහික වැඩය හමු නොවීය"] };
+  }
+  if (work.attendanceMarked !== false) {
+    blockers.push("පැමිණීම දැනටමත් සටහන් කර ඇත");
+  }
+  if ((work.absents && work.absents.length > 0) || (work.exemptPresents && work.exemptPresents.length > 0)) {
+    blockers.push("පැමිණීම් / නොපැමිණීම් වාර්තා ඇත");
+  }
+  if ((work.totalPresentMembers || 0) > 0 || (work.totalExpectedMembers || 0) > 0) {
+    blockers.push("පැමිණීම් සංඛ්‍යාලේඛන සටහන් කර ඇත");
+  }
+  const hasFines =
+    hasFineOverride !== null
+      ? hasFineOverride
+      : (await Member.countDocuments({ "fines.eventId": work._id })) > 0;
+  if (hasFines) {
+    blockers.push("සාමාජික දඩ මුදල් සටහන් කර ඇත");
+  }
+  return {
+    canDelete: blockers.length === 0,
+    blockers: Array.from(new Set(blockers)),
+  };
+}
+
+function toLocalDateKey(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 // Get all common works with pagination
 exports.getAllCommonWorks = async (req, res) => {
   try {
@@ -147,11 +184,29 @@ exports.getAllCommonWorks = async (req, res) => {
       }
     }
     
-    const commonWorks = await CommonWork.find(query)
+    const commonWorksRaw = await CommonWork.find(query)
       .sort({ date: -1 })
       .limit(limit * 1)
       .skip((page - 1) * limit);
     
+    const workIds = commonWorksRaw.map((w) => w._id);
+    const finedIds = workIds.length > 0
+      ? await Member.distinct("fines.eventId", { "fines.eventId": { $in: workIds } })
+      : [];
+    const finedIdSet = new Set(finedIds.map(String));
+
+    const commonWorks = commonWorksRaw.map((w) => {
+      const obj = w.toObject();
+      const canDelete =
+        obj.attendanceMarked === false &&
+        !(obj.absents && obj.absents.length > 0) &&
+        !(obj.exemptPresents && obj.exemptPresents.length > 0) &&
+        !(obj.totalPresentMembers > 0) &&
+        !(obj.totalExpectedMembers > 0) &&
+        !finedIdSet.has(String(obj._id));
+      return { ...obj, canDelete };
+    });
+
     const total = await CommonWork.countDocuments(query);
     
     res.status(200).json({
@@ -415,24 +470,108 @@ exports.saveCommonWorkAttendance = async (req, res) => {
   }
 };
 
-// Delete common work
+// Update non-critical metadata (title, remarks, and date only before attendance is marked)
+exports.updateCommonWorkMetadata = async (req, res) => {
+  try {
+    const { workId } = req.params;
+    const { title, remarks, date } = req.body || {};
+
+    const work = await CommonWork.findById(workId);
+    if (!work) {
+      return res.status(404).json({ success: false, message: "සාමූහික වැඩය හමු නොවීය." });
+    }
+
+    if (title !== undefined) {
+      const trimmedTitle = typeof title === "string" ? title.trim() : "";
+      if (!trimmedTitle) {
+        return res.status(400).json({ success: false, message: "වැඩ මාතෘකාව අවශ්‍යයි." });
+      }
+      work.title = trimmedTitle;
+    }
+
+    if (remarks !== undefined) {
+      work.remarks = String(remarks).trim();
+    }
+
+    if (date !== undefined && date !== null && date !== "") {
+      const parsedDate = new Date(date);
+      if (Number.isNaN(parsedDate.getTime())) {
+        return res.status(400).json({ success: false, message: "වලංගු දිනයක් ඇතුළත් කරන්න." });
+      }
+
+      const oldKey = toLocalDateKey(work.date);
+      const newKey = toLocalDateKey(parsedDate);
+      if (newKey && newKey !== oldKey) {
+        const { canDelete, blockers } = await getCommonWorkDeleteBlockers(work);
+        if (!canDelete) {
+          return res.status(400).json({
+            success: false,
+            message: "පැමිණීම සටහන් කර ඇති වැඩක දිනය වෙනස් කළ නොහැක.",
+            blockers,
+          });
+        }
+
+        const startOfDay = new Date(parsedDate);
+        startOfDay.setHours(0, 0, 0, 0);
+        const endOfDay = new Date(parsedDate);
+        endOfDay.setHours(23, 59, 59, 999);
+
+        const duplicate = await CommonWork.findOne({
+          _id: { $ne: work._id },
+          date: { $gte: startOfDay, $lte: endOfDay },
+        });
+        if (duplicate) {
+          return res.status(400).json({
+            success: false,
+            message: "එම දිනය සඳහා දැනටමත් සාමූහික වැඩක් ඇතුළත් කර ඇත.",
+          });
+        }
+
+        work.date = parsedDate;
+      }
+    }
+
+    await work.save();
+    return res.status(200).json({
+      success: true,
+      message: "සාමූහික වැඩ තොරතුරු යාවත්කාලීන කරන ලදී.",
+      commonWork: work,
+    });
+  } catch (error) {
+    console.error("Error updating common work metadata:", error);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+// Delete common work (only when no attendance/fines exist)
 exports.deleteCommonWork = async (req, res) => {
   try {
     const { workId } = req.params;
-    
-    const deletedWork = await CommonWork.findByIdAndDelete(workId);
-    
-    if (!deletedWork) {
-      return res.status(404).json({ message: "Common work not found" });
+    const work = await CommonWork.findById(workId);
+
+    if (!work) {
+      return res.status(404).json({ success: false, message: "සාමූහික වැඩය හමු නොවීය." });
     }
-    
-    res.status(200).json({
-      message: "Common work deleted successfully",
-      deletedWork
+
+    const { canDelete, blockers } = await getCommonWorkDeleteBlockers(work);
+    if (!canDelete) {
+      return res.status(400).json({
+        success: false,
+        message: "පැමිණීම හෝ දඩ සටහන් කර ඇති සාමූහික වැඩක් ඉවත් කළ නොහැක.",
+        blockers,
+      });
+    }
+
+    await CommonWork.findByIdAndDelete(workId);
+
+    return res.status(200).json({
+      success: true,
+      message: "සාමූහික වැඩය සාර්ථකව ඉවත් කරන ලදී.",
+      deletedWork: work,
     });
   } catch (error) {
     console.error("Error deleting common work:", error);
-    res.status(500).json({ message: "Server error" });
+    return res.status(500).json({ success: false, message: "Server error" });
   }
 };
 

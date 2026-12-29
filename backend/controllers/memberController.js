@@ -1843,24 +1843,47 @@ exports.getMemberDueById = async (req, res) => {
 exports.getFamily = async (req, res) => {
   const { member_id } = req.params;
   try {
+    const { getFuneralDeleteBlockers } = require("./funeralController");
     const member = await Member.findOne({ member_id: member_id })
-      .select("name _id dateOfDeath")
+      .select("name _id dateOfDeath nominalMember membershipTransferredDate")
       .populate("dependents");
 
     if (!member) {
       throw new Error("Member not found");
     }
 
-    // Add "relationship": "member" to the member object
-    const memberWithRelationship = {
-      ...member.toObject(), // Convert Mongoose document to plain JS object
-      relationship: "සාමාජික",
-    };
+    const rawList = [
+      { ...member.toObject(), relationship: "සාමාජික", isMainMember: true },
+      ...(member.dependents || []).map((dep) => ({ ...dep.toObject(), isMainMember: false })),
+    ];
 
-    // // Create a new array with the member object and dependents
+    const deceasedIds = rawList.filter((item) => item.dateOfDeath).map((item) => item._id);
+    const funerals = deceasedIds.length > 0
+      ? await Funeral.find({ deceased_id: { $in: deceasedIds } })
+      : [];
+    const funeralByDeceased = new Map(funerals.map((f) => [String(f.deceased_id), f]));
+    const funeralIds = funerals.map((f) => f._id);
+    const finedEventIds = funeralIds.length > 0
+      ? await Member.distinct("fines.eventId", { "fines.eventId": { $in: funeralIds } })
+      : [];
+    const finedEventIdSet = new Set(finedEventIds.map(String));
 
-    const FamilyRegister = [memberWithRelationship, ...member.dependents];
-
+    const FamilyRegister = [];
+    for (const item of rawList) {
+      if (!item.dateOfDeath) {
+        FamilyRegister.push(item);
+        continue;
+      }
+      const funeral = funeralByDeceased.get(String(item._id)) || null;
+      const hasFines = funeral ? finedEventIdSet.has(String(funeral._id)) : false;
+      const memberRef = item.isMainMember ? member : null;
+      const { canDelete, blockers } = await getFuneralDeleteBlockers(funeral, memberRef, hasFines);
+      FamilyRegister.push({
+        ...item,
+        canRemoveDeath: canDelete,
+        removeBlockReasons: blockers,
+      });
+    }
 
     // Return the response with member and dependents
     res.status(200).json({

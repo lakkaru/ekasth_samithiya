@@ -25,13 +25,16 @@ import {
   Select,
   MenuItem,
   TextField,
-  Pagination
+  Pagination,
+  Tooltip,
 } from "@mui/material"
 import { 
   Edit as EditIcon, 
   Delete as DeleteIcon, 
   Add as AddIcon,
-  Visibility as ViewIcon
+  Visibility as ViewIcon,
+  FactCheck as FactCheckIcon,
+  Lock as LockIcon,
 } from "@mui/icons-material"
 
 import Layout from "../../components/layout"
@@ -68,6 +71,16 @@ export default function CommonWorksIndex() {
 
   // Delete confirmation dialog
   const [deleteDialog, setDeleteDialog] = useState({ open: false, workId: null, workTitle: "" })
+  // Edit metadata dialog
+  const [editDialog, setEditDialog] = useState({
+    open: false,
+    workId: null,
+    title: "",
+    remarks: "",
+    date: "",
+    canEditDate: false,
+  })
+  const [savingEdit, setSavingEdit] = useState(false)
 
   const workTypeOptions = [
     { value: "all", label: "සියලුම වර්ග" },
@@ -137,16 +150,67 @@ export default function CommonWorksIndex() {
     if (!deleteDialog.workId) return
     
     setLoading(true)
+    setError("")
     try {
       await api.delete(`${baseUrl}/commonwork/${deleteDialog.workId}`)
-      setSuccess("සාමූහික වැඩ සාර්ථකව ඉවත් කරන ලදී")
+      setSuccess("සාමූහික වැඩය සාර්ථකව ඉවත් කරන ලදී")
       setDeleteDialog({ open: false, workId: null, workTitle: "" })
       loadCommonWorks()
       loadStats()
     } catch (error) {
-      setError("සාමූහික වැඩ ඉවත් කිරීමේදී දෝෂයක් ඇති විය")
+      const msg = error.response?.data?.message || "සාමූහික වැඩ ඉවත් කිරීමේදී දෝෂයක් ඇති විය"
+      setError(msg)
+      setDeleteDialog({ open: false, workId: null, workTitle: "" })
     } finally {
       setLoading(false)
+    }
+  }
+
+  const openEditDialog = (work) => {
+    setEditDialog({
+      open: true,
+      workId: work._id,
+      title: work.title || "",
+      remarks: work.remarks || "",
+      date: dayjs(work.date).format("YYYY-MM-DD"),
+      canEditDate: Boolean(work.canDelete),
+    })
+  }
+
+  const handleSaveEdit = async () => {
+    if (!editDialog.workId) return
+    const trimmedTitle = editDialog.title.trim()
+    if (!trimmedTitle) {
+      setError("වැඩ මාතෘකාව අවශ්‍යයි")
+      return
+    }
+    setSavingEdit(true)
+    setError("")
+    try {
+      const payload = {
+        title: trimmedTitle,
+        remarks: editDialog.remarks,
+      }
+      if (editDialog.canEditDate && editDialog.date) {
+        const [y, m, d] = editDialog.date.split("-").map(Number)
+        payload.date = new Date(y, m - 1, d, 12, 0, 0).toISOString()
+      }
+      await api.patch(`${baseUrl}/commonwork/${editDialog.workId}`, payload)
+      setSuccess("සාමූහික වැඩ තොරතුරු යාවත්කාලීන කරන ලදී")
+      setEditDialog({
+        open: false,
+        workId: null,
+        title: "",
+        remarks: "",
+        date: "",
+        canEditDate: false,
+      })
+      loadCommonWorks()
+      loadStats()
+    } catch (error) {
+      setError(error.response?.data?.message || "සාමූහික වැඩ තොරතුරු යාවත්කාලීන කිරීමේදී දෝෂයක් ඇති විය")
+    } finally {
+      setSavingEdit(false)
     }
   }
 
@@ -311,38 +375,70 @@ export default function CommonWorksIndex() {
                     </TableCell>
                     <TableCell>{work.location || "-"}</TableCell>
                     <TableCell>
-                      <Box>
-                        <Chip 
-                          label={`${attendanceRate.toFixed(1)}%`}
-                          color={getAttendanceColor(attendanceRate)}
+                      {work.attendanceMarked === false ? (
+                        <Chip
+                          label="පැමිණීම සටහන් කර නැත"
+                          color="warning"
+                          variant="outlined"
                           size="small"
                         />
-                        <Typography variant="caption" display="block">
-                          {work.totalPresentMembers}/{work.totalExpectedMembers}
-                        </Typography>
-                      </Box>
+                      ) : (
+                        <Box>
+                          <Chip 
+                            label={`${attendanceRate.toFixed(1)}%`}
+                            color={getAttendanceColor(attendanceRate)}
+                            size="small"
+                          />
+                          <Typography variant="caption" display="block">
+                            {work.totalPresentMembers}/{work.totalExpectedMembers}
+                          </Typography>
+                        </Box>
+                      )}
                     </TableCell>
                     <TableCell>
-                      <Box sx={{ display: "flex", gap: 1 }}>
+                      <Box sx={{ display: "flex", gap: 0.5, alignItems: "center" }}>
                         {isViceSecretary ? (
                           <>
-                            <IconButton
-                              size="small"
-                              onClick={() => navigate(`/commonworks/attendance?date=${dayjs(work.date).format('YYYY-MM-DD')}`)}
+                            <Tooltip title="විස්තර සංස්කරණය">
+                              <IconButton
+                                size="small"
+                                color="primary"
+                                onClick={() => openEditDialog(work)}
+                              >
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title="පැමිණීම සටහන් කරන්න">
+                              <IconButton
+                                size="small"
+                                color="secondary"
+                                onClick={() => navigate(`/commonworks/attendance?date=${dayjs(work.date).format('YYYY-MM-DD')}`)}
+                              >
+                                <FactCheckIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip
+                              title={
+                                work.canDelete
+                                  ? "ඉවත් කරන්න"
+                                  : "පැමිණීම හෝ දඩ සටහන් කර ඇති බැවින් ඉවත් කළ නොහැක"
+                              }
                             >
-                              <EditIcon />
-                            </IconButton>
-                            <IconButton
-                              size="small"
-                              color="error"
-                              onClick={() => setDeleteDialog({
-                                open: true,
-                                workId: work._id,
-                                workTitle: work.title
-                              })}
-                            >
-                              <DeleteIcon />
-                            </IconButton>
+                              <span>
+                                <IconButton
+                                  size="small"
+                                  color="error"
+                                  disabled={!work.canDelete}
+                                  onClick={() => setDeleteDialog({
+                                    open: true,
+                                    workId: work._id,
+                                    workTitle: work.title
+                                  })}
+                                >
+                                  {work.canDelete ? <DeleteIcon fontSize="small" /> : <LockIcon fontSize="small" />}
+                                </IconButton>
+                              </span>
+                            </Tooltip>
                           </>
                         ) : (
                           <IconButton
@@ -374,6 +470,83 @@ export default function CommonWorksIndex() {
             />
           </Box>
         )}
+
+        {/* Edit Metadata Dialog */}
+        <Dialog
+          open={editDialog.open}
+          onClose={() =>
+            setEditDialog({
+              open: false,
+              workId: null,
+              title: "",
+              remarks: "",
+              date: "",
+              canEditDate: false,
+            })
+          }
+          maxWidth="sm"
+          fullWidth
+        >
+          <DialogTitle>සාමූහික වැඩ විස්තර සංස්කරණය</DialogTitle>
+          <DialogContent dividers>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 2, pt: 0.5 }}>
+              <TextField
+                fullWidth
+                type="date"
+                label="දිනය"
+                value={editDialog.date}
+                onChange={(e) => setEditDialog((prev) => ({ ...prev, date: e.target.value }))}
+                disabled={!editDialog.canEditDate || savingEdit}
+                InputLabelProps={{ shrink: true }}
+                helperText={
+                  editDialog.canEditDate
+                    ? "පැමිණීම සටහන් කර නැති බැවින් දිනය වෙනස් කළ හැක."
+                    : "පැමිණීම හෝ දඩ සටහන් කර ඇති බැවින් දිනය අගුළු දමා ඇත."
+                }
+              />
+              <TextField
+                fullWidth
+                label="වැඩ මාතෘකාව *"
+                value={editDialog.title}
+                onChange={(e) => setEditDialog((prev) => ({ ...prev, title: e.target.value }))}
+                disabled={savingEdit}
+              />
+              <TextField
+                fullWidth
+                multiline
+                rows={3}
+                label="විශේෂ සටහන්"
+                value={editDialog.remarks}
+                onChange={(e) => setEditDialog((prev) => ({ ...prev, remarks: e.target.value }))}
+                disabled={savingEdit}
+              />
+            </Box>
+          </DialogContent>
+          <DialogActions>
+            <Button
+              onClick={() =>
+                setEditDialog({
+                  open: false,
+                  workId: null,
+                  title: "",
+                  remarks: "",
+                  date: "",
+                  canEditDate: false,
+                })
+              }
+              disabled={savingEdit}
+            >
+              අවලංගු කරන්න
+            </Button>
+            <Button
+              onClick={handleSaveEdit}
+              variant="contained"
+              disabled={savingEdit || !editDialog.title.trim()}
+            >
+              {savingEdit ? "සුරකිමින්..." : "සුරකින්න"}
+            </Button>
+          </DialogActions>
+        </Dialog>
 
         {/* Delete Confirmation Dialog */}
         <Dialog

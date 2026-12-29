@@ -1,6 +1,24 @@
 import React, { useState } from "react"
 import Layout from "../../components/layout"
-import { Box, Button, TextField, Typography, Radio } from "@mui/material"
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Radio,
+  TextField,
+  Tooltip,
+  Typography,
+} from "@mui/material"
+import {
+  DeleteOutline as DeleteOutlineIcon,
+  Edit as EditIcon,
+  Lock as LockIcon,
+} from "@mui/icons-material"
 import StickyHeadTable from "../../components/StickyHeadTable"
 import BasicDatePicker from "../../components/common/basicDatePicker"
 import dayjs from "dayjs"
@@ -26,6 +44,11 @@ export default function DeathById() {
   const [selectedDate, setSelectedDate] = useState(dayjs()) 
   const [funeral, setFuneral] = useState(false) 
   const [disableAdd, setDisableAdd] = useState(false)
+  const [error, setError] = useState("")
+  const [success, setSuccess] = useState("")
+  const [actionLoading, setActionLoading] = useState(false)
+  const [removeDialog, setRemoveDialog] = useState({ open: false, index: null, member: null })
+  const [editDateDialog, setEditDateDialog] = useState({ open: false, index: null, member: null, date: dayjs() })
 
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
@@ -44,21 +67,18 @@ export default function DeathById() {
 
   // Fetch member and family data by member ID
   const getMemberById = () => {
-    console.log(memberId)
     if (!memberId) return // Prevent fetching if no ID is provided
+    setError("")
     api
       .get(`${baseUrl}/member/getFamily/${memberId}`)
       .then(response => {
-        // console.log("API Response:", response.data) // Debug API response
-        // setMember(response?.data?.member || {})
         setFamilyRegister(response?.data?.FamilyRegister || [])
       })
       .catch(error => {
-        console.error("Axios error:", error)
+        setError(error.response?.data?.message || "සාමාජික පවුල් තොරතුරු ලබා ගැනීමේදී දෝෂයක් ඇති විය")
       })
   }
 
-  // console.log(familyRegister)
   // Map family data and conditionally render the radio button
   const dataArray = familyRegister.map((familyMember, index) => ({
     ...familyMember,
@@ -74,16 +94,54 @@ export default function DeathById() {
         name="death-selection"
       />
     ) : (
-      // Show formatted date and provide a small button to remove/clear the death
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-        <Typography variant="body2">{dayjs(familyMember.dateOfDeath).format("DD/MMM/YYYY")}</Typography>
+      // Show formatted date with safe date edit and guarded removal
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          {dayjs(familyMember.dateOfDeath).format("DD/MMM/YYYY")}
+        </Typography>
         <Button
           size="small"
           variant="outlined"
-          onClick={() => handleRemoveDeath(index)}
+          startIcon={<EditIcon fontSize="small" />}
+          onClick={() =>
+            setEditDateDialog({
+              open: true,
+              index,
+              member: familyMember,
+              date: dayjs(familyMember.dateOfDeath),
+            })
+          }
+          sx={{ textTransform: "none" }}
         >
-          ඉවත් කරන්න
+          දිනය සංස්කරණය
         </Button>
+        {familyMember.canRemoveDeath === false ? (
+          <Tooltip title={(familyMember.removeBlockReasons || ["අදාළ දත්ත ඇතුළත් කර ඇත"]).join(" • ")}>
+            <span>
+              <Button
+                size="small"
+                variant="outlined"
+                color="error"
+                startIcon={<LockIcon fontSize="small" />}
+                disabled
+                sx={{ textTransform: "none" }}
+              >
+                ඉවත් කරන්න
+              </Button>
+            </span>
+          </Tooltip>
+        ) : (
+          <Button
+            size="small"
+            variant="outlined"
+            color="error"
+            startIcon={<DeleteOutlineIcon fontSize="small" />}
+            onClick={() => setRemoveDialog({ open: true, index, member: familyMember })}
+            sx={{ textTransform: "none" }}
+          >
+            ඉවත් කරන්න
+          </Button>
+        )}
       </Box>
     ), // Show date if already dead
   }))
@@ -159,51 +217,58 @@ export default function DeathById() {
     getMemberById()
   }
 
-  // Remove/clear death for member or dependent
-  const handleRemoveDeath = index => {
-    if (index === 0) {
-      // Clear member death
-      api
-        .post(`${baseUrl}/member/updateDiedStatus`, {
-          _id: familyRegister[0]._id,
-          dateOfDeath: null,
-        })
-        .then(() => {
-          // refresh
-          setSelectedDeath(null)
-          setSelectedDate(dayjs())
-          setFuneral(false)
-          setDisableAdd(false)
-          // delete associated funeral (if any)
-          api
-            .post(`${baseUrl}/funeral/deleteFuneralByDeceasedId`, { deceased_id: familyRegister[0]._id })
-            .catch(err => console.warn('No funeral to delete or delete failed:', err))
-            .finally(() => getMemberById())
-        })
-        .catch(err => {
-          console.error("Error clearing member death:", err)
-        })
-    } else {
-      // Clear dependent death
-      api
-        .post(`${baseUrl}/member/updateDependentDiedStatus`, {
-          _id: familyRegister[index]._id,
-          dateOfDeath: null,
-        })
-        .then(() => {
-          setSelectedDeath(null)
-          setSelectedDate(dayjs())
-          setFuneral(false)
-          setDisableAdd(false)
-            // delete associated funeral for dependent (if any)
-            api
-              .post(`${baseUrl}/funeral/deleteFuneralByDeceasedId`, { deceased_id: familyRegister[index]._id })
-              .catch(err => console.warn('No funeral to delete or delete failed:', err))
-              .finally(() => getMemberById())
-        })
-        .catch(err => {
-          console.error("Error clearing dependent death:", err)
-        })
+  // Atomically validate and remove/clear death for member or dependent
+  const handleConfirmRemoveDeath = async () => {
+    const { index, member: target } = removeDialog
+    if (index === null || !target || !familyRegister[0]) return
+
+    setActionLoading(true)
+    setError("")
+    setSuccess("")
+    try {
+      const response = await api.post(`${baseUrl}/funeral/safeRemoveDeath`, {
+        memberObjectId: familyRegister[0]._id,
+        deceasedObjectId: target._id,
+        isMember: index === 0,
+      })
+      setSelectedDeath(null)
+      setSelectedDate(dayjs())
+      setFuneral(false)
+      setDisableAdd(false)
+      setRemoveDialog({ open: false, index: null, member: null })
+      setSuccess(response.data?.message || "මරණ වාර්තාව සහ අවමංගල්‍යය සාර්ථකව ඉවත් කරන ලදී.")
+      getMemberById()
+    } catch (err) {
+      const blockers = err.response?.data?.blockers
+      const msg = err.response?.data?.message || "මරණ වාර්තාව ඉවත් කිරීමේදී දෝෂයක් ඇති විය."
+      setError(blockers && blockers.length > 0 ? `${msg} (${blockers.join(" • ")})` : msg)
+      setRemoveDialog({ open: false, index: null, member: null })
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleConfirmEditDate = async () => {
+    const { index, member: target, date } = editDateDialog
+    if (index === null || !target || !familyRegister[0] || !date || !date.isValid()) return
+
+    setActionLoading(true)
+    setError("")
+    setSuccess("")
+    try {
+      const response = await api.patch(`${baseUrl}/funeral/updateDeathDate`, {
+        memberObjectId: familyRegister[0]._id,
+        deceasedObjectId: target._id,
+        isMember: index === 0,
+        dateOfDeath: date.toISOString(),
+      })
+      setEditDateDialog({ open: false, index: null, member: null, date: dayjs() })
+      setSuccess(response.data?.message || "මරණ / අවමංගල්‍ය දිනය සාර්ථකව යාවත්කාලීන කරන ලදී.")
+      getMemberById()
+    } catch (err) {
+      setError(err.response?.data?.message || "දිනය යාවත්කාලීන කිරීමේදී දෝෂයක් ඇති විය.")
+    } finally {
+      setActionLoading(false)
     }
   }
 
@@ -240,6 +305,16 @@ export default function DeathById() {
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
       <section>
+        {error && (
+          <Alert severity="error" onClose={() => setError("")} sx={{ mb: 2 }}>
+            {error}
+          </Alert>
+        )}
+        {success && (
+          <Alert severity="success" onClose={() => setSuccess("")} sx={{ mb: 2 }}>
+            {success}
+          </Alert>
+        )}
         {/* Search Section */}
         <Box
           sx={{
@@ -301,7 +376,7 @@ export default function DeathById() {
                 setSelectedDate={setSelectedDate}
               ></BasicDatePicker>
               <Button variant="contained" onClick={handleAdd}>
-                Add
+                එකතු කරන්න
               </Button>
             </>
           )}
@@ -317,10 +392,92 @@ export default function DeathById() {
           totalRow={false}
         />
         {funeral && (
-          <Button variant="contained" onClick={handleFuneral}>
+          <Button variant="contained" onClick={handleFuneral} sx={{ mt: 2 }}>
             අවමංගල්‍ය පැවරුම්
           </Button>
         )}
+
+        {/* Guarded Remove Confirmation Dialog */}
+        <Dialog
+          open={removeDialog.open}
+          onClose={() => !actionLoading && setRemoveDialog({ open: false, index: null, member: null })}
+          maxWidth="xs"
+          fullWidth
+        >
+          <DialogTitle>මරණ වාර්තාව ඉවත් කිරීම</DialogTitle>
+          <DialogContent>
+            <Typography>
+              <strong>{removeDialog.member?.name}</strong> (
+              {removeDialog.member?.dateOfDeath
+                ? dayjs(removeDialog.member.dateOfDeath).format("YYYY-MM-DD")
+                : ""}
+              ) ගේ මරණ වාර්තාව සහ අදාළ අවමංගල්‍ය සටහන ඉවත් කිරීමට අවශ්‍යද?
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+              පැවරීම්, පැමිණීම්, දඩ හෝ අතිරේක ආධාර හිඟ සටහන් නොමැති බැවින් මෙය ආරක්ෂිතව ඉවත් කළ හැක.
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button
+              onClick={() => setRemoveDialog({ open: false, index: null, member: null })}
+              disabled={actionLoading}
+            >
+              අවලංගු කරන්න
+            </Button>
+            <Button
+              onClick={handleConfirmRemoveDeath}
+              color="error"
+              variant="contained"
+              disabled={actionLoading}
+              startIcon={actionLoading ? <CircularProgress size={16} color="inherit" /> : null}
+            >
+              ඉවත් කරන්න
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Edit Death / Funeral Date Dialog */}
+        <Dialog
+          open={editDateDialog.open}
+          onClose={() =>
+            !actionLoading &&
+            setEditDateDialog({ open: false, index: null, member: null, date: dayjs() })
+          }
+          maxWidth="xs"
+          fullWidth
+        >
+          <DialogTitle>මරණ / අවමංගල්‍ය දිනය සංස්කරණය</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" sx={{ mb: 2 }}>
+              <strong>{editDateDialog.member?.name}</strong> සඳහා නව දිනය තෝරන්න:
+            </Typography>
+            <BasicDatePicker
+              heading={"දිනය"}
+              selectedDate={editDateDialog.date}
+              setSelectedDate={(newDate) =>
+                setEditDateDialog((prev) => ({ ...prev, date: newDate }))
+              }
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button
+              onClick={() =>
+                setEditDateDialog({ open: false, index: null, member: null, date: dayjs() })
+              }
+              disabled={actionLoading}
+            >
+              අවලංගු කරන්න
+            </Button>
+            <Button
+              onClick={handleConfirmEditDate}
+              variant="contained"
+              disabled={actionLoading || !editDateDialog.date?.isValid()}
+              startIcon={actionLoading ? <CircularProgress size={16} color="inherit" /> : null}
+            >
+              සුරකින්න
+            </Button>
+          </DialogActions>
+        </Dialog>
       </section>
     </Layout>
   )

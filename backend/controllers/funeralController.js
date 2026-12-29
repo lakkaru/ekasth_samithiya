@@ -2,7 +2,7 @@ const jwt = require("jsonwebtoken"); // For decoding and verifying JWT tokens
 const bcrypt = require("bcrypt");
 const Funeral = require("../models/Funeral");
 const Member = require("../models/Member");
-require("../models/Dependent");
+const Dependent = require("../models/Dependent");
 const { getFineSettings, getExemptionSettings, getExemptOfficerData, isMemberExempt } = require('../utils/settingsHelper');
 const { getAdminForYear } = require('../utils/adminHelper');
 const { Admin } = require("../models/Admin");
@@ -991,20 +991,189 @@ exports.deleteFuneralByDeceasedId = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Funeral not found for given deceased_id' });
     }
 
-    const funeralId = funeral._id;
+    const memberDoc = funeral.member_id ? await Member.findById(funeral.member_id) : null;
+    const { canDelete, blockers } = await getFuneralDeleteBlockers(funeral, memberDoc);
+    if (!canDelete) {
+      return res.status(400).json({
+        success: false,
+        message: 'මෙම අවමංගල්‍යයට අදාළ දත්ත ඇතුළත් කර ඇති බැවින් ඉවත් කළ නොහැක.',
+        blockers,
+      });
+    }
 
-    // Remove fines associated with this funeral from members
-    await Member.updateMany(
-      { 'fines.eventId': funeralId },
-      { $pull: { fines: { eventId: funeralId } } }
-    );
+    await Funeral.findByIdAndDelete(funeral._id);
 
-    // Delete the funeral document
-    await Funeral.findByIdAndDelete(funeralId);
-
-    return res.status(200).json({ success: true, message: 'Funeral deleted and related fines removed' });
+    return res.status(200).json({ success: true, message: 'Funeral deleted successfully' });
   } catch (error) {
     console.error('Error deleting funeral by deceased_id:', error.message);
     return res.status(500).json({ success: false, message: 'Internal server error', error: error.message });
+  }
+};
+
+// Pure + DB-backed blocker check for removing a death/funeral record safely
+async function getFuneralDeleteBlockers(funeral, memberDoc = null, hasFineOverride = null) {
+  const blockers = [];
+
+  if (funeral) {
+    if (
+      (funeral.cemeteryAssignments?.length || 0) > 0 ||
+      (funeral.funeralAssignments?.length || 0) > 0
+    ) {
+      blockers.push("කටයුතු පැවරීම් ඇතුළත් කර ඇත");
+    }
+    if (
+      (funeral.eventAbsents?.length || 0) > 0 ||
+      (funeral.exemptEventPresents?.length || 0) > 0
+    ) {
+      blockers.push("අවමංගල්‍ය උත්සව පැමිණීම් සටහන් කර ඇත");
+    }
+    if (
+      (funeral.funeralWorkAbsents?.length || 0) > 0 ||
+      (funeral.cemeteryWorkAbsents?.length || 0) > 0 ||
+      (funeral.assignmentAbsents?.length || 0) > 0
+    ) {
+      blockers.push("සුසන භූමි / කටයුතු පැමිණීම් සටහන් කර ඇත");
+    }
+    if ((funeral.extraDueMembers?.length || 0) > 0) {
+      blockers.push("අතිරේක ආධාර හිඟ තොරතුරු ඇතුළත් කර ඇත");
+    }
+
+    const hasFines =
+      hasFineOverride !== null
+        ? hasFineOverride
+        : (await Member.countDocuments({ "fines.eventId": funeral._id })) > 0;
+    if (hasFines) {
+      blockers.push("සාමාජික දඩ මුදල් සටහන් කර ඇත");
+    }
+
+    const isMainMemberDeceased =
+      funeral.deceased_id &&
+      funeral.member_id &&
+      String(funeral.deceased_id) === String(funeral.member_id);
+    if (
+      isMainMemberDeceased &&
+      memberDoc &&
+      (memberDoc.nominalMember?.name || memberDoc.membershipTransferredDate)
+    ) {
+      blockers.push("නාමික සාමාජිකත්වය හෝ සාමාජිකත්ව මාරුවක් සටහන් කර ඇත");
+    }
+  } else if (
+    memberDoc &&
+    (memberDoc.nominalMember?.name || memberDoc.membershipTransferredDate)
+  ) {
+    blockers.push("නාමික සාමාජිකත්වය හෝ සාමාජිකත්ව මාරුවක් සටහන් කර ඇත");
+  }
+
+  return {
+    canDelete: blockers.length === 0,
+    blockers: Array.from(new Set(blockers)),
+  };
+}
+exports.getFuneralDeleteBlockers = getFuneralDeleteBlockers;
+
+// Atomically validate and remove an accidental death + empty funeral record
+exports.safeRemoveDeath = async (req, res) => {
+  try {
+    const { memberObjectId, deceasedObjectId, isMember } = req.body || {};
+    const targetId = isMember ? memberObjectId : deceasedObjectId;
+
+    if (!memberObjectId || !targetId) {
+      return res.status(400).json({
+        success: false,
+        message: "අවශ්‍ය සාමාජික තොරතුරු අසම්පූර්ණයි.",
+      });
+    }
+
+    const memberDoc = await Member.findById(memberObjectId);
+    if (!memberDoc) {
+      return res.status(404).json({ success: false, message: "සාමාජිකයා හමු නොවීය." });
+    }
+
+    const funeral = await Funeral.findOne({ deceased_id: targetId });
+    if (funeral) {
+      const { canDelete, blockers } = await getFuneralDeleteBlockers(funeral, memberDoc);
+      if (!canDelete) {
+        return res.status(400).json({
+          success: false,
+          message: "මෙම අවමංගල්‍යයට අදාළ දත්ත ඇතුළත් කර ඇති බැවින් ඉවත් කළ නොහැක.",
+          blockers,
+        });
+      }
+      await Funeral.findByIdAndDelete(funeral._id);
+    } else if (isMember) {
+      const { canDelete, blockers } = await getFuneralDeleteBlockers(null, memberDoc);
+      if (!canDelete) {
+        return res.status(400).json({
+          success: false,
+          message: "මෙම මරණ වාර්තාවට අදාළ දත්ත ඇතුළත් කර ඇති බැවින් ඉවත් කළ නොහැක.",
+          blockers,
+        });
+      }
+    }
+
+    if (isMember) {
+      await Member.findByIdAndUpdate(memberObjectId, { dateOfDeath: null });
+    } else {
+      await Dependent.findByIdAndUpdate(deceasedObjectId, { dateOfDeath: null });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "මරණ වාර්තාව සහ අවමංගල්‍යය සාර්ථකව ඉවත් කරන ලදී.",
+    });
+  } catch (error) {
+    console.error("Error safely removing death:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+};
+
+// Synchronize edited death/funeral date on Member/Dependent and linked Funeral
+exports.updateDeathAndFuneralDate = async (req, res) => {
+  try {
+    const { memberObjectId, deceasedObjectId, isMember, dateOfDeath } = req.body || {};
+    const targetId = isMember ? memberObjectId : deceasedObjectId;
+
+    if (!memberObjectId || !targetId || !dateOfDeath) {
+      return res.status(400).json({
+        success: false,
+        message: "දිනය සහ සාමාජික තොරතුරු අවශ්‍යයි.",
+      });
+    }
+
+    const parsedDate = new Date(dateOfDeath);
+    if (Number.isNaN(parsedDate.getTime())) {
+      return res.status(400).json({
+        success: false,
+        message: "වලංගු දිනයක් ඇතුළත් කරන්න.",
+      });
+    }
+
+    if (isMember) {
+      await Member.findByIdAndUpdate(memberObjectId, { dateOfDeath: parsedDate });
+    } else {
+      await Dependent.findByIdAndUpdate(deceasedObjectId, { dateOfDeath: parsedDate });
+    }
+
+    await Funeral.findOneAndUpdate(
+      { deceased_id: targetId },
+      { $set: { date: parsedDate } }
+    );
+
+    return res.status(200).json({
+      success: true,
+      dateOfDeath: parsedDate,
+      message: "මරණ / අවමංගල්‍ය දිනය සාර්ථකව යාවත්කාලීන කරන ලදී.",
+    });
+  } catch (error) {
+    console.error("Error updating death/funeral date:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 };
