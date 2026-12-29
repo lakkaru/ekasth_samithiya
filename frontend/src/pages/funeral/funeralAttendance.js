@@ -425,6 +425,11 @@ export default function FuneralAttendance() {
   const finePerMember = fineSettings.funeralAttendanceFine || 100
   const parsedExemptCount = parseExemptMemberIds(fineExemptInput).length
 
+  const hasExternalFineChanges =
+    skipAttendanceFines !== originalSkipAttendanceFines ||
+    JSON.stringify(parseExemptMemberIds(fineExemptInput)) !==
+      JSON.stringify(originalFineExemptAbsents)
+
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
@@ -890,6 +895,7 @@ export default function FuneralAttendance() {
               onMembersLoaded={setChartMeta}
               importedAttendance={importedAttendance}
               readOnly={!isViceSecretary}
+              hasExternalChanges={hasExternalFineChanges}
             />
 
             {isViceSecretary && (

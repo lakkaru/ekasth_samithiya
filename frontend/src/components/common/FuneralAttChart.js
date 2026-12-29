@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useMemo } from "react"
 import {
   Box,
   Typography,
@@ -51,6 +51,7 @@ export default function FuneralAttChart({
   onMembersLoaded,
   importedAttendance = null,
   readOnly = false,
+  hasExternalChanges = false,
 }) {
   const [memberIds, setMemberIds] = useState([])
   const [membersWithStatus, setMembersWithStatus] = useState([])
@@ -301,6 +302,24 @@ export default function FuneralAttChart({
     updatedAttendance[index] = !updatedAttendance[index]
     setAttendance(updatedAttendance)
   }
+
+  const baselineAttendance = useMemo(() => {
+    if (memberIds.length === 0) return []
+    const absentSet = new Set((initialAbsents || []).map(Number))
+    const exemptPresentSet = new Set((initialExemptPresents || []).map(Number))
+    return memberIds.map(id => {
+      const numId = Number(id)
+      if (exemptMemberIdSet.has(numId)) {
+        return exemptPresentSet.has(numId)
+      }
+      return !absentSet.has(numId)
+    })
+  }, [memberIds, exemptMemberIdSet, initialAbsents, initialExemptPresents])
+
+  const hasAttendanceChanges =
+    memberIds.length > 0 &&
+    attendance.length === baselineAttendance.length &&
+    attendance.some((val, idx) => val !== baselineAttendance[idx])
 
   // Check all checkboxes (regular active members only; leaves exempt members unchanged)
   const handleCheckAll = () => {
@@ -690,7 +709,7 @@ export default function FuneralAttChart({
             color="primary"
             size="large"
             onClick={handleSubmit}
-            disabled={loading}
+            disabled={loading || (!hasAttendanceChanges && !hasExternalChanges)}
             sx={{ 
               px: 4, 
               py: 1.5,

@@ -79,6 +79,9 @@ export default function CommonWorksIndex() {
     remarks: "",
     date: "",
     canEditDate: false,
+    initialTitle: "",
+    initialRemarks: "",
+    initialDate: "",
   })
   const [savingEdit, setSavingEdit] = useState(false)
 
@@ -167,13 +170,17 @@ export default function CommonWorksIndex() {
   }
 
   const openEditDialog = (work) => {
+    const formattedDate = dayjs(work.date).format("YYYY-MM-DD")
     setEditDialog({
       open: true,
       workId: work._id,
       title: work.title || "",
       remarks: work.remarks || "",
-      date: dayjs(work.date).format("YYYY-MM-DD"),
+      date: formattedDate,
       canEditDate: Boolean(work.canDelete),
+      initialTitle: work.title || "",
+      initialRemarks: work.remarks || "",
+      initialDate: formattedDate,
     })
   }
 
@@ -541,7 +548,15 @@ export default function CommonWorksIndex() {
             <Button
               onClick={handleSaveEdit}
               variant="contained"
-              disabled={savingEdit || !editDialog.title.trim()}
+              disabled={
+                savingEdit ||
+                !editDialog.title.trim() ||
+                !(
+                  editDialog.title.trim() !== (editDialog.initialTitle || "").trim() ||
+                  editDialog.remarks !== (editDialog.initialRemarks || "") ||
+                  (editDialog.canEditDate && editDialog.date !== editDialog.initialDate)
+                )
+              }
             >
               {savingEdit ? "සුරකිමින්..." : "සුරකින්න"}
             </Button>

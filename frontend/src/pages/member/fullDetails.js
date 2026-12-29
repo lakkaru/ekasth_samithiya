@@ -81,6 +81,7 @@ export default function FullDetails() {
   const [fetchError, setFetchError] = useState("")
   const [editOpeningDialogOpen, setEditOpeningDialogOpen] = useState(false)
   const [openingBalanceInput, setOpeningBalanceInput] = useState("")
+  const [initialOpeningBalance, setInitialOpeningBalance] = useState("")
   const [savingOpeningBalance, setSavingOpeningBalance] = useState(false)
   const [collapsedYears, setCollapsedYears] = useState(() => new Set())
 
@@ -204,7 +205,9 @@ export default function FullDetails() {
   }
 
   const handleOpenEditOpeningBalance = () => {
-    setOpeningBalanceInput(String(member.memberDetails?.due2023 ?? 0))
+    const val = String(member.memberDetails?.due2023 ?? 0)
+    setOpeningBalanceInput(val)
+    setInitialOpeningBalance(val)
     setOpeningBalanceError("")
     setEditOpeningDialogOpen(true)
   }
@@ -1472,7 +1475,19 @@ export default function FullDetails() {
           <Button onClick={() => setEditOpeningDialogOpen(false)} disabled={savingOpeningBalance}>
             අවලංගු කරන්න
           </Button>
-          <Button variant="contained" onClick={handleSaveOpeningBalance} disabled={savingOpeningBalance}>
+          <Button
+            variant="contained"
+            onClick={handleSaveOpeningBalance}
+            disabled={
+              savingOpeningBalance ||
+              String(openingBalanceInput).trim() === "" ||
+              !Number.isFinite(Number(String(openingBalanceInput).trim())) ||
+              (member.memberDetails?.due2023 !== undefined &&
+                member.memberDetails?.due2023 !== null &&
+                Number(String(openingBalanceInput).trim()) ===
+                  Number(String(initialOpeningBalance).trim()))
+            }
+          >
             {savingOpeningBalance ? "සුරකිමින්..." : "සුරකින්න"}
           </Button>
         </DialogActions>

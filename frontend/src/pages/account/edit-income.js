@@ -25,6 +25,25 @@ import api from "../../utils/api"
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
+const formatLocalDate = (dateValue) => {
+  if (!dateValue) return ""
+  const d = dateValue instanceof Date ? dateValue : new Date(dateValue)
+  if (Number.isNaN(d.getTime())) return ""
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, "0")
+  const day = String(d.getDate()).padStart(2, "0")
+  return `${y}-${m}-${day}`
+}
+
+const serializeIncomeSnapshot = (data) =>
+  JSON.stringify({
+    date: formatLocalDate(data.date),
+    category: data.category || "",
+    description: data.description || "",
+    amount: String(data.amount ?? ""),
+    source: data.source || "",
+  })
+
 export default function EditIncome({ location }) {
   // Extract income ID from URL query parameter
   const urlParams = new URLSearchParams(location.search)
@@ -44,6 +63,7 @@ export default function EditIncome({ location }) {
     amount: "",
     source: ""
   })
+  const [initialSnapshot, setInitialSnapshot] = useState("")
 
   // Income category definitions
   const serviceIncomeCategories = [
@@ -105,13 +125,15 @@ export default function EditIncome({ location }) {
         
         if (response.data.success) {
           const income = response.data.income
-          setFormData({
+          const loaded = {
             date: new Date(income.date),
             category: income.category || "",
             description: income.description || "",
             amount: income.amount.toString(),
             source: income.source || ""
-          })
+          }
+          setFormData(loaded)
+          setInitialSnapshot(serializeIncomeSnapshot(loaded))
         }
       } catch (error) {
         console.error("Error fetching income:", error)
@@ -184,6 +206,7 @@ export default function EditIncome({ location }) {
       })
 
       if (response.data.success) {
+        setInitialSnapshot(serializeIncomeSnapshot(formData))
         showAlert("ආදායම සාර්ථකව යාවත්කාලීන කරන ලදී", "success")
         setTimeout(() => {
           navigate("/account/view-income")
@@ -201,6 +224,8 @@ export default function EditIncome({ location }) {
   const isServiceIncome = serviceIncomeCategories.includes(formData.category)
   const isDonation = donationCategories.includes(formData.category)
   const isFinancialIncome = financialIncomeCategories.includes(formData.category)
+  const hasChanges =
+    Boolean(initialSnapshot) && serializeIncomeSnapshot(formData) !== initialSnapshot
 
   if (!isAuthenticated) {
     return (
@@ -363,7 +388,7 @@ export default function EditIncome({ location }) {
                       <Button
                         type="submit"
                         variant="contained"
-                        disabled={submitting}
+                        disabled={submitting || !hasChanges}
                         sx={{ minWidth: "150px" }}
                       >
                         {submitting ? "යාවත්කාලීන කරමින්..." : "යාවත්කාලීන කරන්න"}

@@ -195,6 +195,24 @@ export default function NominalMembership() {
   const selectedDependent = livingDependents.find(
     dep => String(dep._id) === String(selectedDependentId)
   )
+  const hasNominalChanges = (() => {
+    if (!currentNominal) return true
+    const origDepId = String(currentNominal.dependentId || "")
+    const origDate =
+      currentNominal.effectiveDate && dayjs(currentNominal.effectiveDate).isValid()
+        ? dayjs(currentNominal.effectiveDate).format("YYYY-MM-DD")
+        : ""
+    const origRemarks = String(currentNominal.remarks || "").trim()
+    const curDate =
+      effectiveDate && dayjs(effectiveDate).isValid()
+        ? dayjs(effectiveDate).format("YYYY-MM-DD")
+        : ""
+    return (
+      String(selectedDependentId) !== origDepId ||
+      curDate !== origDate ||
+      remarks.trim() !== origRemarks
+    )
+  })()
 
   return (
     <Layout>
@@ -396,7 +414,7 @@ export default function NominalMembership() {
                     variant="contained"
                     color="primary"
                     onClick={openAssignConfirmation}
-                    disabled={!selectedDependentId || saving}
+                    disabled={!selectedDependentId || saving || !hasNominalChanges}
                   >
                     {saving
                       ? "සුරකිමින්..."

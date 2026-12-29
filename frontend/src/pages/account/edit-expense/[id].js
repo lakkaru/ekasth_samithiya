@@ -25,6 +25,26 @@ import api from "../../../utils/api"
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
+const formatLocalDate = (dateValue) => {
+  if (!dateValue) return ""
+  const d = dateValue instanceof Date ? dateValue : new Date(dateValue)
+  if (Number.isNaN(d.getTime())) return ""
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, "0")
+  const day = String(d.getDate()).padStart(2, "0")
+  return `${y}-${m}-${day}`
+}
+
+const serializeExpenseSnapshot = (data) =>
+  JSON.stringify({
+    date: formatLocalDate(data.date),
+    category: data.category || "",
+    description: data.description || "",
+    amount: String(data.amount ?? ""),
+    paidTo: data.paidTo || "",
+    beneficiaryMemberId: String(data.beneficiaryMemberId ?? ""),
+  })
+
 export default function EditExpense({ params }) {
   const expenseId = params.id
   
@@ -43,6 +63,7 @@ export default function EditExpense({ params }) {
     paidTo: "",
     beneficiaryMemberId: ""
   })
+  const [initialSnapshot, setInitialSnapshot] = useState("")
 
   // Category definitions
   const memberBenefitCategories = [
@@ -96,14 +117,16 @@ export default function EditExpense({ params }) {
         
         if (response.data.success) {
           const expense = response.data.expense
-          setFormData({
+          const loaded = {
             date: new Date(expense.date),
             category: expense.category || "",
             description: expense.description || "",
             amount: expense.amount.toString(),
             paidTo: expense.paidTo || "",
             beneficiaryMemberId: expense.beneficiaryMemberId ? expense.beneficiaryMemberId.toString() : ""
-          })
+          }
+          setFormData(loaded)
+          setInitialSnapshot(serializeExpenseSnapshot(loaded))
         }
       } catch (error) {
         console.error("Error fetching expense:", error)
@@ -177,6 +200,7 @@ export default function EditExpense({ params }) {
       })
 
       if (response.data.success) {
+        setInitialSnapshot(serializeExpenseSnapshot(formData))
         showAlert("වියදම සාර්ථකව යාවත්කාලීන කරන ලදී", "success")
         setTimeout(() => {
           navigate("/account/view-expenses")
@@ -193,6 +217,8 @@ export default function EditExpense({ params }) {
   // Determine which fields to show based on category
   const isMemberBenefit = memberBenefitCategories.includes(formData.category)
   const isService = serviceCategories.includes(formData.category)
+  const hasChanges =
+    Boolean(initialSnapshot) && serializeExpenseSnapshot(formData) !== initialSnapshot
 
   if (!isAuthenticated) {
     return (
@@ -354,7 +380,7 @@ export default function EditExpense({ params }) {
                       <Button
                         type="submit"
                         variant="contained"
-                        disabled={submitting}
+                        disabled={submitting || !hasChanges}
                         sx={{ minWidth: "150px" }}
                       >
                         {submitting ? "යාවත්කාලීන කරමින්..." : "යාවත්කාලීන කරන්න"}

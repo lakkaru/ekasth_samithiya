@@ -496,6 +496,21 @@ const AdminDashboard = () => {
                 onClick={handleSubmit}
                 variant="contained"
                 color={dialogType === 'delete' ? 'error' : 'primary'}
+                disabled={
+                  dialogType === 'edit' &&
+                  selectedOfficer &&
+                  !(
+                    formData.name !== (selectedOfficer.name || '') ||
+                    formData.role !== (selectedOfficer.role || '') ||
+                    (formData.role === 'super-admin'
+                      ? ''
+                      : String(formData.effectiveYear ?? '')) !==
+                      (selectedOfficer.role === 'super-admin'
+                        ? ''
+                        : String(selectedOfficer.effectiveYear ?? '')) ||
+                    Boolean(formData.password)
+                  )
+                }
               >
                 {dialogType === 'add' && 'Create Officer'}
                 {dialogType === 'edit' && 'Update Officer'}

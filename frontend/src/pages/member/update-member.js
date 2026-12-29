@@ -87,6 +87,104 @@ const safeDateParse = (dateValue) => {
   }
 }
 
+// Safe date formatting for change-detection snapshots
+const formatSnapshotDate = (dateValue) => {
+  const parsed = safeDateParse(dateValue)
+  return parsed && parsed.isValid() ? parsed.format("YYYY-MM-DD") : ""
+}
+
+const normalizeDependentsRepresentative = (depList = []) => {
+  const list = Array.isArray(depList) ? depList : []
+  const eligibility = getRepresentativeEligibility(list)
+  const selectedIdx = list.findIndex((d) => Boolean(d.isRepresentative))
+
+  if (eligibility.mode === "spouse") {
+    const targetIdx = eligibility.eligibleIndices[0]
+    const currentIsValidSpouse =
+      selectedIdx !== -1 && eligibility.eligibleIndices.includes(selectedIdx)
+    if (!currentIsValidSpouse) {
+      return list.map((d, i) => ({ ...d, isRepresentative: i === targetIdx }))
+    }
+  } else if (
+    selectedIdx !== -1 &&
+    !eligibility.eligibleIndices.includes(selectedIdx)
+  ) {
+    return list.map((d) =>
+      d.isRepresentative ? { ...d, isRepresentative: false } : d
+    )
+  }
+  return list
+}
+
+const getLivingSiblingsCountFromList = (depList = []) =>
+  (depList || []).filter(
+    (dep) =>
+      (dep.relationship === "සහෝදරයා" || dep.relationship === "සහෝදරිය") &&
+      !dep.dateOfDeath
+  ).length
+
+const serializeUpdateMemberSnapshot = ({
+  memberData,
+  dependents,
+  statusHistory,
+  dependentHistory,
+  membershipHistory,
+  statusEffectiveMonth,
+  originalStatus,
+  siblingsEffectiveMonth,
+  originalSiblingsCount,
+}) => {
+  const normalizedPaidFreeYears = (
+    Array.isArray(memberData.paidFreeYears) ? memberData.paidFreeYears : []
+  )
+    .map((e) => ({
+      year: Number(e.year),
+      amount: Number(e.amount || 0),
+    }))
+    .sort((a, b) => a.year - b.year)
+
+  const livingSiblingsCount = getLivingSiblingsCountFromList(dependents)
+
+  return JSON.stringify({
+    name: memberData.name || "",
+    area: memberData.area || "",
+    phone: memberData.phone || "",
+    mobile: memberData.mobile || "",
+    whatsApp: memberData.whatsApp || "",
+    address: memberData.address || "",
+    email: memberData.email || "",
+    nic: memberData.nic || "",
+    birthday: formatSnapshotDate(memberData.birthday),
+    gender: memberData.gender || "",
+    status: memberData.status || "regular",
+    paidFreeYears: normalizedPaidFreeYears,
+    membershipCategory: memberData.membershipCategory || "",
+    joiningReferenceDate: formatSnapshotDate(memberData.joiningReferenceDate),
+    joiningExtraMonths: String(memberData.joiningExtraMonths ?? "0"),
+    due2023: Number(memberData.due2023 || 0),
+    dependents: (dependents || []).map((d) => ({
+      _id: d._id ? String(d._id) : "",
+      name: d.name || "",
+      relationship: d.relationship || "",
+      birthday: formatSnapshotDate(d.birthday),
+      nic: d.nic || "",
+      dateOfDeath: formatSnapshotDate(d.dateOfDeath),
+      isRepresentative: Boolean(d.isRepresentative),
+    })),
+    statusHistory: statusHistory || [],
+    dependentHistory: dependentHistory || [],
+    membershipHistory: membershipHistory || [],
+    statusEffectiveMonth:
+      memberData.status !== originalStatus && memberData.status !== "paid-free"
+        ? statusEffectiveMonth || ""
+        : "",
+    siblingsEffectiveMonth:
+      livingSiblingsCount !== originalSiblingsCount
+        ? siblingsEffectiveMonth || ""
+        : "",
+  })
+}
+
 export default function UpdateMember() {
   //un authorized access preventing
   const [roles, setRoles] = useState([])
@@ -96,6 +194,7 @@ export default function UpdateMember() {
   const [loading, setLoading] = useState(false)
   const [searchLoading, setSearchLoading] = useState(false)
   const [memberFound, setMemberFound] = useState(false)
+  const [initialSnapshot, setInitialSnapshot] = useState("")
 
   // Search state
   const [searchMemberId, setSearchMemberId] = useState("")
@@ -390,7 +489,7 @@ export default function UpdateMember() {
   }
 
   const populateMemberState = (member) => {
-    setMemberData({
+    const nextMemberData = {
       member_id: member.member_id,
       name: member.name || "",
       area: member.area || "",
@@ -422,38 +521,59 @@ export default function UpdateMember() {
       joined_date: member.joined_date || null,
       dateOfDeath: safeDateParse(member.dateOfDeath),
       deactivated_at: safeDateParse(member.deactivated_at),
-    })
-    setOriginalSiblingsCount(member.siblingsCount || 0)
+    }
+    const nextOriginalSiblingsCount = member.siblingsCount || 0
+    const nextSiblingsEffectiveMonth = dayjs().add(1, "month").format("YYYY-MM")
+    const nextDependentHistory = Array.isArray(member.dependentHistory) ? member.dependentHistory : []
+    const nextStatusHistory = Array.isArray(member.statusHistory) ? member.statusHistory : []
+    const nextMembershipHistory = Array.isArray(member.membershipHistory) ? member.membershipHistory : []
+    const nextDependents =
+      member.dependents && member.dependents.length > 0
+        ? normalizeDependentsRepresentative(
+            member.dependents.map(dep => ({
+              _id: dep._id,
+              name: dep.name || "",
+              relationship: dep.relationship || "",
+              birthday: safeDateParse(dep.birthday),
+              nic: dep.nic || "",
+              dateOfDeath: safeDateParse(dep.dateOfDeath),
+              isRepresentative: Boolean(dep.isRepresentative),
+            }))
+          )
+        : [{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null, isRepresentative: false }]
+
+    setMemberData(nextMemberData)
+    setOriginalSiblingsCount(nextOriginalSiblingsCount)
     setSiblingsHistory(Array.isArray(member.siblingsHistory) ? member.siblingsHistory : [])
-    setDependentHistory(Array.isArray(member.dependentHistory) ? member.dependentHistory : [])
+    setDependentHistory(nextDependentHistory)
     setDependentHistoryModified(false)
     setShowAddDepHistForm(false)
     setEditingDepHistIdx(null)
-    setSiblingsEffectiveMonth(dayjs().add(1, "month").format("YYYY-MM"))
-    setOriginalStatus(member.status || "regular")
-    setStatusHistory(Array.isArray(member.statusHistory) ? member.statusHistory : [])
+    setSiblingsEffectiveMonth(nextSiblingsEffectiveMonth)
+    setOriginalStatus(nextMemberData.status)
+    setStatusHistory(nextStatusHistory)
     setStatusEffectiveMonth("")
     setStatusHistoryModified(false)
     setEditingStatusIdx(null)
-    setMembershipHistory(Array.isArray(member.membershipHistory) ? member.membershipHistory : [])
+    setMembershipHistory(nextMembershipHistory)
     setTransferHistory(Array.isArray(member.transferHistory) ? member.transferHistory : [])
     setMembershipHistoryModified(false)
     setShowAddMemHistForm(false)
     setEditingMemHistIdx(null)
-
-    if (member.dependents && member.dependents.length > 0) {
-      setDependents(member.dependents.map(dep => ({
-        _id: dep._id,
-        name: dep.name || "",
-        relationship: dep.relationship || "",
-        birthday: safeDateParse(dep.birthday),
-        nic: dep.nic || "",
-        dateOfDeath: safeDateParse(dep.dateOfDeath),
-        isRepresentative: Boolean(dep.isRepresentative),
-      })))
-    } else {
-      setDependents([{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null, isRepresentative: false }])
-    }
+    setDependents(nextDependents)
+    setInitialSnapshot(
+      serializeUpdateMemberSnapshot({
+        memberData: nextMemberData,
+        dependents: nextDependents,
+        statusHistory: nextStatusHistory,
+        dependentHistory: nextDependentHistory,
+        membershipHistory: nextMembershipHistory,
+        statusEffectiveMonth: "",
+        originalStatus: nextMemberData.status,
+        siblingsEffectiveMonth: nextSiblingsEffectiveMonth,
+        originalSiblingsCount: nextOriginalSiblingsCount,
+      })
+    )
   }
 
   // Handle URL parameters for direct member loading
@@ -647,6 +767,7 @@ export default function UpdateMember() {
     setEditingMemHistIdx(null)
     setMemberFound(false)
     setSearchMemberId("")
+    setInitialSnapshot("")
   }
 
   // Search for member
@@ -760,20 +881,54 @@ export default function UpdateMember() {
         const updatedFee = response.data.member?.joiningFee ?? (feeCalc ? feeCalc.totalFee : 0)
         const updatedSibCount = response.data.member?.siblingsCount ?? getSiblingsCount()
         const savedStatus = response.data.member?.status || memberData.status
+        const nextStatusHistory = Array.isArray(response.data.member?.statusHistory)
+          ? response.data.member.statusHistory
+          : statusHistory
+        const nextDependentHistory = Array.isArray(response.data.member?.dependentHistory)
+          ? response.data.member.dependentHistory
+          : dependentHistory
+        const nextMembershipHistory = Array.isArray(response.data.member?.membershipHistory)
+          ? response.data.member.membershipHistory
+          : membershipHistory
+        const nextPaidFreeYears = Array.isArray(response.data.member?.paidFreeYears)
+          ? response.data.member.paidFreeYears.map((e) => ({
+              year: Number(e.year),
+              amount: Number(e.amount || 0),
+              recordedDate: e.recordedDate,
+            }))
+          : memberData.paidFreeYears
+        const nextDependents = Array.isArray(response.data.member?.dependents)
+          ? response.data.member.dependents.length > 0
+            ? normalizeDependentsRepresentative(
+                response.data.member.dependents.map((dep) => ({
+                  _id: dep._id,
+                  name: dep.name || "",
+                  relationship: dep.relationship || "",
+                  birthday: safeDateParse(dep.birthday),
+                  nic: dep.nic || "",
+                  dateOfDeath: safeDateParse(dep.dateOfDeath),
+                  isRepresentative: Boolean(dep.isRepresentative),
+                }))
+              )
+            : [{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null, isRepresentative: false }]
+          : dependents
+        const nextMemberData = {
+          ...memberData,
+          status: savedStatus,
+          siblingsCount: updatedSibCount,
+          savedJoiningFee: Number(updatedFee || 0),
+          paidFreeYears: nextPaidFreeYears,
+        }
+
         setOriginalSiblingsCount(updatedSibCount)
         if (Array.isArray(response.data.member?.siblingsHistory)) {
           setSiblingsHistory(response.data.member.siblingsHistory)
         }
-        if (Array.isArray(response.data.member?.dependentHistory)) {
-          setDependentHistory(response.data.member.dependentHistory)
-        }
+        setDependentHistory(nextDependentHistory)
         setOriginalStatus(savedStatus)
-        if (Array.isArray(response.data.member?.statusHistory)) {
-          setStatusHistory(response.data.member.statusHistory)
-        }
-        if (Array.isArray(response.data.member?.membershipHistory)) {
-          setMembershipHistory(response.data.member.membershipHistory)
-        }
+        setStatusHistory(nextStatusHistory)
+        setMembershipHistory(nextMembershipHistory)
+        setDependents(nextDependents)
         setStatusEffectiveMonth("")
         setStatusHistoryModified(false)
         setEditingStatusIdx(null)
@@ -783,15 +938,20 @@ export default function UpdateMember() {
         setMembershipHistoryModified(false)
         setShowAddMemHistForm(false)
         setEditingMemHistIdx(null)
-        setMemberData(prev => ({
-          ...prev,
-          status: savedStatus,
-          siblingsCount: updatedSibCount,
-          savedJoiningFee: Number(updatedFee || 0),
-          paidFreeYears: Array.isArray(response.data.member?.paidFreeYears)
-            ? response.data.member.paidFreeYears
-            : prev.paidFreeYears,
-        }))
+        setMemberData(nextMemberData)
+        setInitialSnapshot(
+          serializeUpdateMemberSnapshot({
+            memberData: nextMemberData,
+            dependents: nextDependents,
+            statusHistory: nextStatusHistory,
+            dependentHistory: nextDependentHistory,
+            membershipHistory: nextMembershipHistory,
+            statusEffectiveMonth: "",
+            originalStatus: savedStatus,
+            siblingsEffectiveMonth,
+            originalSiblingsCount: updatedSibCount,
+          })
+        )
         showAlert(
           memberData.membershipCategory
             ? `සාමාජික ${memberData.name} සාර්ථකව යාවත්කාලීන කරන ලදී! (ඇතුලත් වීමේ ගාස්තුව: රු. ${Number(updatedFee || 0).toLocaleString()})`
@@ -807,6 +967,33 @@ export default function UpdateMember() {
       setLoading(false)
     }
   }
+
+  const currentSnapshot = useMemo(
+    () =>
+      serializeUpdateMemberSnapshot({
+        memberData,
+        dependents,
+        statusHistory,
+        dependentHistory,
+        membershipHistory,
+        statusEffectiveMonth,
+        originalStatus,
+        siblingsEffectiveMonth,
+        originalSiblingsCount,
+      }),
+    [
+      memberData,
+      dependents,
+      statusHistory,
+      dependentHistory,
+      membershipHistory,
+      statusEffectiveMonth,
+      originalStatus,
+      siblingsEffectiveMonth,
+      originalSiblingsCount,
+    ]
+  )
+  const hasChanges = Boolean(initialSnapshot) && currentSnapshot !== initialSnapshot
 
   const areas = [
     "අලුත්වතු ගංගොඩ",
@@ -2042,7 +2229,7 @@ export default function UpdateMember() {
                     variant="contained"
                     color="primary"
                     onClick={handleSubmit}
-                    disabled={loading}
+                    disabled={loading || !hasChanges}
                     sx={{ textTransform: "none", minWidth: "120px" }}
                   >
                     {loading ? "යාවත්කාලීන කරමින්..." : "යාවත්කාලීන කරන්න"}

@@ -41,6 +41,21 @@ const AuthComponent = loadable(() =>
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
+const serializeAssignmentsSnapshot = ({
+  date,
+  cemeteryAssignments,
+  funeralAssignments,
+  removedCemeteryMembers,
+  removedFuneralMembers,
+}) =>
+  JSON.stringify({
+    date: date && dayjs(date).isValid() ? dayjs(date).format("YYYY-MM-DD") : "",
+    cemetery: (cemeteryAssignments || []).map((m) => Number(m.member_id)),
+    funeral: (funeralAssignments || []).map((m) => Number(m.member_id)),
+    removedCemetery: (removedCemeteryMembers || []).map((m) => Number(m.member_id)),
+    removedFuneral: (removedFuneralMembers || []).map((m) => Number(m.member_id)),
+  })
+
 // const Axios = require("axios")
 
 export default function Assignment() {
@@ -99,6 +114,8 @@ export default function Assignment() {
   const [useExistingFuneral, setUseExistingFuneral] = useState(false)
   const [existingFuneralId, setExistingFuneralId] = useState(null)
   const [hasExistingAssignments, setHasExistingAssignments] = useState(false)
+  const [initialAssignmentsSnapshot, setInitialAssignmentsSnapshot] = useState("")
+  const [savingDuties, setSavingDuties] = useState(false)
   // If auto-populated and members list is available, try to resolve numeric member_id from fetched members
   useEffect(() => {
     if (autoPopulated && member && member._id && allMembers && allMembers.length > 0) {
@@ -162,6 +179,8 @@ export default function Assignment() {
       setReleasedMembers([])
       setAreaAdminInfo("")
       setAreaAdminHelperInfo("")
+      setHasExistingAssignments(false)
+      setInitialAssignmentsSnapshot("")
       return
     }
 
@@ -221,12 +240,29 @@ export default function Assignment() {
       }
 
       // Set assignments
-      const hasAssignments = funeral.cemeteryAssignments?.length > 0 || funeral.funeralAssignments?.length > 0
+      const loadedCemetery = funeral.cemeteryAssignments || []
+      const loadedFuneral = funeral.funeralAssignments || []
+      const loadedRemovedCemetery = funeral.removedCemeteryMembers || []
+      const loadedRemovedFuneral = funeral.removedFuneralMembers || []
+      const hasAssignments = loadedCemetery.length > 0 || loadedFuneral.length > 0
       setHasExistingAssignments(hasAssignments)
-      setCemeteryAssignments(funeral.cemeteryAssignments || [])
-      setFuneralAssignments(funeral.funeralAssignments || [])
-      setRemovedCemeteryMembers(funeral.removedCemeteryMembers || [])
-      setRemovedFuneralMembers(funeral.removedFuneralMembers || [])
+      setCemeteryAssignments(loadedCemetery)
+      setFuneralAssignments(loadedFuneral)
+      setRemovedCemeteryMembers(loadedRemovedCemetery)
+      setRemovedFuneralMembers(loadedRemovedFuneral)
+      if (hasAssignments) {
+        setInitialAssignmentsSnapshot(
+          serializeAssignmentsSnapshot({
+            date: funeral.date ? dayjs(funeral.date) : selectedDate,
+            cemeteryAssignments: loadedCemetery,
+            funeralAssignments: loadedFuneral,
+            removedCemeteryMembers: loadedRemovedCemetery,
+            removedFuneralMembers: loadedRemovedFuneral,
+          })
+        )
+      } else {
+        setInitialAssignmentsSnapshot("")
+      }
       
       // If funeral has no assignments, mark as not using existing (so assignments can be generated)
       if (!hasAssignments) {
@@ -947,6 +983,7 @@ export default function Assignment() {
       })),
     }
 
+    setSavingDuties(true)
     try {
       if (existingFuneralId) {
         // Update existing funeral
@@ -956,6 +993,15 @@ export default function Assignment() {
         )
         console.log("Funeral assignments updated successfully:", response.data)
         setHasExistingAssignments(true)
+        setInitialAssignmentsSnapshot(
+          serializeAssignmentsSnapshot({
+            date: selectedDate,
+            cemeteryAssignments,
+            funeralAssignments,
+            removedCemeteryMembers,
+            removedFuneralMembers,
+          })
+        )
         alert("පැවරීම් යාවත්කාලින කර ඇත")
       } else {
         // Create new funeral
@@ -967,6 +1013,15 @@ export default function Assignment() {
         console.log("Funeral duties saved successfully:", response.data)
         setExistingFuneralId(response.data._id)
         setHasExistingAssignments(true)
+        setInitialAssignmentsSnapshot(
+          serializeAssignmentsSnapshot({
+            date: selectedDate,
+            cemeteryAssignments,
+            funeralAssignments,
+            removedCemeteryMembers,
+            removedFuneralMembers,
+          })
+        )
         alert("පැවරීම් සාර්ථකව සංරක්‍ෂිත කර ඇත")
       }
       
@@ -977,6 +1032,8 @@ export default function Assignment() {
     } catch (error) {
       console.error("Error saving funeral duties:", error)
       alert("පැවරීම් සංරක්‍ෂිත කිරීමේදී දෝෂයක් ඇති විය")
+    } finally {
+      setSavingDuties(false)
     }
   }
 
@@ -1640,7 +1697,24 @@ export default function Assignment() {
                 <Button onClick={saveAsPDF} variant="contained">
                   Download PDF
                 </Button>
-                <Button onClick={saveDuties} variant="contained" color={hasExistingAssignments ? "warning" : "primary"}>
+                <Button
+                  onClick={saveDuties}
+                  variant="contained"
+                  color={hasExistingAssignments ? "warning" : "primary"}
+                  disabled={
+                    savingDuties ||
+                    (cemeteryAssignments.length === 0 && funeralAssignments.length === 0) ||
+                    (hasExistingAssignments &&
+                      (!initialAssignmentsSnapshot ||
+                        serializeAssignmentsSnapshot({
+                          date: selectedDate,
+                          cemeteryAssignments,
+                          funeralAssignments,
+                          removedCemeteryMembers,
+                          removedFuneralMembers,
+                        }) === initialAssignmentsSnapshot))
+                  }
+                >
                   {hasExistingAssignments ? "යාවත්කාල කරන්න" : "පැවරීම් සුරකින්න"}
                 </Button>
               </Box>

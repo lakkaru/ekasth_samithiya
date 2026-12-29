@@ -471,7 +471,15 @@ export default function DeathById() {
             <Button
               onClick={handleConfirmEditDate}
               variant="contained"
-              disabled={actionLoading || !editDateDialog.date?.isValid()}
+              disabled={
+                actionLoading ||
+                !editDateDialog.date?.isValid() ||
+                editDateDialog.date.format("YYYY-MM-DD") ===
+                  (editDateDialog.member?.dateOfDeath &&
+                  dayjs(editDateDialog.member.dateOfDeath).isValid()
+                    ? dayjs(editDateDialog.member.dateOfDeath).format("YYYY-MM-DD")
+                    : "")
+              }
               startIcon={actionLoading ? <CircularProgress size={16} color="inherit" /> : null}
             >
               සුරකින්න

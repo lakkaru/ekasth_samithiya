@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useMemo } from "react"
 import { Box, Typography, Button, Checkbox, Paper, Grid2, CircularProgress, Alert } from "@mui/material"
 
 import dayjs from "dayjs"
@@ -21,6 +21,8 @@ export default function CommonWorkAttChart({
   onMembersLoaded,
   importedAttendance = null,
   readOnly = false,
+  hasExternalChanges = false,
+  allowInitialSave = false,
 }) {
   const chunkSize = 100 // Define 100 cells per group
   const [memberIds, setMemberIds] = useState([])
@@ -181,6 +183,27 @@ export default function CommonWorkAttChart({
     updatedAttendance[index] = !updatedAttendance[index]
     setAttendance(updatedAttendance)
   }
+
+  const baselineAttendance = useMemo(() => {
+    if (memberIds.length === 0 || Object.keys(memberIdMap).length === 0) return []
+    const absentSet = new Set((initialAbsents || []).map(Number))
+    const exemptPresentSet = new Set((initialExemptPresents || []).map(Number))
+    return memberIds.map(id => {
+      const memberInfo = memberIdMap[id]
+      if (!memberInfo || memberInfo.isDeactivated || memberInfo.isDeceased) {
+        return false
+      }
+      if (isExemptInfo(memberInfo)) {
+        return exemptPresentSet.has(Number(id))
+      }
+      return !absentSet.has(Number(id))
+    })
+  }, [memberIds, memberIdMap, initialAbsents, initialExemptPresents, commonWorkExemptStatuses])
+
+  const hasAttendanceChanges =
+    memberIds.length > 0 &&
+    attendance.length === baselineAttendance.length &&
+    attendance.some((val, idx) => val !== baselineAttendance[idx])
 
   // Check all checkboxes (only for eligible regular members)
   const handleCheckAll = () => {
@@ -459,7 +482,7 @@ export default function CommonWorkAttChart({
             color="primary"
             size="large"
             onClick={handleSubmit}
-            disabled={loading}
+            disabled={loading || (!allowInitialSave && !hasAttendanceChanges && !hasExternalChanges)}
             sx={{ 
               px: 4, 
               py: 1.5,

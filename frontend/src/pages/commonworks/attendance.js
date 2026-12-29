@@ -443,6 +443,10 @@ export default function CommonWorkAttendance() {
     : []
   const totalCommonWorkFine = absentListSorted.length * commonWorkFineAmount
   const quickRecentWorks = useMemo(() => recentWorks.slice(0, 6), [recentWorks])
+  const isInitialCommonWorkSave = !currentWork || currentWork.attendanceMarked === false
+  const hasFormMetaChanges =
+    Boolean(currentWork && currentWork.attendanceMarked !== false) &&
+    (title !== currentWork.title || remarks !== (currentWork.remarks || ""))
 
   return (
     <Layout>
@@ -891,6 +895,8 @@ export default function CommonWorkAttendance() {
               onMembersLoaded={setChartMeta}
               importedAttendance={importedAttendance}
               readOnly={!isViceSecretary}
+              allowInitialSave={isInitialCommonWorkSave}
+              hasExternalChanges={hasFormMetaChanges}
             />
 
             {isViceSecretary && (

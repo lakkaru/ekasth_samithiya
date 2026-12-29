@@ -57,6 +57,7 @@ export default function ProfileEdit() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [initialProfile, setInitialProfile] = useState(null)
 
   useEffect(() => {
     // Fetch current member data from API
@@ -65,13 +66,17 @@ export default function ProfileEdit() {
       .get(`${baseUrl}/member/profile`)
       .then(response => {
         // console.log("response.data :", response.data)
-        setMemberData(prev => ({
-          ...prev,
+        const loaded = {
           mobile: response.data.mobile || "",
           whatsApp: response.data.whatsApp || "",
           email: response.data.email || "",
           address: response.data.address || "",
+        }
+        setMemberData(prev => ({
+          ...prev,
+          ...loaded,
         }))
+        setInitialProfile(loaded)
       })
       .catch(error => {
         console.error("Error fetching member data:", error)
@@ -103,6 +108,17 @@ export default function ProfileEdit() {
     api
       .put(`${baseUrl}/member/profile`, dataToUpdate)
       .then(() => {
+        setInitialProfile({
+          mobile: memberData.mobile,
+          whatsApp: memberData.whatsApp,
+          email: memberData.email,
+          address: memberData.address,
+        })
+        setMemberData(prev => ({
+          ...prev,
+          password: "",
+          confirmPassword: "",
+        }))
         setFeedback({
           type: "success",
           message: "අලුත් තොරතුරු සාර්ථකව ඇතුලත් කරන ලදී !",
@@ -139,6 +155,15 @@ export default function ProfileEdit() {
       setMemberData(prev => ({ ...prev, [name]: "" }))
     }
   }
+
+  const hasChanges =
+    Boolean(initialProfile) &&
+    (memberData.mobile !== initialProfile.mobile ||
+      memberData.whatsApp !== initialProfile.whatsApp ||
+      memberData.email !== initialProfile.email ||
+      memberData.address !== initialProfile.address ||
+      memberData.password.length > 0 ||
+      memberData.confirmPassword.length > 0)
 
   if (loading) {
     return (
@@ -416,7 +441,7 @@ export default function ProfileEdit() {
           <Button
             variant="contained"
             onClick={handleSubmit}
-            disabled={saving}
+            disabled={saving || !hasChanges}
             startIcon={saving ? <CircularProgress size={20} color="inherit" /> : <SaveIcon />}
             sx={{
               background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',

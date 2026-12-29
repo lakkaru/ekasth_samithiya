@@ -76,6 +76,7 @@ export default function SystemSettings() {
   const [editDialog, setEditDialog] = useState(false)
   const [currentSetting, setCurrentSetting] = useState(null)
   const [editValue, setEditValue] = useState("")
+  const [initialEditValue, setInitialEditValue] = useState("")
   const [editReason, setEditReason] = useState("")
   const [saving, setSaving] = useState(false)
   
@@ -146,7 +147,9 @@ export default function SystemSettings() {
       const normalized = rawArr.flatMap((v) =>
         v === 'area-admin-helpers' ? ['area-admin', 'area-helper'] : [v]
       )
-      setEditValue(Array.from(new Set(normalized)))
+      const uniq = Array.from(new Set(normalized))
+      setEditValue(uniq)
+      setInitialEditValue([...uniq])
     } else if (setting.settingType === 'joining_fee') {
       const defaults = DEFAULT_JOINING_FEE_SETTINGS[setting.settingName] || {}
       const val = setting.settingValue && typeof setting.settingValue === 'object' ? setting.settingValue : {}
@@ -155,8 +158,11 @@ export default function SystemSettings() {
         next[k] = val[k] !== undefined && val[k] !== null ? String(val[k]) : String(defaults[k])
       })
       setEditValue(next)
+      setInitialEditValue({ ...next })
     } else {
-      setEditValue(setting.settingValue.toString())
+      const strVal = setting.settingValue.toString()
+      setEditValue(strVal)
+      setInitialEditValue(strVal)
     }
     setEditReason("")
     setEditDialog(true)
@@ -786,7 +792,13 @@ export default function SystemSettings() {
                 saving ||
                 (currentSetting?.settingType !== 'exemption' &&
                   currentSetting?.settingType !== 'joining_fee' &&
-                  (editValue === '' || editValue === null || editValue === undefined))
+                  (editValue === '' || editValue === null || editValue === undefined)) ||
+                (currentSetting?.settingType === 'exemption'
+                  ? JSON.stringify([...(Array.isArray(editValue) ? editValue : [])].sort()) ===
+                    JSON.stringify([...(Array.isArray(initialEditValue) ? initialEditValue : [])].sort())
+                  : currentSetting?.settingType === 'joining_fee'
+                    ? JSON.stringify(editValue || {}) === JSON.stringify(initialEditValue || {})
+                    : String(editValue).trim() === String(initialEditValue).trim())
               }
             >
               {saving ? <CircularProgress size={20} /> : "සුරකින්න"}

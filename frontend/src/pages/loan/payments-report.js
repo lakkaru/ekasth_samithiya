@@ -520,7 +520,28 @@ export default function LoanPaymentsReport() {
           <Button onClick={handleCancelEdit} startIcon={<CancelIcon />}>
             අවලංගු කරන්න
           </Button>
-          <Button onClick={handleSaveEdit} variant="contained" startIcon={<SaveIcon />}>
+          <Button
+            onClick={handleSaveEdit}
+            variant="contained"
+            startIcon={<SaveIcon />}
+            disabled={
+              !editingPayment ||
+              !editFormData.paymentDate?.isValid() ||
+              !(
+                (parseFloat(editFormData.principalAmount) || 0) !==
+                  (parseFloat(editingPayment.principalAmount) || 0) ||
+                (parseFloat(editFormData.interestAmount) || 0) !==
+                  (parseFloat(editingPayment.interestAmount) || 0) ||
+                (parseFloat(editFormData.penaltyInterestAmount) || 0) !==
+                  (parseFloat(editingPayment.penaltyInterestAmount) || 0) ||
+                editFormData.paymentDate.format("YYYY-MM-DD") !==
+                  (editingPayment.paymentDate &&
+                  dayjs(editingPayment.paymentDate).isValid()
+                    ? dayjs(editingPayment.paymentDate).format("YYYY-MM-DD")
+                    : "")
+              )
+            }
+          >
             සුරකින්න
           </Button>
         </DialogActions>
