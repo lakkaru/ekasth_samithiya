@@ -26,6 +26,10 @@ const DependentSchema = new Schema(
     dateOfDeath: {
       type: Date,
     },
+    isRepresentative: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: { createdAt: "created_at", updatedAt: "updated_at" }, // Auto-manage created_at and updated_at fields

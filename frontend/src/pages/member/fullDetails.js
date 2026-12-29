@@ -228,7 +228,10 @@ export default function FullDetails() {
   const dependentsDataArray =
     member.memberDetails?.dependents.map(dependent => {
       return {
-        name: dependent.name,
+        name:
+          dependent.isRepresentative && !dependent.dateOfDeath
+            ? `${dependent.name} (නියෝජිතයා)`
+            : dependent.name,
         relationship: dependent.relationship,
         death: dependent.dateOfDeath != null ? "මිය ගොස් ඇත" : "",
       }

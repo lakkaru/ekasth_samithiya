@@ -191,7 +191,7 @@ const JWT_SECRET = process.env.JWT_SECRET;
 async function getMembershipDetails(identifier, { byObjectId = false } = {}) {
   const query = byObjectId ? { _id: identifier } : { member_id: identifier };
   const member = await Member.findOne(query)
-    .populate("dependents", "name relationship dateOfDeath") // Populate dependents with necessary fields
+    .populate("dependents", "name relationship dateOfDeath isRepresentative") // Populate dependents with necessary fields
     .select(
       "_id member_id name mobile whatsApp dateOfDeath nominalMember dependents area status statusHistory paidFreeYears roles siblingsCount siblingsHistory dependentHistory due2023 deactivated_at joined_date membershipTransferredDate transferHistory membershipHistory meetingAbsents joiningFee fines isBlacklisted blacklistedUntil"
     );
@@ -219,6 +219,66 @@ function parseValidDate(value) {
   }
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+const SPOUSE_RELATIONSHIPS = new Set(["බිරිඳ", "සැමියා"]);
+
+function calculateAge(birthday, referenceDate = new Date()) {
+  const birth = parseValidDate(birthday);
+  if (!birth) return null;
+  const ref = referenceDate instanceof Date ? referenceDate : new Date(referenceDate);
+  let age = ref.getFullYear() - birth.getFullYear();
+  const monthDiff = ref.getMonth() - birth.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && ref.getDate() < birth.getDate())) {
+    age--;
+  }
+  return age;
+}
+
+function validateRepresentativeSelection(dependentsList = []) {
+  if (!Array.isArray(dependentsList) || dependentsList.length === 0) {
+    return { valid: true };
+  }
+  const validDeps = dependentsList.filter(
+    (d) => d && d.name && d.relationship && d.birthday
+  );
+  const selectedReps = validDeps.filter((d) => Boolean(d.isRepresentative));
+  if (selectedReps.length > 1) {
+    return {
+      valid: false,
+      error: "එක් යැපෙන්නෙකු පමණක් නියෝජිතයා ලෙස නම් කළ හැක (Only one dependent can be nominated as representative)",
+    };
+  }
+  if (selectedReps.length === 0) {
+    return { valid: true };
+  }
+  const chosen = selectedReps[0];
+  if (parseValidDate(chosen.dateOfDeath)) {
+    return {
+      valid: false,
+      error: "මියගිය යැපෙන්නෙකු නියෝජිතයා ලෙස නම් කළ නොහැක",
+    };
+  }
+  const hasLivingSpouse = validDeps.some(
+    (d) => !parseValidDate(d.dateOfDeath) && SPOUSE_RELATIONSHIPS.has(d.relationship)
+  );
+  if (hasLivingSpouse) {
+    if (!SPOUSE_RELATIONSHIPS.has(chosen.relationship)) {
+      return {
+        valid: false,
+        error: "කලත්‍රයා (බිරිඳ / සැමියා) සිටින විට නියෝජිතයා ලෙස නම් කළ හැක්කේ කලත්‍රයා පමණි",
+      };
+    }
+    return { valid: true };
+  }
+  const age = calculateAge(chosen.birthday);
+  if (age === null || age < 18 || age > 70) {
+    return {
+      valid: false,
+      error: "කලත්‍රයා නොමැති විට නියෝජිතයාගේ වයස අවුරුදු 18 ත් 70 ත් අතර විය යුතුය",
+    };
+  }
+  return { valid: true };
 }
 
 function getColomboYMD(date) {
@@ -3083,6 +3143,10 @@ exports.createMember = async (req, res) => {
     // Create dependents first if they exist
     let dependentIds = [];
     if (dependents && Array.isArray(dependents) && dependents.length > 0) {
+      const repCheck = validateRepresentativeSelection(dependents);
+      if (!repCheck.valid) {
+        return res.status(400).json({ error: repCheck.error });
+      }
       const validDependents = dependents.filter(dep => dep.name && dep.relationship && dep.birthday);
 
       for (const depData of validDependents) {
@@ -3092,6 +3156,7 @@ exports.createMember = async (req, res) => {
           birthday: new Date(depData.birthday),
           nic: depData.nic || null,
           dateOfDeath: depData.dateOfDeath ? new Date(depData.dateOfDeath) : null,
+          isRepresentative: Boolean(depData.isRepresentative),
         });
 
         const savedDependent = await dependent.save();
@@ -3751,6 +3816,10 @@ exports.updateMember = async (req, res) => {
     };
 
     if (dependents && Array.isArray(dependents) && dependents.length > 0) {
+      const repCheck = validateRepresentativeSelection(dependents);
+      if (!repCheck.valid) {
+        return res.status(400).json({ error: repCheck.error });
+      }
       const validDependents = dependents.filter(dep => dep.name && dep.relationship && dep.birthday);
 
       // Remove existing dependents that are not in the update (preserve deceased dependents)
@@ -3776,6 +3845,7 @@ exports.updateMember = async (req, res) => {
               birthday: new Date(depData.birthday),
               nic: depData.nic || null,
               dateOfDeath: depData.dateOfDeath ? new Date(depData.dateOfDeath) : null,
+              isRepresentative: Boolean(depData.isRepresentative),
             },
             { new: true }
           );
@@ -3825,6 +3895,7 @@ exports.updateMember = async (req, res) => {
             birthday: new Date(depData.birthday),
             nic: depData.nic || null,
             dateOfDeath: depData.dateOfDeath ? new Date(depData.dateOfDeath) : null,
+            isRepresentative: Boolean(depData.isRepresentative),
           });
 
           const savedDependent = await dependent.save();

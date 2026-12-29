@@ -30,6 +30,10 @@ import {
   computeElapsedMonths,
   fetchJoiningFeeSettings,
 } from "../../utils/joiningFeeSettings"
+import {
+  calculateAge,
+  getRepresentativeEligibility,
+} from "../../utils/representativeHelper"
 
 //un authorized access preventing
 import loadable from "@loadable/component"
@@ -85,8 +89,32 @@ export default function AddMember() {
 
   // Dependents state
   const [dependents, setDependents] = useState([
-    { name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }
+    { name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null, isRepresentative: false }
   ])
+
+  const repEligibility = getRepresentativeEligibility(dependents)
+  const selectedRepIndex = dependents.findIndex(d => Boolean(d.isRepresentative))
+
+  // Keep representative nomination valid as dependents/relationships/birthdays change
+  useEffect(() => {
+    if (repEligibility.mode === "spouse") {
+      const targetIdx = repEligibility.eligibleIndices[0]
+      const currentIsValidSpouse =
+        selectedRepIndex !== -1 && repEligibility.eligibleIndices.includes(selectedRepIndex)
+      if (!currentIsValidSpouse) {
+        setDependents(prev =>
+          prev.map((d, i) => ({ ...d, isRepresentative: i === targetIdx }))
+        )
+      }
+    } else if (
+      selectedRepIndex !== -1 &&
+      !repEligibility.eligibleIndices.includes(selectedRepIndex)
+    ) {
+      setDependents(prev =>
+        prev.map(d => (d.isRepresentative ? { ...d, isRepresentative: false } : d))
+      )
+    }
+  }, [dependents, repEligibility.mode, repEligibility.eligibleIndices.join(","), selectedRepIndex])
 
   // Calculate siblings count from dependents
   const getSiblingsCount = () => {
@@ -221,7 +249,7 @@ export default function AddMember() {
       joiningReferenceDate: null,
       joiningExtraMonths: "0",
     })
-    setDependents([{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }])
+    setDependents([{ name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null, isRepresentative: false }])
     fetchNextMemberId() // Get next ID for new member
   }
 
@@ -266,6 +294,10 @@ export default function AddMember() {
         return false
       }
     }
+    if (repEligibility.eligibleIndices.length > 0 && selectedRepIndex === -1) {
+      showAlert("කරුණාකර සාමාජිකත්ව නියෝජිතයා තෝරන්න", "error")
+      return false
+    }
     return true
   }
 
@@ -287,6 +319,7 @@ export default function AddMember() {
           ...d,
           birthday: d.birthday ? d.birthday.format("YYYY-MM-DD") : null,
           dateOfDeath: d.dateOfDeath ? d.dateOfDeath.format("YYYY-MM-DD") : null,
+          isRepresentative: Boolean(d.isRepresentative),
         }))
       }
 
@@ -661,11 +694,54 @@ export default function AddMember() {
                 ))}
                 <Button
                   variant="outlined"
-                  onClick={() => setDependents(prev => ([...prev, { name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null }]))}
+                  onClick={() => setDependents(prev => ([...prev, { name: "", relationship: "", birthday: null, nic: "", dateOfDeath: null, isRepresentative: false }]))}
                   sx={{ mt: 1 }}
                 >
                   තවත් අයෙකු එක් කරන්න
                 </Button>
+
+                {/* Representative Nomination Section */}
+                <Paper variant="outlined" sx={{ mt: 2.5, p: 2, bgcolor: "#f0f7ff", borderColor: "#90caf9" }}>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1, color: "#1565c0" }}>
+                    සාමාජිකත්ව නියෝජිතයා (Nominated Representative)
+                  </Typography>
+                  {repEligibility.mode === "none" ? (
+                    <Alert severity="info">
+                      නියෝජිතයෙකු ලෙස නම් කිරීමට කලත්‍රයා (බිරිඳ / සැමියා) හෝ වයස අවුරුදු 18–70 අතර යැපෙන්නෙකු දැනට නොමැත.
+                    </Alert>
+                  ) : (
+                    <TextField
+                      fullWidth
+                      select
+                      required
+                      label="සාමාජිකත්ව නියෝජිතයා"
+                      value={selectedRepIndex !== -1 ? String(selectedRepIndex) : ""}
+                      onChange={e => {
+                        const chosenIdx = Number(e.target.value)
+                        setDependents(prev =>
+                          prev.map((d, i) => ({ ...d, isRepresentative: i === chosenIdx }))
+                        )
+                      }}
+                      helperText={
+                        repEligibility.mode === "spouse"
+                          ? "කලත්‍රයා (බිරිඳ / සැමියා) සිටින බැවින් නියෝජිතයා ලෙස කලත්‍රයා නම් කෙරේ."
+                          : "කලත්‍රයා නොමැති බැවින් අවුරුදු 18 ත් 70 ත් අතර යැපෙන්නෙකු නියෝජිතයා ලෙස තෝරන්න."
+                      }
+                      sx={{ bgcolor: "#fff" }}
+                    >
+                      {repEligibility.eligibleIndices.map(idx => {
+                        const dep = dependents[idx]
+                        const age = calculateAge(dep?.birthday)
+                        const ageText = age !== null ? ` — අවු. ${age}` : ""
+                        return (
+                          <MenuItem key={idx} value={String(idx)}>
+                            {`${dep?.name || `යැපෙන්නා ${idx + 1}`} (${dep?.relationship || "-"}${ageText})`}
+                          </MenuItem>
+                        )
+                      })}
+                    </TextField>
+                  )}
+                </Paper>
               </Box>
             </Grid2>
 

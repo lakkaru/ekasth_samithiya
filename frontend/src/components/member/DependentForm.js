@@ -21,13 +21,25 @@ export default function DependentForm({ dependent, onChange, onRemove, showRemov
         background: isDeceased ? "#fff5f5" : "#fafafa",
       }}
     >
-      {isDeceased && (
-        <Chip
-          label={`මියගොස් ඇත — ${dayjs(dependent.dateOfDeath).format("YYYY-MM-DD")}`}
-          color="error"
-          size="small"
-          sx={{ mb: 1.5, fontWeight: 600 }}
-        />
+      {(isDeceased || dependent.isRepresentative) && (
+        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1.5 }}>
+          {isDeceased && (
+            <Chip
+              label={`මියගොස් ඇත — ${dayjs(dependent.dateOfDeath).format("YYYY-MM-DD")}`}
+              color="error"
+              size="small"
+              sx={{ fontWeight: 600 }}
+            />
+          )}
+          {dependent.isRepresentative && !isDeceased && (
+            <Chip
+              label="නියෝජිතයා (Representative)"
+              color="primary"
+              size="small"
+              sx={{ fontWeight: 600 }}
+            />
+          )}
+        </Box>
       )}
       <Grid container spacing={2}>
         <Grid item xs={12} sm={6}>

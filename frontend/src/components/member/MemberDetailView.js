@@ -308,7 +308,17 @@ export default function MemberDetailView({ open, onClose, memberId, member: memb
                     <Grid2 container spacing={2}>
                       <Grid2 size={{ xs: 12, sm: 4 }}>
                         <Typography variant="body2" color="text.secondary">නම</Typography>
-                        <Typography variant="body1" fontWeight="medium">{dependent.name}</Typography>
+                        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.75 }}>
+                          <Typography variant="body1" fontWeight="medium">{dependent.name}</Typography>
+                          {dependent.isRepresentative && !dependent.dateOfDeath && (
+                            <Chip
+                              label="නියෝජිතයා"
+                              color="primary"
+                              size="small"
+                              sx={{ fontWeight: 600 }}
+                            />
+                          )}
+                        </Box>
                       </Grid2>
                       <Grid2 size={{ xs: 12, sm: 4 }}>
                         <Typography variant="body2" color="text.secondary">සම්බන්ධතාවය</Typography>
