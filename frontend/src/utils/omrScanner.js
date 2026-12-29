@@ -1,0 +1,691 @@
+/**
+ * Pure-JS offline browser Canvas OMR & perspective-dewarp engine
+ * for Meeting Attendance sheets:
+ *   - Form 1: Member Signed Sheet (MeetingSheet.js — 34 rows x 3 cols, 100 IDs/page)
+ *   - Form 2: Vice-Secretary Confirm Sheet (attendance-vice-secretary.js — 28 rows x N cols)
+ *
+ * SSR-safe: never references window/document/canvas at module top level.
+ */
+
+export const SIGNED_ROWS = 34
+export const SIGNED_COLS = 3
+export const SIGNED_PAGE_SIZE = 100
+export const VICE_SEC_ROWS = 28
+
+export const DEFAULT_CORNERS = {
+  tl: { x: 0.06, y: 0.14 },
+  tr: { x: 0.94, y: 0.14 },
+  br: { x: 0.94, y: 0.93 },
+  bl: { x: 0.06, y: 0.93 },
+}
+
+export const DEFAULT_HEADER_FOOTER = {
+  signed: { headerRatio: 0.032, footerRatio: 1.0 },
+  "vice-sec": { headerRatio: 0.055, footerRatio: 0.955 },
+}
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v))
+}
+
+/**
+ * Load an image File into an offscreen HTMLCanvasElement scaled to maxDim.
+ */
+export async function loadImageFileToCanvas(file, maxDim = 1600) {
+  const canvas = document.createElement("canvas")
+  const ctx = canvas.getContext("2d")
+
+  const drawScaled = (source, srcW, srcH) => {
+    const scale = Math.min(1, maxDim / Math.max(srcW, srcH))
+    const w = Math.max(1, Math.round(srcW * scale))
+    const h = Math.max(1, Math.round(srcH * scale))
+    canvas.width = w
+    canvas.height = h
+    ctx.drawImage(source, 0, 0, w, h)
+    return canvas
+  }
+
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file)
+      const result = drawScaled(bitmap, bitmap.width, bitmap.height)
+      if (typeof bitmap.close === "function") bitmap.close()
+      return result
+    } catch (_) {
+      // Fallback to Image element
+    }
+  }
+
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      try {
+        resolve(drawScaled(img, img.naturalWidth || img.width, img.naturalHeight || img.height))
+      } catch (err) {
+        reject(err)
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    }
+    img.onerror = (err) => {
+      URL.revokeObjectURL(url)
+      reject(err)
+    }
+    img.src = url
+  })
+}
+
+/**
+ * Rotate a canvas 90 degrees clockwise.
+ */
+export function rotateCanvas90(srcCanvas) {
+  const out = document.createElement("canvas")
+  out.width = srcCanvas.height
+  out.height = srcCanvas.width
+  const ctx = out.getContext("2d")
+  ctx.translate(out.width / 2, out.height / 2)
+  ctx.rotate(Math.PI / 2)
+  ctx.drawImage(srcCanvas, -srcCanvas.width / 2, -srcCanvas.height / 2)
+  return out
+}
+
+/**
+ * Auto-detect the 4 outer corners (normalized 0..1) of the thick black table border.
+ * Uses quadrant extreme search on thresholded dark pixels, with safe fallback.
+ */
+export function detectTableCorners(canvas) {
+  try {
+    const w = canvas.width
+    const h = canvas.height
+    const scale = Math.min(1, 360 / Math.max(w, h))
+    const sw = Math.max(32, Math.round(w * scale))
+    const sh = Math.max(32, Math.round(h * scale))
+
+    const tmp = document.createElement("canvas")
+    tmp.width = sw
+    tmp.height = sh
+    const tctx = tmp.getContext("2d")
+    tctx.drawImage(canvas, 0, 0, sw, sh)
+    const data = tctx.getImageData(0, 0, sw, sh).data
+
+    // Grayscale + global brightness sample
+    const gray = new Uint8Array(sw * sh)
+    let sum = 0
+    for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+      const g = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2])
+      gray[p] = g
+      sum += g
+    }
+    const mean = sum / gray.length
+    const threshold = clamp(mean * 0.62, 55, 145)
+
+    // Ignore very edge 2% (dark background/desk edges)
+    const padX = Math.max(2, Math.round(sw * 0.02))
+    const padY = Math.max(2, Math.round(sh * 0.02))
+
+    // Track extreme dark pixels in each quadrant using diagonal scores
+    // For table corners:
+    //   TL minimizes (x + y)
+    //   TR maximizes (x - y)
+    //   BR maximizes (x + y)
+    //   BL minimizes (x - y)
+    let tl = null, tlScore = Infinity
+    let tr = null, trScore = -Infinity
+    let br = null, brScore = -Infinity
+    let bl = null, blScore = Infinity
+
+    // Require local neighborhood density so isolated specks or corner fiducials don't dominate
+    // (Table corners have thick horizontal + vertical dark border segments extending inward)
+    const isTableCornerPixel = (x, y, dx, dy) => {
+      if (gray[y * sw + x] >= threshold) return false
+      const span = Math.max(5, Math.round(Math.min(sw, sh) * 0.04))
+      let horizHits = 0
+      let vertHits = 0
+      for (let k = 1; k <= span; k++) {
+        const hx = x + dx * k
+        const vy = y + dy * k
+        if (hx >= 0 && hx < sw && gray[y * sw + hx] < threshold) horizHits++
+        if (vy >= 0 && vy < sh && gray[vy * sw + x] < threshold) vertHits++
+      }
+      return horizHits >= span * 0.55 && vertHits >= span * 0.55
+    }
+
+    const midX = sw / 2
+    const midY = sh / 2
+
+    for (let y = padY; y < sh - padY; y++) {
+      for (let x = padX; x < sw - padX; x++) {
+        if (gray[y * sw + x] >= threshold) continue
+        if (x < midX && y < midY) {
+          const s = x + y
+          if (s < tlScore && isTableCornerPixel(x, y, 1, 1)) {
+            tlScore = s
+            tl = { x: x / sw, y: y / sh }
+          }
+        } else if (x >= midX && y < midY) {
+          const s = x - y
+          if (s > trScore && isTableCornerPixel(x, y, -1, 1)) {
+            trScore = s
+            tr = { x: x / sw, y: y / sh }
+          }
+        } else if (x >= midX && y >= midY) {
+          const s = x + y
+          if (s > brScore && isTableCornerPixel(x, y, -1, -1)) {
+            brScore = s
+            br = { x: x / sw, y: y / sh }
+          }
+        } else if (x < midX && y >= midY) {
+          const s = x - y
+          if (s < blScore && isTableCornerPixel(x, y, 1, -1)) {
+            blScore = s
+            bl = { x: x / sw, y: y / sh }
+          }
+        }
+      }
+    }
+
+    if (!tl || !tr || !br || !bl) {
+      return { ...DEFAULT_CORNERS }
+    }
+
+    // Sanity check: detected quad should cover at least 35% of width & height
+    const minTopW = Math.hypot(tr.x - tl.x, tr.y - tl.y)
+    const minBotW = Math.hypot(br.x - bl.x, br.y - bl.y)
+    const minLeftH = Math.hypot(bl.x - tl.x, bl.y - tl.y)
+    const minRightH = Math.hypot(br.x - tr.x, br.y - tr.y)
+    if (minTopW < 0.35 || minBotW < 0.35 || minLeftH < 0.35 || minRightH < 0.35) {
+      return { ...DEFAULT_CORNERS }
+    }
+
+    return { tl, tr, br, bl }
+  } catch (_) {
+    return { ...DEFAULT_CORNERS }
+  }
+}
+
+/**
+ * Solve 8x8 linear system A * x = b using Gaussian elimination with partial pivoting.
+ */
+function solveLinear8(A, b) {
+  const n = 8
+  const M = A.map((row, i) => [...row, b[i]])
+
+  for (let col = 0; col < n; col++) {
+    let pivotRow = col
+    let maxAbs = Math.abs(M[col][col])
+    for (let r = col + 1; r < n; r++) {
+      const v = Math.abs(M[r][col])
+      if (v > maxAbs) {
+        maxAbs = v
+        pivotRow = r
+      }
+    }
+    if (maxAbs < 1e-12) return null
+    if (pivotRow !== col) {
+      const tmp = M[col]
+      M[col] = M[pivotRow]
+      M[pivotRow] = tmp
+    }
+
+    const pivot = M[col][col]
+    for (let c = col; c <= n; c++) M[col][c] /= pivot
+
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue
+      const factor = M[r][col]
+      if (factor === 0) continue
+      for (let c = col; c <= n; c++) {
+        M[r][c] -= factor * M[col][c]
+      }
+    }
+  }
+
+  return M.map((row) => row[n])
+}
+
+/**
+ * Compute 3x3 homography matrix (row-major 9-element array) mapping srcPts -> dstPts.
+ * srcPts and dstPts are arrays of 4 {x, y} points.
+ */
+export function computeHomography(srcPts, dstPts) {
+  const A = []
+  const b = []
+  for (let i = 0; i < 4; i++) {
+    const { x, y } = srcPts[i]
+    const { x: u, y: v } = dstPts[i]
+    A.push([x, y, 1, 0, 0, 0, -x * u, -y * u])
+    b.push(u)
+    A.push([0, 0, 0, x, y, 1, -x * v, -y * v])
+    b.push(v)
+  }
+  const h = solveLinear8(A, b)
+  if (!h) return null
+  return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1]
+}
+
+/**
+ * Apply a 3x3 homography matrix H to point (x, y).
+ */
+export function applyHomography(H, x, y) {
+  const w = H[6] * x + H[7] * y + H[8]
+  return {
+    x: (H[0] * x + H[1] * y + H[2]) / w,
+    y: (H[3] * x + H[4] * y + H[5]) / w,
+  }
+}
+
+/**
+ * Perspective-warp srcCanvas using normalized corners { tl, tr, br, bl }
+ * into an output canvas of dimensions (outW x outH) with bilinear sampling.
+ */
+export function warpPerspective(srcCanvas, corners, outW = 900, outH = 1200) {
+  const sw = srcCanvas.width
+  const sh = srcCanvas.height
+  const sctx = srcCanvas.getContext("2d")
+  const srcData = sctx.getImageData(0, 0, sw, sh).data
+
+  const srcPts = [
+    { x: corners.tl.x * sw, y: corners.tl.y * sh },
+    { x: corners.tr.x * sw, y: corners.tr.y * sh },
+    { x: corners.br.x * sw, y: corners.br.y * sh },
+    { x: corners.bl.x * sw, y: corners.bl.y * sh },
+  ]
+  const dstPts = [
+    { x: 0, y: 0 },
+    { x: outW - 1, y: 0 },
+    { x: outW - 1, y: outH - 1 },
+    { x: 0, y: outH - 1 },
+  ]
+
+  // Inverse mapping: dst -> src
+  const Hinv = computeHomography(dstPts, srcPts)
+  const out = document.createElement("canvas")
+  out.width = outW
+  out.height = outH
+  const octx = out.getContext("2d")
+  const outImg = octx.createImageData(outW, outH)
+  const dst = outImg.data
+
+  if (!Hinv) {
+    octx.drawImage(srcCanvas, 0, 0, outW, outH)
+    return out
+  }
+
+  for (let y = 0; y < outH; y++) {
+    for (let x = 0; x < outW; x++) {
+      const w = Hinv[6] * x + Hinv[7] * y + Hinv[8]
+      const sx = (Hinv[0] * x + Hinv[1] * y + Hinv[2]) / w
+      const sy = (Hinv[3] * x + Hinv[4] * y + Hinv[5]) / w
+      const di = (y * outW + x) * 4
+
+      if (sx >= 0 && sx < sw - 1 && sy >= 0 && sy < sh - 1) {
+        const x0 = sx | 0
+        const y0 = sy | 0
+        const fx = sx - x0
+        const fy = sy - y0
+        const i00 = (y0 * sw + x0) * 4
+        const i10 = i00 + 4
+        const i01 = i00 + sw * 4
+        const i11 = i01 + 4
+        const w00 = (1 - fx) * (1 - fy)
+        const w10 = fx * (1 - fy)
+        const w01 = (1 - fx) * fy
+        const w11 = fx * fy
+
+        dst[di] = srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11
+        dst[di + 1] = srcData[i00 + 1] * w00 + srcData[i10 + 1] * w10 + srcData[i01 + 1] * w01 + srcData[i11 + 1] * w11
+        dst[di + 2] = srcData[i00 + 2] * w00 + srcData[i10 + 2] * w10 + srcData[i01 + 2] * w01 + srcData[i11 + 2] * w11
+        dst[di + 3] = 255
+      } else {
+        dst[di] = 255
+        dst[di + 1] = 255
+        dst[di + 2] = 255
+        dst[di + 3] = 255
+      }
+    }
+  }
+
+  octx.putImageData(outImg, 0, 0)
+  return out
+}
+
+/**
+ * Detect header bottom border (and footer top border for Vice-Sec sheet)
+ * via horizontal dark-pixel projection on a warped table canvas.
+ */
+export function detectHeaderFooterRatios(warpedCanvas, sheetType = "signed") {
+  const defaults = DEFAULT_HEADER_FOOTER[sheetType] || DEFAULT_HEADER_FOOTER.signed
+  try {
+    const w = warpedCanvas.width
+    const h = warpedCanvas.height
+    const data = warpedCanvas.getContext("2d").getImageData(0, 0, w, h).data
+
+    const rowDark = new Float32Array(h)
+    for (let y = 0; y < h; y++) {
+      let dark = 0
+      let total = 0
+      for (let x = Math.round(w * 0.04); x < Math.round(w * 0.96); x += 2) {
+        const i = (y * w + x) * 4
+        const g = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
+        if (g < 145) dark++
+        total++
+      }
+      rowDark[y] = total > 0 ? dark / total : 0
+    }
+
+    // Header bottom thick border search window
+    const hMin = Math.round(h * (sheetType === "vice-sec" ? 0.032 : 0.018))
+    const hMax = Math.round(h * (sheetType === "vice-sec" ? 0.095 : 0.068))
+    let bestHY = -1
+    let bestHVal = 0.35
+    for (let y = hMin; y <= hMax; y++) {
+      if (rowDark[y] > bestHVal) {
+        bestHVal = rowDark[y]
+        bestHY = y
+      }
+    }
+    const headerRatio = bestHY !== -1 ? bestHY / h : defaults.headerRatio
+
+    let footerRatio = defaults.footerRatio
+    if (sheetType === "vice-sec") {
+      const fMin = Math.round(h * 0.90)
+      const fMax = Math.round(h * 0.985)
+      let bestFY = -1
+      let bestFVal = 0.35
+      for (let y = fMin; y <= fMax; y++) {
+        if (rowDark[y] > bestFVal) {
+          bestFVal = rowDark[y]
+          bestFY = y
+        }
+      }
+      if (bestFY !== -1) footerRatio = bestFY / h
+    }
+
+    return { headerRatio, footerRatio }
+  } catch (_) {
+    return { ...defaults }
+  }
+}
+
+/**
+ * Compute adaptive local ink ratio inside pixel rect { x, y, w, h }.
+ * Estimates local paper brightness (85th percentile luminance) so shadows cancel out.
+ */
+export function measureCellInk(imgData, imgW, imgH, rect, darkDelta = 42) {
+  const x0 = clamp(Math.floor(rect.x), 0, imgW - 1)
+  const y0 = clamp(Math.floor(rect.y), 0, imgH - 1)
+  const x1 = clamp(Math.ceil(rect.x + rect.w), x0 + 1, imgW)
+  const y1 = clamp(Math.ceil(rect.y + rect.h), y0 + 1, imgH)
+
+  const hist = new Uint32Array(256)
+  let count = 0
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * imgW + x) * 4
+      const g = Math.round(0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2])
+      hist[g]++
+      count++
+    }
+  }
+  if (count === 0) return { inkRatio: 0, bg: 255 }
+
+  // 85th percentile brightness represents local blank paper
+  const target = Math.floor(count * 0.85)
+  let acc = 0
+  let bg = 220
+  for (let g = 0; g < 256; g++) {
+    acc += hist[g]
+    if (acc >= target) {
+      bg = g
+      break
+    }
+  }
+
+  const cutoff = Math.max(35, Math.min(200, bg - darkDelta))
+  let darkCount = 0
+  for (let g = 0; g < cutoff; g++) {
+    darkCount += hist[g]
+  }
+  return { inkRatio: darkCount / count, bg }
+}
+
+/**
+ * Map sensitivity slider (1 = strict / needs more ink, 10 = very sensitive) to thresholds.
+ */
+function getThresholds(sheetType, sensitivity = 5) {
+  const s = clamp(Number(sensitivity) || 5, 1, 10)
+  // Higher sensitivity => lower inkRatio needed
+  const factor = 1.65 - (s - 1) * 0.12 // 1.65 at s=1 -> 0.57 at s=10
+  if (sheetType === "vice-sec") {
+    return {
+      darkDelta: Math.round(48 - (s - 5) * 2.5),
+      presentRatio: 0.042 * factor,
+      uncertainRatio: 0.018 * factor,
+    }
+  }
+  // Signed sheet: freehand signature inside larger box
+  return {
+    darkDelta: Math.round(44 - (s - 5) * 2.5),
+    presentRatio: 0.032 * factor,
+    uncertainRatio: 0.013 * factor,
+  }
+}
+
+/**
+ * Pure helper mapping a MeetingSheet cell (pageIndex, col, row) to member_id.
+ */
+export function getSignedSheetSlotId(pageIndex, col, row) {
+  return (pageIndex - 1) * SIGNED_PAGE_SIZE + col * SIGNED_ROWS + row + 1
+}
+
+/**
+ * Pure helper mapping a Vice-Secretary Confirm Sheet cell (col, row) to member_id.
+ */
+export function getViceSecSlotId(col, row) {
+  return col * VICE_SEC_ROWS + row + 1
+}
+
+/**
+ * Analyze a warped Member Signed Sheet (MeetingSheet.js — 34 rows x 3 cols).
+ */
+export function analyzeSignedSheet({
+  warpedCanvas,
+  pageIndex = 1,
+  activeMemberSet = new Set(),
+  exemptMemberSet = new Set(),
+  headerRatio = DEFAULT_HEADER_FOOTER.signed.headerRatio,
+  sensitivity = 5,
+}) {
+  const W = warpedCanvas.width
+  const H = warpedCanvas.height
+  const imgData = warpedCanvas.getContext("2d").getImageData(0, 0, W, H).data
+  const { darkDelta, presentRatio, uncertainRatio } = getThresholds("signed", sensitivity)
+
+  const bodyTop = H * clamp(headerRatio, 0.005, 0.15)
+  const bodyH = H - bodyTop
+  const rowH = bodyH / SIGNED_ROWS
+  const pairW = W / SIGNED_COLS
+  const maxPageId = pageIndex * SIGNED_PAGE_SIZE
+
+  const cells = []
+  for (let c = 0; c < SIGNED_COLS; c++) {
+    for (let r = 0; r < SIGNED_ROWS; r++) {
+      const memberId = getSignedSheetSlotId(pageIndex, c, r)
+      if (memberId > maxPageId) continue
+      if (!activeMemberSet.has(memberId)) continue
+
+      const isExempt = exemptMemberSet.has(memberId)
+      const boxRect = {
+        x: (c * pairW + pairW * 0.25) / W,
+        y: (bodyTop + r * rowH) / H,
+        w: (pairW * 0.75) / W,
+        h: rowH / H,
+      }
+      // For "Attendance free" rows, skip the left pre-printed text label
+      const startFrac = isExempt ? 0.62 : 0.30
+      const sampleRect = {
+        x: c * pairW + pairW * startFrac,
+        y: bodyTop + r * rowH + rowH * 0.18,
+        w: pairW * (0.96 - startFrac),
+        h: rowH * 0.64,
+      }
+
+      const { inkRatio } = measureCellInk(imgData, W, H, sampleRect, darkDelta)
+      let status = "absent"
+      if (inkRatio >= presentRatio) status = "present"
+      else if (inkRatio >= uncertainRatio) status = "uncertain"
+
+      cells.push({
+        memberId,
+        col: c,
+        row: r,
+        boxRect,
+        sampleRect: {
+          x: sampleRect.x / W,
+          y: sampleRect.y / H,
+          w: sampleRect.w / W,
+          h: sampleRect.h / H,
+        },
+        inkRatio,
+        status,
+        isExempt,
+      })
+    }
+  }
+
+  return cells
+}
+
+/**
+ * Analyze a warped Vice-Secretary Confirm Sheet (attendance-vice-secretary.js — 28 rows x N cols).
+ */
+export function analyzeViceSecSheet({
+  warpedCanvas,
+  maxMemberId = 280,
+  activeMemberSet = new Set(),
+  exemptMemberSet = new Set(),
+  headerRatio = DEFAULT_HEADER_FOOTER["vice-sec"].headerRatio,
+  footerRatio = DEFAULT_HEADER_FOOTER["vice-sec"].footerRatio,
+  sensitivity = 5,
+}) {
+  const W = warpedCanvas.width
+  const H = warpedCanvas.height
+  const imgData = warpedCanvas.getContext("2d").getImageData(0, 0, W, H).data
+  const { darkDelta, presentRatio, uncertainRatio } = getThresholds("vice-sec", sensitivity)
+
+  const cols = Math.max(1, Math.ceil(Math.max(maxMemberId, 1) / VICE_SEC_ROWS))
+  const bodyTop = H * clamp(headerRatio, 0.01, 0.18)
+  const bodyBottom = H * clamp(footerRatio, 0.75, 1.0)
+  const bodyH = Math.max(10, bodyBottom - bodyTop)
+  const rowH = bodyH / VICE_SEC_ROWS
+  const colW = W / cols
+
+  const cells = []
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < VICE_SEC_ROWS; r++) {
+      const memberId = getViceSecSlotId(c, r)
+      if (!activeMemberSet.has(memberId)) continue
+
+      const isExempt = exemptMemberSet.has(memberId)
+      const boxRect = {
+        x: (c * colW) / W,
+        y: (bodyTop + r * rowH) / H,
+        w: colW / W,
+        h: rowH / H,
+      }
+
+      // Tick box (19px x 19px) sits on the right side of each column cell
+      const boxSizePx = Math.min(colW * 0.34, rowH * 0.62)
+      const boxRight = (c + 1) * colW - colW * 0.08
+      const boxLeft = boxRight - boxSizePx
+      const boxTop = bodyTop + r * rowH + (rowH - boxSizePx) / 2
+
+      // Inset 22% inside the square to exclude the 1.5px black printed outline
+      const inset = boxSizePx * 0.22
+      const sampleRect = {
+        x: boxLeft + inset,
+        y: boxTop + inset,
+        w: Math.max(4, boxSizePx - inset * 2),
+        h: Math.max(4, boxSizePx - inset * 2),
+      }
+
+      const { inkRatio } = measureCellInk(imgData, W, H, sampleRect, darkDelta)
+      let status = "absent"
+      if (inkRatio >= presentRatio) status = "present"
+      else if (inkRatio >= uncertainRatio) status = "uncertain"
+
+      cells.push({
+        memberId,
+        col: c,
+        row: r,
+        boxRect,
+        sampleRect: {
+          x: sampleRect.x / W,
+          y: sampleRect.y / H,
+          w: sampleRect.w / W,
+          h: sampleRect.h / H,
+        },
+        inkRatio,
+        status,
+        isExempt,
+      })
+    }
+  }
+
+  return cells
+}
+
+/**
+ * Render warpedCanvas + colored tap-to-verify cell overlays onto displayCanvas.
+ */
+export function drawOmrOverlay(displayCanvas, warpedCanvas, cells, presentSet) {
+  const W = warpedCanvas.width
+  const H = warpedCanvas.height
+  displayCanvas.width = W
+  displayCanvas.height = H
+  const ctx = displayCanvas.getContext("2d")
+  ctx.drawImage(warpedCanvas, 0, 0)
+
+  ctx.lineWidth = Math.max(1.5, W / 550)
+  for (const cell of cells) {
+    const isPresent = presentSet.has(cell.memberId)
+    const isUncertain = cell.status === "uncertain"
+    const rx = cell.sampleRect.x * W
+    const ry = cell.sampleRect.y * H
+    const rw = cell.sampleRect.w * W
+    const rh = cell.sampleRect.h * H
+
+    if (isPresent) {
+      ctx.fillStyle = "rgba(46, 125, 50, 0.30)"
+      ctx.strokeStyle = "#1b5e20"
+      ctx.setLineDash([])
+      ctx.fillRect(rx, ry, rw, rh)
+      ctx.strokeRect(rx, ry, rw, rh)
+    } else if (isUncertain) {
+      ctx.fillStyle = "rgba(237, 108, 2, 0.30)"
+      ctx.strokeStyle = "#e65100"
+      ctx.setLineDash([4, 3])
+      ctx.fillRect(rx, ry, rw, rh)
+      ctx.strokeRect(rx, ry, rw, rh)
+    } else {
+      ctx.strokeStyle = "rgba(211, 47, 47, 0.35)"
+      ctx.setLineDash([3, 3])
+      ctx.strokeRect(rx, ry, rw, rh)
+    }
+  }
+  ctx.setLineDash([])
+}
+
+/**
+ * Hit-test normalized coordinates (0..1) on the warped overlay canvas.
+ */
+export function hitTestCell(cells, normX, normY) {
+  for (const cell of cells) {
+    const r = cell.boxRect
+    if (normX >= r.x && normX <= r.x + r.w && normY >= r.y && normY <= r.y + r.h) {
+      return cell
+    }
+  }
+  return null
+}

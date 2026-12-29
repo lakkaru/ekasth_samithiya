@@ -17,7 +17,9 @@ import Layout from "../../components/layout"
 
 import AttendanceChart from "../../components/common/attendanceChart"
 import AttendancePhotoVerifier from "../../components/meeting/AttendancePhotoVerifier"
+import MeetingCameraScannerModal from "../../components/meeting/MeetingCameraScannerModal"
 import CompareArrowsIcon from "@mui/icons-material/CompareArrows"
+import CameraAltIcon from "@mui/icons-material/CameraAlt"
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
@@ -46,7 +48,9 @@ export default function Attendance() {
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
   const [verifierOpen, setVerifierOpen] = useState(false)
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false)
   const [eligibleMemberIds, setEligibleMemberIds] = useState([])
+  const [exemptMemberIds, setExemptMemberIds] = useState([])
   const [importedAttendance, setImportedAttendance] = useState(null)
   const finesReqSeqRef = useRef(0)
 
@@ -317,12 +321,24 @@ export default function Attendance() {
           onMeetingDataChange={handleMeetingDataChange}
           onMeetingLoadingStart={handleMeetingLoadingStart}
           finedMembers={finedMembers}
-          onMemberIdsLoaded={setEligibleMemberIds}
+          onMemberIdsLoaded={(ids, exemptIds = []) => {
+            setEligibleMemberIds(ids)
+            setExemptMemberIds(exemptIds)
+          }}
           importedAttendance={importedAttendance}
           readOnly={!isViceSecretary}
           afterDateSelector={
             roles.includes("vice-secretary") ? (
-              <Box sx={{ display: "flex", justifyContent: "center", mb: 2.5 }}>
+              <Box sx={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: 1.5, mb: 2.5 }}>
+                <Button
+                  variant="contained"
+                  color="primary"
+                  startIcon={<CameraAltIcon />}
+                  onClick={() => setCameraScannerOpen(true)}
+                  disabled={eligibleMemberIds.length === 0}
+                >
+                  Scan Sheet with Camera (Offline)
+                </Button>
                 <Button
                   variant="contained"
                   color="secondary"
@@ -338,14 +354,25 @@ export default function Attendance() {
         />
 
         {isViceSecretary && (
-          <AttendancePhotoVerifier
-            open={verifierOpen}
-            onClose={() => setVerifierOpen(false)}
-            eligibleMemberIds={eligibleMemberIds}
-            onApplyAttendance={(result) =>
-              setImportedAttendance({ ...result, timestamp: Date.now() })
-            }
-          />
+          <>
+            <MeetingCameraScannerModal
+              open={cameraScannerOpen}
+              onClose={() => setCameraScannerOpen(false)}
+              eligibleMemberIds={eligibleMemberIds}
+              exemptMemberIds={exemptMemberIds}
+              onApplyAttendance={(result) =>
+                setImportedAttendance({ ...result, timestamp: Date.now() })
+              }
+            />
+            <AttendancePhotoVerifier
+              open={verifierOpen}
+              onClose={() => setVerifierOpen(false)}
+              eligibleMemberIds={eligibleMemberIds}
+              onApplyAttendance={(result) =>
+                setImportedAttendance({ ...result, timestamp: Date.now() })
+              }
+            />
+          </>
         )}
       </section>
     </Layout>

@@ -147,7 +147,7 @@ export default function AttendanceChart({
         setMemberIdMap(idMap)
         setAttendance(ids.map(() => false)) // Initialize attendance only for valid IDs
         if (onMemberIdsLoaded) {
-          onMemberIdsLoaded(ids)
+          onMemberIdsLoaded(ids, Array.from(exemptSet))
         }
       })
       .catch(error => {
