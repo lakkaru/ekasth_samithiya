@@ -220,7 +220,7 @@ exports.updateReceipt = async (req, res) => {
     ]);
 
     if (existingMem.length === 0 && existingFine.length === 0) {
-      return res.status(404).json({ error: "යාවත්කාලීන කිරීමට ගෙවීම් සටහනක් හමු නොවීය." });
+      return res.status(404).json({ error: "යාවත්කාලීන කිරීමට ලැබීම් සටහනක් හමු නොවීය." });
     }
 
     const targetRange = getColomboDayRange(targetDateKey);
@@ -237,7 +237,7 @@ exports.updateReceipt = async (req, res) => {
       ]);
       if (conflictMem > 0 || conflictFine > 0) {
         return res.status(400).json({
-          error: "තෝරාගත් නව දිනයේදී මෙම සාමාජිකයා සඳහා දැනටමත් ගෙවීම් සටහනක් පවතී.",
+          error: "තෝරාගත් නව දිනයේදී මෙම සාමාජිකයා සඳහා දැනටමත් ලැබීම් සටහනක් පවතී.",
         });
       }
     }
@@ -304,14 +304,14 @@ exports.updateReceipt = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "ගෙවීම් රිසිට්පත සාර්ථකව යාවත්කාලීන කරන ලදී.",
+      message: "ලැබීම් රිසිට්පත සාර්ථකව යාවත්කාලීන කරන ලදී.",
       dateKey: targetDateKey,
       memPayment: newMem,
       finePayment: newFine,
     });
   } catch (error) {
     console.error("Error updating receipt:", error);
-    return res.status(500).json({ error: "ගෙවීම් රිසිට්පත යාවත්කාලීන කිරීමේදී දෝෂයක් ඇති විය." });
+    return res.status(500).json({ error: "ලැබීම් රිසිට්පත යාවත්කාලීන කිරීමේදී දෝෂයක් ඇති විය." });
   }
 };
 
