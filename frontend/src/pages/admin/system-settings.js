@@ -356,6 +356,12 @@ export default function SystemSettings() {
       }
       return `වාර ${n}`
     }
+    if (settingName === 'FUNERAL_BENEFIT_COCONUTS') {
+      return `ගෙඩි ${Number(value).toLocaleString()}`
+    }
+    if (settingName === 'FUNERAL_BENEFIT_RICE_KG') {
+      return `${Number(value).toLocaleString()} kg`
+    }
     return value?.toString?.() ?? ''
   }
 
@@ -423,6 +429,12 @@ export default function SystemSettings() {
     'LOAN_MAX_DURATION_MONTHS',
     'LOAN_OVERDUE_BAN_MONTHS',
     'LOAN_MAX_GUARANTEES_PER_MEMBER',
+    'REGULAR_FUNERAL_BENEFIT_PAYMENT',
+    'FUNERAL_BENEFIT_COCONUTS',
+    'FUNERAL_BENEFIT_RICE_KG',
+    'FUNERAL_STORE_KEEPER_CHARGE',
+    'FUNERAL_SPEAKER_OPERATOR_CHARGE',
+    'FUNERAL_SPEAKER_HIRE_CHARGE',
   ]
   const hasMissingDefaultSettings = expectedSettingNames.some(
     (name) => !settings.some((s) => s.settingName === name)
@@ -758,16 +770,24 @@ export default function SystemSettings() {
                     inputProps={
                       LOAN_RATE_SETTING_NAMES.includes(currentSetting.settingName)
                         ? { min: 0, max: 100, step: 'any' }
-                        : (currentSetting.settingType === 'membership_rules' || currentSetting.settingType === 'loan')
-                          ? { min: 1, step: 1 }
-                          : undefined
+                        : ['FUNERAL_BENEFIT_COCONUTS', 'FUNERAL_BENEFIT_RICE_KG'].includes(currentSetting.settingName)
+                          ? { min: 0, step: 'any' }
+                          : (currentSetting.settingType === 'membership_rules' || currentSetting.settingType === 'loan')
+                            ? { min: 1, step: 1 }
+                            : undefined
                     }
                     value={editValue}
                     onChange={(e) => setEditValue(e.target.value)}
                     sx={{ mb: 2 }}
                     InputProps={{
                       startAdornment: (currentSetting.settingType === 'financial' || currentSetting.settingType === 'fine') ? 'රු. ' : undefined,
-                      endAdornment: LOAN_RATE_SETTING_NAMES.includes(currentSetting.settingName) ? '%' : undefined,
+                      endAdornment: LOAN_RATE_SETTING_NAMES.includes(currentSetting.settingName)
+                        ? '%'
+                        : currentSetting.settingName === 'FUNERAL_BENEFIT_COCONUTS'
+                          ? 'ගෙඩි'
+                          : currentSetting.settingName === 'FUNERAL_BENEFIT_RICE_KG'
+                            ? 'kg'
+                            : undefined,
                     }}
                   />
                 )}

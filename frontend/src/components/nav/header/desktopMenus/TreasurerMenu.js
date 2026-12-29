@@ -272,6 +272,14 @@ const TreasurerMenu = ({ isTreasurer }) => {
         >
           ද්‍රව්‍ය ආධාර
         </MenuItem>
+        <MenuItem
+          onClick={() => {
+            navigate("/funeral/benefits")
+            handleFuneralMenuClose()
+          }}
+        >
+          මරණ ප්‍රතිලාභ
+        </MenuItem>
       </Menu>
 
       <Button

@@ -235,6 +235,25 @@ const AuditorMobileMenu = ({ isAuditor, onMenuItemClick }) => {
       >
         ද්‍රව්‍ය ආධාර
       </Button>
+      <Button
+        color="inherit"
+        onClick={() => onMenuItemClick("/funeral/benefits")}
+        startIcon={<ReceiptIcon />}
+        sx={{ 
+          textTransform: "none", 
+          width: "100%", 
+          paddingLeft: "40px",
+          mb: 2,
+          justifyContent: 'flex-start',
+          backgroundColor: 'rgba(102, 126, 234, 0.05)',
+          '&:hover': { backgroundColor: 'rgba(102, 126, 234, 0.1)' },
+          borderRadius: 1,
+          py: 1,
+          color: '#555'
+        }}
+      >
+        මරණ ප්‍රතිලාභ
+      </Button>
 
       <Divider sx={{ my: 2 }} />
     </Box>

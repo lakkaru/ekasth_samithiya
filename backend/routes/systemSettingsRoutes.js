@@ -12,6 +12,7 @@ const {
   getJoiningFeeSettings,
   getPaidFreeSettings,
   getExtraDonationSettings,
+  getFuneralBenefitSettings,
   upsertSetting
 } = require("../controllers/systemSettingsController");
 
@@ -32,6 +33,9 @@ router.get("/paid-free", authMiddleware(), getPaidFreeSettings);
 
 // Get default extra donation amount setting (accessible to all authenticated users)
 router.get("/extra-donation", authMiddleware(), getExtraDonationSettings);
+
+// Get default funeral benefit settings (accessible to all authenticated users)
+router.get("/funeral-benefits", authMiddleware(), getFuneralBenefitSettings);
 
 // Initialize default settings (super-admin only)
 router.post("/initialize", authMiddleware(['super-admin']), initializeDefaultSettings);

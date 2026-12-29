@@ -6,6 +6,7 @@ const {
   DEFAULT_JOINING_FEE_SETTINGS,
   DEFAULT_PAID_FREE_ANNUAL_FEE,
   DEFAULT_EXTRA_DONATION_AMOUNT,
+  DEFAULT_FUNERAL_BENEFIT_SETTINGS,
   DEFAULT_LOAN_SETTINGS,
   DEFAULT_MEMBERSHIP_RULE_SETTINGS,
   normalizeJoiningFeeConfig,
@@ -14,7 +15,47 @@ const {
   getJoiningFeeSettings: fetchCachedJoiningFeeSettings,
   getPaidFreeAnnualFee: fetchCachedPaidFreeAnnualFee,
   getExtraDonationAmount: fetchCachedExtraDonationAmount,
+  getFuneralBenefitSettings: fetchCachedFuneralBenefitSettings,
 } = require("../utils/settingsHelper");
+
+const FUNERAL_BENEFIT_SETTING_DEFS = [
+  {
+    settingName: 'REGULAR_FUNERAL_BENEFIT_PAYMENT',
+    settingValue: DEFAULT_FUNERAL_BENEFIT_SETTINGS.REGULAR_FUNERAL_BENEFIT_PAYMENT,
+    settingType: 'financial',
+    description: 'සාමාන්‍ය අවමංගල්‍ය ප්‍රතිලාභ ගෙවීම (රු.)',
+  },
+  {
+    settingName: 'FUNERAL_BENEFIT_COCONUTS',
+    settingValue: DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_BENEFIT_COCONUTS,
+    settingType: 'general',
+    description: 'අවමංගල්‍ය ප්‍රතිලාභ - පොල් ගෙඩි ගණන',
+  },
+  {
+    settingName: 'FUNERAL_BENEFIT_RICE_KG',
+    settingValue: DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_BENEFIT_RICE_KG,
+    settingType: 'general',
+    description: 'අවමංගල්‍ය ප්‍රතිලාභ - සහල් ප්‍රමාණය (kg)',
+  },
+  {
+    settingName: 'FUNERAL_STORE_KEEPER_CHARGE',
+    settingValue: DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_STORE_KEEPER_CHARGE,
+    settingType: 'financial',
+    description: 'අවමංගල්‍ය භාණ්ඩ නිකුත් කිරීම - ගබඩා භාරකරු ගාස්තුව (රු.)',
+  },
+  {
+    settingName: 'FUNERAL_SPEAKER_OPERATOR_CHARGE',
+    settingValue: DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_SPEAKER_OPERATOR_CHARGE,
+    settingType: 'financial',
+    description: 'ශබ්ද විකාශන යන්ත්‍ර හසුරුවීමේ ගාස්තුව (රු.)',
+  },
+  {
+    settingName: 'FUNERAL_SPEAKER_HIRE_CHARGE',
+    settingValue: DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_SPEAKER_HIRE_CHARGE,
+    settingType: 'financial',
+    description: 'ශබ්ද විකාශන යන්ත්‍ර කුලිය (රු.)',
+  },
+];
 
 const LOAN_RATE_SETTING_NAMES = ['LOAN_MONTHLY_INTEREST_RATE', 'LOAN_PENALTY_INTEREST_RATE'];
 
@@ -131,11 +172,36 @@ const ensureDefaultExtraDonationSetting = async () => {
   }
 };
 
+const ensureDefaultFuneralBenefitSettings = async () => {
+  try {
+    const anySettingCount = await SystemSettings.countDocuments();
+    if (anySettingCount === 0) return;
+    const names = FUNERAL_BENEFIT_SETTING_DEFS.map((d) => d.settingName);
+    const existingNames = new Set(
+      (await SystemSettings.find({ settingName: { $in: names } }).select('settingName').lean())
+        .map((d) => d.settingName)
+    );
+    const missing = FUNERAL_BENEFIT_SETTING_DEFS.filter((d) => !existingNames.has(d.settingName));
+    if (missing.length > 0) {
+      const adminUser = await AdminUser.findOne({}).select('_id').lean();
+      if (adminUser) {
+        for (const def of missing) {
+          await SystemSettings.create({ ...def, updatedBy: adminUser._id });
+        }
+        clearSettingCache();
+      }
+    }
+  } catch (err) {
+    console.error("Error auto-seeding funeral benefit settings:", err);
+  }
+};
+
 // Get all system settings
 exports.getAllSettings = async (req, res) => {
   try {
     await ensureDefaultLoanRuleSettings();
     await ensureDefaultExtraDonationSetting();
+    await ensureDefaultFuneralBenefitSettings();
     const settings = await SystemSettings.find()
       .sort({ settingType: 1, settingName: 1 });
     
@@ -256,6 +322,15 @@ exports.updateSetting = async (req, res) => {
         return res.status(400).json({
           success: false,
           message: "මෙම සැකසුම සඳහා 1 හෝ ඊට වැඩි පූර්ණ සංඛ්‍යාවක් ඇතුළත් කළ යුතුය",
+        });
+      }
+      normalizedValue = parsed;
+    } else if (['FUNERAL_BENEFIT_COCONUTS', 'FUNERAL_BENEFIT_RICE_KG'].includes(existingSetting.settingName)) {
+      const parsed = Number(settingValue);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        return res.status(400).json({
+          success: false,
+          message: "මෙම සැකසුම සඳහා 0 හෝ ඊට වැඩි වලංගු සංඛ්‍යාවක් ඇතුළත් කළ යුතුය",
         });
       }
       normalizedValue = parsed;
@@ -469,7 +544,8 @@ exports.initializeDefaultSettings = async (req, res) => {
         description: 'ඇතුළත් වීමේ ගාස්තුව ගෙවා අවසන් කිරීමට ලැබෙන මහා සභා වාර ගණන (අහෝසි සීමාව)',
         updatedBy: userId
       },
-      ...LOAN_SETTING_DEFS.map((def) => ({ ...def, updatedBy: userId }))
+      ...LOAN_SETTING_DEFS.map((def) => ({ ...def, updatedBy: userId })),
+      ...FUNERAL_BENEFIT_SETTING_DEFS.map((def) => ({ ...def, updatedBy: userId }))
     ];
     
     const createdSettings = [];
@@ -628,6 +704,23 @@ exports.getExtraDonationSettings = async (req, res) => {
     res.status(500).json({
       success: false,
       message: "අතිරේක ආධාර මුදල් සැකසුම ලබා ගැනීමේදී දෝෂයක් ඇති විය",
+    });
+  }
+};
+
+// Get default funeral benefit amounts and service charges (accessible to all authenticated users)
+exports.getFuneralBenefitSettings = async (req, res) => {
+  try {
+    const funeralBenefitSettings = await fetchCachedFuneralBenefitSettings();
+    res.status(200).json({
+      success: true,
+      funeralBenefitSettings,
+    });
+  } catch (error) {
+    console.error("Error getting funeral benefit settings:", error);
+    res.status(500).json({
+      success: false,
+      message: "අවමංගල්‍ය ප්‍රතිලාභ සැකසුම් ලබා ගැනීමේදී දෝෂයක් ඇති විය",
     });
   }
 };

@@ -1335,7 +1335,16 @@ exports.getAvailableFunerals = async (req, res) => {
     
     res.status(200).json({
       message: "Available funerals fetched successfully.",
-      funerals: funerals
+      funerals: funerals.map((f) => {
+        const obj = f.toObject();
+        return {
+          ...obj,
+          hasBenefitSettlement: Boolean(obj.benefitSettlement?.settledDate),
+          benefitNetPayable: obj.benefitSettlement?.settledDate
+            ? obj.benefitSettlement.netPayableAmount
+            : null,
+        };
+      })
     });
   } catch (error) {
     console.error("Error fetching available funerals:", error);
@@ -1720,6 +1729,9 @@ async function getFuneralDeleteBlockers(funeral, memberDoc = null, hasFineOverri
     }
     if ((funeral.extraDonationCollection?.areas?.length || 0) > 0) {
       blockers.push("අතිරේක ආධාර එකතු කිරීමේ තොරතුරු ඇතුළත් කර ඇත");
+    }
+    if (funeral.benefitSettlement?.settledDate) {
+      blockers.push("අවමංගල්‍ය ප්‍රතිලාභ ගෙවීම සටහන් කර ඇත");
     }
 
     const hasFines =

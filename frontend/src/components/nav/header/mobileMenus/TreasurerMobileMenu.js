@@ -300,6 +300,23 @@ export default function TreasurerMobileMenu({ isTreasurer, onMenuItemClick }) {
           >
             • ද්‍රව්‍ය ආධාර
           </Button>
+          <Button
+            color="inherit"
+            onClick={() => onMenuItemClick("/funeral/benefits")}
+            sx={{ 
+              textTransform: "none", 
+              width: "100%",
+              justifyContent: 'flex-start',
+              backgroundColor: 'rgba(0, 150, 136, 0.02)',
+              '&:hover': { backgroundColor: 'rgba(0, 150, 136, 0.05)' },
+              borderRadius: 1,
+              py: 1,
+              mb: 1,
+              color: '#555'
+            }}
+          >
+            • මරණ ප්‍රතිලාභ
+          </Button>
         </AccordionDetails>
       </Accordion>
 

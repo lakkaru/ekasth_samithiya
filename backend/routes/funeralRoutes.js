@@ -3,6 +3,7 @@ const router = express.Router();
 const authMiddleware = require("../middleware/authMiddleware");
 
 const {getLastAssignmentInfo, createFuneral, updateFuneralAssignments, getFuneralByDeceasedId, deleteFuneralByDeceasedId, safeRemoveDeath, updateDeathAndFuneralDate, updateFuneralAbsents, getFuneralFines, updateMemberExtraDueFines, editMemberExtraDueFine, getFuneralExDueMembersByDeceasedId, getFuneralExtraDonationCollection, saveAreaExtraDonationCollection, getAvailableFunerals, getFuneralById, updateWorkAttendance, getFuneralWorkFineAmounts} = require("../controllers/funeralController");
+const { getFuneralBenefitSettlement, saveFuneralBenefitSettlement, deleteFuneralBenefitSettlement } = require("../controllers/funeralBenefitController");
 
 
 router.get("/getLastAssignmentInfo",  authMiddleware(['vice-secretary']), getLastAssignmentInfo);
@@ -23,5 +24,8 @@ router.get("/getAvailableFunerals",  authMiddleware(['vice-secretary', 'treasure
 router.get("/getFuneralById/:funeralId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralById);
 router.post("/updateWorkAttendance",  authMiddleware(['vice-secretary']), updateWorkAttendance);
 router.get("/workFineAmounts/:funeralId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralWorkFineAmounts);
+router.get("/benefitSettlement/:funeralId", authMiddleware(['treasurer', 'auditor', 'chairman']), getFuneralBenefitSettlement);
+router.put("/benefitSettlement/:funeralId", authMiddleware(['treasurer']), saveFuneralBenefitSettlement);
+router.delete("/benefitSettlement/:funeralId", authMiddleware(['treasurer']), deleteFuneralBenefitSettlement);
 
 module.exports = router;

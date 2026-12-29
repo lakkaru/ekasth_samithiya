@@ -40,6 +40,7 @@ const CHAIRMAN_MENU_CATEGORIES = [
       { label: "මහා සභා පැමිණීම්", path: "/reports/meetingAttendance" },
       { label: "සාමූහික වැඩ", path: "/commonworks" },
       { label: "ද්‍රව්‍ය ආධාර", path: "/funeral/extraDue" },
+      { label: "මරණ ප්‍රතිලාභ", path: "/funeral/benefits" },
     ],
   },
 ]

@@ -112,6 +112,15 @@ const JOINING_FEE_SETTING_MAP = {
 const DEFAULT_PAID_FREE_ANNUAL_FEE = 15000;
 const DEFAULT_EXTRA_DONATION_AMOUNT = 200;
 
+const DEFAULT_FUNERAL_BENEFIT_SETTINGS = {
+  REGULAR_FUNERAL_BENEFIT_PAYMENT: 50000,
+  FUNERAL_BENEFIT_COCONUTS: 200,
+  FUNERAL_BENEFIT_RICE_KG: 125,
+  FUNERAL_STORE_KEEPER_CHARGE: 200,
+  FUNERAL_SPEAKER_OPERATOR_CHARGE: 750,
+  FUNERAL_SPEAKER_HIRE_CHARGE: 1500,
+};
+
 const DEFAULT_LOAN_SETTINGS = {
   LOAN_MONTHLY_INTEREST_RATE: 3, // percent per month (3% -> 0.03)
   LOAN_PENALTY_INTEREST_RATE: 3, // percent per month (3% -> 0.03)
@@ -331,6 +340,45 @@ const getExtraDonationAmount = async () => {
   const raw = await getSettingValue('EXTRA_DONATION_AMOUNT', null, DEFAULT_EXTRA_DONATION_AMOUNT);
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_EXTRA_DONATION_AMOUNT;
+};
+
+// Resolve configured default funeral benefit amounts and service charges
+const getFuneralBenefitSettings = async () => {
+  try {
+    const [
+      regularBenefitPayment,
+      coconuts,
+      riceKg,
+      storeKeeperCharge,
+      speakerOperatorCharge,
+      speakerHireCharge,
+    ] = await Promise.all([
+      getSettingValue('REGULAR_FUNERAL_BENEFIT_PAYMENT', null, DEFAULT_FUNERAL_BENEFIT_SETTINGS.REGULAR_FUNERAL_BENEFIT_PAYMENT),
+      getSettingValue('FUNERAL_BENEFIT_COCONUTS', null, DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_BENEFIT_COCONUTS),
+      getSettingValue('FUNERAL_BENEFIT_RICE_KG', null, DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_BENEFIT_RICE_KG),
+      getSettingValue('FUNERAL_STORE_KEEPER_CHARGE', null, DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_STORE_KEEPER_CHARGE),
+      getSettingValue('FUNERAL_SPEAKER_OPERATOR_CHARGE', null, DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_SPEAKER_OPERATOR_CHARGE),
+      getSettingValue('FUNERAL_SPEAKER_HIRE_CHARGE', null, DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_SPEAKER_HIRE_CHARGE),
+    ]);
+
+    return {
+      regularBenefitPayment: toNonNegativeNumber(regularBenefitPayment, DEFAULT_FUNERAL_BENEFIT_SETTINGS.REGULAR_FUNERAL_BENEFIT_PAYMENT),
+      coconuts: toNonNegativeNumber(coconuts, DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_BENEFIT_COCONUTS),
+      riceKg: toNonNegativeNumber(riceKg, DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_BENEFIT_RICE_KG),
+      storeKeeperCharge: toNonNegativeNumber(storeKeeperCharge, DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_STORE_KEEPER_CHARGE),
+      speakerOperatorCharge: toNonNegativeNumber(speakerOperatorCharge, DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_SPEAKER_OPERATOR_CHARGE),
+      speakerHireCharge: toNonNegativeNumber(speakerHireCharge, DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_SPEAKER_HIRE_CHARGE),
+    };
+  } catch (error) {
+    return {
+      regularBenefitPayment: DEFAULT_FUNERAL_BENEFIT_SETTINGS.REGULAR_FUNERAL_BENEFIT_PAYMENT,
+      coconuts: DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_BENEFIT_COCONUTS,
+      riceKg: DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_BENEFIT_RICE_KG,
+      storeKeeperCharge: DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_STORE_KEEPER_CHARGE,
+      speakerOperatorCharge: DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_SPEAKER_OPERATOR_CHARGE,
+      speakerHireCharge: DEFAULT_FUNERAL_BENEFIT_SETTINGS.FUNERAL_SPEAKER_HIRE_CHARGE,
+    };
+  }
 };
 
 // Check whether a member has paid-free coverage for a given calendar year
@@ -1291,6 +1339,7 @@ module.exports = {
   DEFAULT_JOINING_FEE_SETTINGS,
   DEFAULT_PAID_FREE_ANNUAL_FEE,
   DEFAULT_EXTRA_DONATION_AMOUNT,
+  DEFAULT_FUNERAL_BENEFIT_SETTINGS,
   DEFAULT_LOAN_SETTINGS,
   DEFAULT_MEMBERSHIP_RULE_SETTINGS,
   JOINING_FEE_SETTING_MAP,
@@ -1306,6 +1355,7 @@ module.exports = {
   getJoiningFeeSettings,
   getPaidFreeAnnualFee,
   getExtraDonationAmount,
+  getFuneralBenefitSettings,
   getLoanSettings,
   getMembershipRuleSettings,
   evaluateMembershipStanding,
