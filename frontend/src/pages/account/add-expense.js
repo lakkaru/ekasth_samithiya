@@ -1,39 +1,109 @@
-import React, { useState } from "react"
+import React, { useState, useMemo } from "react"
+import { navigate } from "gatsby"
+import loadable from "@loadable/component"
 import {
+  Alert,
+  Avatar,
   Box,
   Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Divider,
+  FormControl,
+  Grid2,
+  InputAdornment,
+  InputLabel,
+  ListSubheader,
+  MenuItem,
+  Paper,
+  Select,
+  Snackbar,
   TextField,
   Typography,
-  Alert,
-  Snackbar,
-  Paper,
-  Grid2,
-  MenuItem,
 } from "@mui/material"
+import {
+  Clear as ClearIcon,
+  ListAlt as ListAltIcon,
+  Save as SaveIcon,
+  TrendingDown as TrendingDownIcon,
+} from "@mui/icons-material"
 import { DatePicker } from "@mui/x-date-pickers/DatePicker"
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider"
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns"
+
 import Layout from "../../components/layout"
-import { navigate } from "gatsby"
 import api from "../../utils/api"
 
-//un authorized access preventing
-import loadable from "@loadable/component"
 const AuthComponent = loadable(() =>
   import("../../components/common/AuthComponent")
 )
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
+const MEMBER_BENEFIT_CATEGORIES = [
+  "මරණ ප්‍රතිලාභ ගෙවීම්",
+  "ක්ෂණික ප්‍රතිලාභ ගෙවීම්",
+  "මළවුන් රැගෙන යාමේ ගාස්තු",
+  "ද්‍රව්‍ය ආධාර හිග",
+  "කලත්‍රයාගේ දෙමව්පිය මරණ ප්‍රතිලාභ ගෙවීම්",
+]
+
+const SERVICE_CATEGORIES = [
+  "කූඩාරම් හසුරුවීම - කම්කරු ගාස්තු",
+  "පිඟන් නිකුත් කිරීම",
+  "පුටු නිකුත් කිරීම",
+  "බුෆේ සෙට් නිකුත් කිරීම",
+  "ශබ්ද විකාශන හසුරුවීම",
+]
+
+const ADMINISTRATIVE_CATEGORIES = [
+  "කාර්යාල වියදම්",
+  "සභා වියදම්",
+  "සේවකයින්ගේ වැටුප්",
+  "ප්‍රවාහන වියදම්",
+]
+
+const FINANCIAL_CATEGORIES = ["බැංකු තැන්පතු", "විදුලි බිල්පත්"]
+
+const PURCHASE_MAINTENANCE_CATEGORIES = [
+  "මිලදී ගැනීම්",
+  "කම්කරු ගාස්තු",
+  "නඩත්තු වියදම්",
+]
+
+const OTHER_CATEGORIES = ["අනෙකුත්"]
+
+// Matches backend expenseController.js (description required, paidTo not required)
+const DESCRIPTION_ONLY_CATEGORIES = [...SERVICE_CATEGORIES, "විදුලි බිල්පත්"]
+
+const subheaderSx = {
+  fontWeight: 700,
+  lineHeight: "32px",
+  bgcolor: "#f1f5f9",
+  color: "#334155",
+  fontSize: "0.78rem",
+}
+
+const toSriLankaIsoMidday = (dateVal) => {
+  const d = dateVal instanceof Date ? dateVal : new Date(dateVal)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, "0")
+  const day = String(d.getDate()).padStart(2, "0")
+  return `${y}-${m}-${day}T12:00:00.000+05:30`
+}
+
 export default function AddExpense() {
-  //un authorized access preventing
   const [roles, setRoles] = useState([])
   const [isAuthenticated, setIsAuthenticated] = useState(false)
-
-  const [alert, setAlert] = useState({ open: false, message: "", severity: "success" })
   const [loading, setLoading] = useState(false)
-  
-  // Form state
+  const [alert, setAlert] = useState({
+    open: false,
+    message: "",
+    severity: "success",
+  })
+
   const [formData, setFormData] = useState({
     date: new Date(),
     category: "",
@@ -43,157 +113,142 @@ export default function AddExpense() {
     beneficiaryMemberId: "",
   })
 
-  // === සාමාජික ප්‍රතිලාභ (Member Benefits) ===
-  const memberBenefitCategories = [
-    "මරණ ප්‍රතිලාභ ගෙවීම්",
-    "ක්ෂණික ප්‍රතිලාභ ගෙවීම්", 
-    "මළවුන් රැගෙන යාමේ ගාස්තු",
-    "ද්‍රව්‍ය ආධාර හිග",
-    "කලත්‍රයාගේ දෙමව්පිය මරණ ප්‍රතිලාභ ගෙවීම්"
-  ]
-
-  // === සේවා වියදම් (Service Expenses) ===
-  const serviceCategories = [
-    "කූඩාරම් හසුරුවීම - කම්කරු ගාස්තු",
-    "පිඟන් නිකුත් කිරීම",
-    "පුටු නිකුත් කිරීම",
-    "බුෆේ සෙට් නිකුත් කිරීම",
-    "ශබ්ද විකාශන හසුරුවීම"
-  ]
-
-  // === පරිපාලන වියදම් (Administrative Expenses) ===
-  const administrativeCategories = [
-    "කාර්යාල වියදම්",
-    "සභා වියදම්",
-    "සේවකයින්ගේ වැටුප්",
-    "ප්‍රවාහන වියදම්"
-  ]
-
-  // === මූල්‍ය වියදම් (Financial Expenses) ===
-  const financialCategories = [
-    "බැංකු තැන්පතු",
-    "විදුලි බිල්පත්"
-  ]
-
-  // === මිලදී ගැනීම් සහ නඩත්තු (Purchases & Maintenance) ===
-  const purchaseMaintenanceCategories = [
-    "මිලදී ගැනීම්",
-    "කම්කරු ගාස්තු",
-    "නඩත්තු වියදම්"
-  ]
-
-  // === අනෙකුත් වියදම් (Other Expenses) ===
-  const otherCategories = [
-    "අනෙකුත්"
-  ]
-
-  // All categories combined
-  const expenseCategories = [
-    ...memberBenefitCategories,
-    ...serviceCategories, 
-    ...administrativeCategories,
-    ...financialCategories,
-    ...purchaseMaintenanceCategories,
-    ...otherCategories
-  ]
-
-  const isMemberBenefitCategory = (category) => {
-    return memberBenefitCategories.includes(category)
-  }
-
-  const isServiceCategory = (category) => {
-    return serviceCategories.includes(category)
-  }
-
-  const handleAuthStateChange = ({ isAuthenticated, roles }) => {
-    setIsAuthenticated(isAuthenticated)
-    setRoles(roles)
-    if (!isAuthenticated || !roles.includes("treasurer")) {
+  const handleAuthStateChange = ({ isAuthenticated: auth, roles: userRoles }) => {
+    setIsAuthenticated(auth)
+    setRoles(userRoles || [])
+    if (!auth || !userRoles?.includes("treasurer")) {
       navigate("/login/user-login")
     }
-  }
-
-  const handleCloseAlert = () => {
-    setAlert({ ...alert, open: false })
   }
 
   const showAlert = (message, severity = "success") => {
     setAlert({ open: true, message, severity })
   }
 
-  const handleInputChange = (field) => (event) => {
-    setFormData({
-      ...formData,
-      [field]: event.target.value,
-    })
+  const handleCloseAlert = () => {
+    setAlert((prev) => ({ ...prev, open: false }))
   }
 
-  const handleDateChange = (newDate) => {
-    setFormData({
-      ...formData,
-      date: newDate,
-    })
-  }
-
-  const validateForm = () => {
-    const errors = []
-
-    // Always required fields
-    if (!formData.date) errors.push("දිනය")
-    if (!formData.category) errors.push("වියදම් වර්ගය")
-    if (!formData.amount || isNaN(formData.amount) || parseFloat(formData.amount) <= 0) 
-      errors.push("වලංගු මුදල")
-
-    const isMemberBenefit = isMemberBenefitCategory(formData.category)
-    const isService = isServiceCategory(formData.category)
-
-    if (isMemberBenefit) {
-      // For member benefit categories: require beneficiaryMemberId
-      if (!formData.beneficiaryMemberId || parseInt(formData.beneficiaryMemberId) <= 0) {
-        errors.push("ප්‍රතිලාභ ලබන සාමාජික අංකය")
+  const handleInputChange = (field, value) => {
+    setFormData((prev) => {
+      const next = { ...prev, [field]: value }
+      if (field === "category") {
+        if (MEMBER_BENEFIT_CATEGORIES.includes(value)) {
+          next.description = ""
+          next.paidTo = ""
+        } else if (DESCRIPTION_ONLY_CATEGORIES.includes(value)) {
+          next.beneficiaryMemberId = ""
+          next.paidTo = ""
+        } else {
+          next.beneficiaryMemberId = ""
+        }
       }
-    } else if (isService) {
-      // For service categories: require description only
-      if (!formData.description.trim()) errors.push("විස්තරය")
-    } else {
-      // For other categories: require description and paidTo
-      if (!formData.description.trim()) errors.push("විස්තරය")
-      if (!formData.paidTo.trim()) errors.push("ගෙවන ලද තැන")
-    }
-
-    if (errors.length > 0) {
-      showAlert(`කරුණාකර ${errors.join(", ")} ඇතුලත් කරන්න`, "error")
-      return false
-    }
-
-    return true
+      return next
+    })
   }
 
-  const handleSubmit = async (event) => {
-    event.preventDefault()
+  const resetForm = () => {
+    setFormData({
+      date: new Date(),
+      category: "",
+      description: "",
+      amount: "",
+      paidTo: "",
+      beneficiaryMemberId: "",
+    })
+  }
 
-    if (!validateForm()) return
+  const isMemberBenefit = MEMBER_BENEFIT_CATEGORIES.includes(formData.category)
+  const isDescriptionOnly = DESCRIPTION_ONLY_CATEGORIES.includes(formData.category)
+  const needsPaidTo =
+    Boolean(formData.category) && !isMemberBenefit && !isDescriptionOnly
+
+  const categoryMeta = useMemo(() => {
+    const cat = formData.category
+    if (!cat) return null
+    if (MEMBER_BENEFIT_CATEGORIES.includes(cat)) {
+      return {
+        label: "සාමාජික ප්‍රතිලාභ",
+        color: "secondary",
+        hint: "ප්‍රතිලාභ ලබන සාමාජික අංකය අනිවාර්යයි.",
+      }
+    }
+    if (SERVICE_CATEGORIES.includes(cat) || cat === "විදුලි බිල්පත්") {
+      return {
+        label: SERVICE_CATEGORIES.includes(cat) ? "සේවා වියදම්" : "මූල්‍ය වියදම්",
+        color: "info",
+        hint: "විස්තරය අනිවාර්යයි.",
+      }
+    }
+    if (ADMINISTRATIVE_CATEGORIES.includes(cat)) {
+      return {
+        label: "පරිපාලන වියදම්",
+        color: "primary",
+        hint: "ගෙවන ලද තැන/පුද්ගලයා සහ විස්තරය අනිවාර්යයි.",
+      }
+    }
+    if (FINANCIAL_CATEGORIES.includes(cat)) {
+      return {
+        label: "මූල්‍ය වියදම්",
+        color: "warning",
+        hint: "ගෙවන ලද තැන/පුද්ගලයා සහ විස්තරය අනිවාර්යයි.",
+      }
+    }
+    if (PURCHASE_MAINTENANCE_CATEGORIES.includes(cat)) {
+      return {
+        label: "මිලදී ගැනීම් සහ නඩත්තු",
+        color: "error",
+        hint: "ගෙවන ලද තැන/පුද්ගලයා සහ විස්තරය අනිවාර්යයි.",
+      }
+    }
+    return {
+      label: "අනෙකුත් වියදම්",
+      color: "default",
+      hint: "ගෙවන ලද තැන/පුද්ගලයා සහ විස්තරය අනිවාර්යයි.",
+    }
+  }, [formData.category])
+
+  const hasAnyInput = Boolean(
+    formData.category ||
+      formData.amount ||
+      formData.description.trim() ||
+      formData.paidTo.trim() ||
+      formData.beneficiaryMemberId
+  )
+
+  const isValidDate =
+    formData.date instanceof Date && !Number.isNaN(formData.date.getTime())
+  const parsedAmount = Number(formData.amount)
+  const parsedMemberId = parseInt(formData.beneficiaryMemberId, 10)
+  const isFormValid =
+    isValidDate &&
+    Boolean(formData.category) &&
+    formData.amount !== "" &&
+    Number.isFinite(parsedAmount) &&
+    parsedAmount > 0 &&
+    (isMemberBenefit
+      ? Number.isInteger(parsedMemberId) && parsedMemberId > 0
+      : isDescriptionOnly
+        ? Boolean(formData.description.trim())
+        : Boolean(formData.description.trim()) && Boolean(formData.paidTo.trim()))
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (!isFormValid || loading) return
 
     setLoading(true)
-
     try {
-      const isMemberBenefit = isMemberBenefitCategory(formData.category)
-      const isService = isServiceCategory(formData.category)
-      
       const expenseData = {
-        date: formData.date.toISOString(),
+        date: toSriLankaIsoMidday(formData.date),
         category: formData.category,
-        amount: parseFloat(formData.amount),
+        amount: parsedAmount,
       }
 
       if (isMemberBenefit) {
-        // For member benefit categories
-        expenseData.beneficiaryMemberId = parseInt(formData.beneficiaryMemberId)
-      } else if (isService) {
-        // For service categories: only description needed
+        expenseData.beneficiaryMemberId = parsedMemberId
+      } else if (isDescriptionOnly) {
         expenseData.description = formData.description.trim()
       } else {
-        // For other categories: both description and paidTo needed
         expenseData.description = formData.description.trim()
         expenseData.paidTo = formData.paidTo.trim()
       }
@@ -201,81 +256,132 @@ export default function AddExpense() {
       const response = await api.post(`${baseUrl}/account/expense`, expenseData)
 
       if (response.data.success) {
-        showAlert("වියදම සාර්ථකව ඇතුලත් කරන ලදී!", "success")
-        
-        // Reset form
-        setFormData({
-          date: new Date(),
-          category: "",
-          description: "",
-          amount: "",
-          paidTo: "",
-          beneficiaryMemberId: "",
-        })
+        showAlert("වියදම සාර්ථකව ඇතුළත් කරන ලදී!", "success")
+        resetForm()
       }
     } catch (error) {
       console.error("Error adding expense:", error)
-      const errorMessage = error.response?.data?.error || error.response?.data?.message || "වියදම ඇතුලත් කිරීමේදී දෝෂයක් සිදුවිය"
+      const errorMessage =
+        error.response?.data?.error ||
+        error.response?.data?.message ||
+        "වියදම ඇතුළත් කිරීමේදී දෝෂයක් සිදුවිය"
       showAlert(errorMessage, "error")
     } finally {
       setLoading(false)
     }
   }
 
-  const handleClear = () => {
-    setFormData({
-      date: new Date(),
-      category: "",
-      description: "",
-      amount: "",
-      paidTo: "",
-      reference: "",
-    })
+  if (!isAuthenticated || !roles.includes("treasurer")) {
+    return (
+      <Layout>
+        <AuthComponent onAuthStateChange={handleAuthStateChange} />
+        <Box sx={{ p: 4, textAlign: "center" }}>
+          <CircularProgress size={28} sx={{ mb: 1.5 }} />
+          <Typography color="text.secondary">පුරනය වන්න...</Typography>
+        </Box>
+      </Layout>
+    )
   }
 
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
-      <section>
-        <Snackbar
-          open={alert.open}
-          autoHideDuration={6000}
-          onClose={handleCloseAlert}
-          anchorOrigin={{ vertical: "top", horizontal: "center" }}
-          sx={{ marginTop: "25vh" }}
-        >
-          <Alert onClose={handleCloseAlert} severity={alert.severity}>
-            {alert.message}
-          </Alert>
-        </Snackbar>
-
-        <Box
+      <Box sx={{ maxWidth: 860, mx: "auto", px: { xs: 1.5, sm: 3 }, py: 3 }}>
+        {/* Header Banner */}
+        <Paper
+          elevation={0}
           sx={{
-            maxWidth: "800px",
-            margin: "20px auto",
-            padding: "20px",
+            p: { xs: 2.5, sm: 3 },
+            mb: 3,
+            borderRadius: 3,
+            background: "linear-gradient(135deg, #be123c 0%, #e11d48 100%)",
+            color: "#fff",
           }}
         >
-          <Typography
-            variant="h5"
-            sx={{ marginBottom: "20px", textAlign: "center" }}
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 2,
+            }}
           >
-            වියදම් ඇතුලත් කිරීම
-          </Typography>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+              <Avatar
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.2)",
+                  width: 52,
+                  height: 52,
+                  flexShrink: 0,
+                }}
+              >
+                <TrendingDownIcon sx={{ fontSize: 30, color: "#fff" }} />
+              </Avatar>
+              <Box>
+                <Typography
+                  variant="h5"
+                  sx={{
+                    fontWeight: 700,
+                    fontSize: { xs: "1.2rem", sm: "1.55rem" },
+                  }}
+                >
+                  නව වියදමක් ඇතුළත් කරන්න
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    opacity: 0.9,
+                    mt: 0.3,
+                    fontSize: { xs: "0.8rem", sm: "0.9rem" },
+                  }}
+                >
+                  සාමාජික ප්‍රතිලාභ, සේවා, පරිපාලන සහ වෙනත් වියදම් සටහන් කිරීම
+                </Typography>
+              </Box>
+            </Box>
+            <Button
+              variant="contained"
+              startIcon={<ListAltIcon />}
+              onClick={() => navigate("/account/view-expenses")}
+              sx={{
+                bgcolor: "rgba(255,255,255,0.2)",
+                color: "#fff",
+                border: "1px solid rgba(255,255,255,0.45)",
+                fontWeight: 700,
+                borderRadius: 2,
+                textTransform: "none",
+                "&:hover": { bgcolor: "rgba(255,255,255,0.3)" },
+              }}
+            >
+              වියදම් බලන්න
+            </Button>
+          </Box>
+        </Paper>
 
-          <Paper elevation={3} sx={{ padding: "30px" }}>
+        {/* Form Card */}
+        <Card
+          elevation={0}
+          sx={{
+            borderRadius: 3,
+            border: "1px solid #e2e8f0",
+          }}
+        >
+          <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
             <LocalizationProvider dateAdapter={AdapterDateFns}>
               <form onSubmit={handleSubmit}>
-                <Grid2 container spacing={3}>
+                <Grid2 container spacing={2.5}>
                   {/* Date */}
-                  <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <Grid2 size={{ xs: 12, sm: 4 }}>
                     <DatePicker
                       label="දිනය"
                       value={formData.date}
-                      onChange={handleDateChange}
+                      onChange={(newValue) => handleInputChange("date", newValue)}
+                      format="yyyy/MM/dd"
                       slotProps={{
                         textField: {
                           fullWidth: true,
+                          size: "small",
                           required: true,
                         },
                       }}
@@ -283,165 +389,262 @@ export default function AddExpense() {
                   </Grid2>
 
                   {/* Category */}
-                  <Grid2 size={{ xs: 12, sm: 6 }}>
-                    <TextField
-                      fullWidth
-                      select
-                      label="වියදම් වර්ගය"
-                      value={formData.category}
-                      onChange={handleInputChange("category")}
-                      required
-                    >
-                      <MenuItem disabled>
-                        <em>සාමාජික ප්‍රතිලාභ</em>
-                      </MenuItem>
-                      {memberBenefitCategories.map((category) => (
-                        <MenuItem key={category} value={category}>
-                          {category}
-                        </MenuItem>
-                      ))}
-                      
-                      <MenuItem disabled>
-                        <em>සේවා වියදම්</em>
-                      </MenuItem>
-                      {serviceCategories.map((category) => (
-                        <MenuItem key={category} value={category}>
-                          {category}
-                        </MenuItem>
-                      ))}
-                      
-                      <MenuItem disabled>
-                        <em>පරිපාලන වියදම්</em>
-                      </MenuItem>
-                      {administrativeCategories.map((category) => (
-                        <MenuItem key={category} value={category}>
-                          {category}
-                        </MenuItem>
-                      ))}
-                      
-                      <MenuItem disabled>
-                        <em>මූල්‍ය වියදම්</em>
-                      </MenuItem>
-                      {financialCategories.map((category) => (
-                        <MenuItem key={category} value={category}>
-                          {category}
-                        </MenuItem>
-                      ))}
-                      
-                      <MenuItem disabled>
-                        <em>මිලදී ගැනීම් සහ නඩත්තු</em>
-                      </MenuItem>
-                      {purchaseMaintenanceCategories.map((category) => (
-                        <MenuItem key={category} value={category}>
-                          {category}
-                        </MenuItem>
-                      ))}
-                      
-                      <MenuItem disabled>
-                        <em>අනෙකුත් වියදම්</em>
-                      </MenuItem>
-                      {otherCategories.map((category) => (
-                        <MenuItem key={category} value={category}>
-                          {category}
-                        </MenuItem>
-                      ))}
-                    </TextField>
+                  <Grid2 size={{ xs: 12, sm: 4 }}>
+                    <FormControl fullWidth size="small" required>
+                      <InputLabel id="add-expense-category-label">
+                        වියදම් වර්ගය
+                      </InputLabel>
+                      <Select
+                        labelId="add-expense-category-label"
+                        value={formData.category}
+                        label="වියදම් වර්ගය"
+                        onChange={(e) =>
+                          handleInputChange("category", e.target.value)
+                        }
+                      >
+                        <ListSubheader sx={subheaderSx}>
+                          සාමාජික ප්‍රතිලාභ
+                        </ListSubheader>
+                        {MEMBER_BENEFIT_CATEGORIES.map((category) => (
+                          <MenuItem key={category} value={category} sx={{ pl: 3 }}>
+                            {category}
+                          </MenuItem>
+                        ))}
+
+                        <ListSubheader sx={subheaderSx}>
+                          සේවා වියදම්
+                        </ListSubheader>
+                        {SERVICE_CATEGORIES.map((category) => (
+                          <MenuItem key={category} value={category} sx={{ pl: 3 }}>
+                            {category}
+                          </MenuItem>
+                        ))}
+
+                        <ListSubheader sx={subheaderSx}>
+                          පරිපාලන වියදම්
+                        </ListSubheader>
+                        {ADMINISTRATIVE_CATEGORIES.map((category) => (
+                          <MenuItem key={category} value={category} sx={{ pl: 3 }}>
+                            {category}
+                          </MenuItem>
+                        ))}
+
+                        <ListSubheader sx={subheaderSx}>
+                          මූල්‍ය වියදම්
+                        </ListSubheader>
+                        {FINANCIAL_CATEGORIES.map((category) => (
+                          <MenuItem key={category} value={category} sx={{ pl: 3 }}>
+                            {category}
+                          </MenuItem>
+                        ))}
+
+                        <ListSubheader sx={subheaderSx}>
+                          මිලදී ගැනීම් සහ නඩත්තු
+                        </ListSubheader>
+                        {PURCHASE_MAINTENANCE_CATEGORIES.map((category) => (
+                          <MenuItem key={category} value={category} sx={{ pl: 3 }}>
+                            {category}
+                          </MenuItem>
+                        ))}
+
+                        <ListSubheader sx={subheaderSx}>
+                          අනෙකුත් වියදම්
+                        </ListSubheader>
+                        {OTHER_CATEGORIES.map((category) => (
+                          <MenuItem key={category} value={category} sx={{ pl: 3 }}>
+                            {category}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
                   </Grid2>
 
-                  {/* Description - Only for non-member benefit categories */}
-                  {!isMemberBenefitCategory(formData.category) && (
-                    <Grid2 size={{ xs: 12 }}>
-                      <TextField
-                        fullWidth
-                        label="විස්තරය"
-                        multiline
-                        rows={3}
-                        value={formData.description}
-                        onChange={handleInputChange("description")}
-                        placeholder="වියදම සම්බන්ධයෙන් විස්තර ලියන්න..."
-                        required
-                      />
-                    </Grid2>
-                  )}
-
                   {/* Amount */}
-                  <Grid2 size={{ xs: 12, sm: 6 }}>
+                  <Grid2 size={{ xs: 12, sm: 4 }}>
                     <TextField
                       fullWidth
-                      label="මුදල (රු.)"
-                      type="number"
-                      value={formData.amount}
-                      onChange={handleInputChange("amount")}
-                      inputProps={{
-                        min: 0,
-                        step: 0.01,
-                      }}
+                      size="small"
                       required
+                      type="number"
+                      label="මුදල"
+                      value={formData.amount}
+                      onChange={(e) =>
+                        handleInputChange("amount", e.target.value)
+                      }
+                      InputProps={{
+                        startAdornment: (
+                          <InputAdornment position="start">රු.</InputAdornment>
+                        ),
+                      }}
+                      inputProps={{ min: 0, step: 0.01 }}
                     />
                   </Grid2>
 
-                  {/* Paid To - Only for categories that are not member benefits or services */}
-                  {!isMemberBenefitCategory(formData.category) && !isServiceCategory(formData.category) && (
-                    <Grid2 size={{ xs: 12, sm: 6 }}>
-                      <TextField
-                        fullWidth
-                        label="ගෙවන ලද තැන/පුද්ගලයා"
-                        value={formData.paidTo}
-                        onChange={handleInputChange("paidTo")}
-                        placeholder="ගෙවීම් ලබන ආයතනය හෝ පුද්ගලයා"
-                        required
-                      />
-                    </Grid2>
-                  )}
-
-                  {/* Beneficiary Member ID - Only for member benefit categories */}
-                  {isMemberBenefitCategory(formData.category) && (
-                    <Grid2 size={{ xs: 12, sm: 6 }}>
-                      <TextField
-                        fullWidth
-                        label="ප්‍රතිලාභ ලබන සාමාජික අංකය"
-                        type="number"
-                        value={formData.beneficiaryMemberId}
-                        onChange={handleInputChange("beneficiaryMemberId")}
-                        placeholder="සාමාජික අංකය"
-                        required
-                        inputProps={{
-                          min: 1,
+                  {/* Selected Category Hint */}
+                  {categoryMeta && (
+                    <Grid2 size={{ xs: 12 }}>
+                      <Box
+                        sx={{
+                          px: 1.75,
+                          py: 1,
+                          borderRadius: 2,
+                          bgcolor: "#f8fafc",
+                          border: "1px solid #e2e8f0",
+                          display: "flex",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: 1.25,
                         }}
+                      >
+                        <Chip
+                          size="small"
+                          label={categoryMeta.label}
+                          color={categoryMeta.color}
+                          sx={{ fontWeight: 600 }}
+                        />
+                        <Typography variant="caption" color="text.secondary">
+                          {categoryMeta.hint}
+                        </Typography>
+                      </Box>
+                    </Grid2>
+                  )}
+
+                  {/* Beneficiary Member ID - for member benefit categories */}
+                  {isMemberBenefit && (
+                    <Grid2 size={{ xs: 12, sm: 6 }}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        required
+                        type="number"
+                        label="ප්‍රතිලාභ ලබන සාමාජික අංකය"
+                        placeholder="උදා: 212"
+                        value={formData.beneficiaryMemberId}
+                        onChange={(e) =>
+                          handleInputChange("beneficiaryMemberId", e.target.value)
+                        }
+                        inputProps={{ min: 1 }}
                       />
                     </Grid2>
                   )}
 
-                  {/* Buttons */}
+                  {/* Paid To - for categories requiring payee */}
+                  {needsPaidTo && (
+                    <Grid2 size={{ xs: 12 }}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        required
+                        label="ගෙවන ලද තැන / පුද්ගලයා"
+                        placeholder="ගෙවීම් ලබන ආයතනය හෝ පුද්ගලයා"
+                        value={formData.paidTo}
+                        onChange={(e) =>
+                          handleInputChange("paidTo", e.target.value)
+                        }
+                      />
+                    </Grid2>
+                  )}
+
+                  {/* Description - for non-member benefit categories */}
+                  {!isMemberBenefit && (
+                    <Grid2 size={{ xs: 12 }}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        required
+                        multiline
+                        rows={3}
+                        label="විස්තරය"
+                        placeholder="වියදම සම්බන්ධයෙන් විස්තර ලියන්න..."
+                        value={formData.description}
+                        onChange={(e) =>
+                          handleInputChange("description", e.target.value)
+                        }
+                      />
+                    </Grid2>
+                  )}
+
                   <Grid2 size={{ xs: 12 }}>
-                    <Box sx={{ display: "flex", gap: "10px", justifyContent: "center", marginTop: "20px" }}>
-                      <Button
-                        type="submit"
-                        variant="contained"
-                        color="primary"
-                        disabled={loading}
-                        sx={{ textTransform: "none", minWidth: "120px" }}
-                      >
-                        {loading ? "සුරකිමින්..." : "සුරකින්න"}
-                      </Button>
+                    <Divider />
+                  </Grid2>
+
+                  {/* Actions */}
+                  <Grid2 size={{ xs: 12 }}>
+                    <Box
+                      sx={{
+                        display: "flex",
+                        gap: 1.5,
+                        justifyContent: "flex-end",
+                        flexWrap: "wrap",
+                      }}
+                    >
                       <Button
                         type="button"
                         variant="outlined"
-                        color="secondary"
-                        onClick={handleClear}
+                        color="inherit"
+                        onClick={() => navigate("/account/view-expenses")}
                         disabled={loading}
-                        sx={{ textTransform: "none", minWidth: "120px" }}
+                        sx={{ borderRadius: 2, textTransform: "none" }}
                       >
-                        මකන්න
+                        අවලංගු කරන්න
+                      </Button>
+                      {hasAnyInput && (
+                        <Button
+                          type="button"
+                          variant="outlined"
+                          startIcon={<ClearIcon />}
+                          onClick={resetForm}
+                          disabled={loading}
+                          sx={{ borderRadius: 2, textTransform: "none" }}
+                        >
+                          හිස් කරන්න
+                        </Button>
+                      )}
+                      <Button
+                        type="submit"
+                        variant="contained"
+                        color="error"
+                        disabled={!isFormValid || loading}
+                        startIcon={
+                          loading ? (
+                            <CircularProgress size={16} color="inherit" />
+                          ) : (
+                            <SaveIcon />
+                          )
+                        }
+                        sx={{
+                          minWidth: 160,
+                          borderRadius: 2,
+                          fontWeight: 700,
+                          textTransform: "none",
+                        }}
+                      >
+                        {loading ? "සුරකිමින්..." : "ඇතුළත් කරන්න"}
                       </Button>
                     </Box>
                   </Grid2>
                 </Grid2>
               </form>
             </LocalizationProvider>
-          </Paper>
-        </Box>
-      </section>
+          </CardContent>
+        </Card>
+      </Box>
+
+      {/* Alert Snackbar */}
+      <Snackbar
+        open={alert.open}
+        autoHideDuration={5000}
+        onClose={handleCloseAlert}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+      >
+        <Alert
+          onClose={handleCloseAlert}
+          severity={alert.severity}
+          sx={{ borderRadius: 2 }}
+        >
+          {alert.message}
+        </Alert>
+      </Snackbar>
     </Layout>
   )
 }
