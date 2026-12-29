@@ -1,6 +1,6 @@
 const express = require("express");
 const router = express.Router();
-const { createReceipts, getReceiptsByDate, getReceiptDates, getReceiptsByMember, deleteReceipt } = require("../controllers/accountController");
+const { createReceipts, updateReceipt, getReceiptsByDate, getReceiptDates, getReceiptsByMember, deleteReceipt } = require("../controllers/accountController");
 const { addExpense, getExpenses, getExpenseSummary, getExpenseById, updateExpense, deleteExpense, getAllExpenses } = require("../controllers/expenseController");
 const { addIncome, getIncomes, getIncomeById, updateIncome, deleteIncome, getIncomeStats } = require("../controllers/incomeController");
 const authMiddleware = require("../middleware/authMiddleware");
@@ -16,6 +16,9 @@ router.get("/receipts/by-member", authMiddleware(['treasurer', 'auditor', 'chair
 
 // Create new receipt
 router.post("/receipts", authMiddleware(['treasurer']), createReceipts);
+
+// Update existing receipt
+router.put("/receipts", authMiddleware(['treasurer']), updateReceipt);
 
 // Delete receipt - now only needs date and memberId
 router.delete("/receipts/:id/:memberId", authMiddleware(['treasurer']), deleteReceipt);

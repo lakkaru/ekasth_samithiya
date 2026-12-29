@@ -173,6 +173,143 @@ exports.createReceipts = async (req, res) => {
   }
 };
 
+// Update receipt - replace a member's membership & fine payment totals (and optionally date)
+exports.updateReceipt = async (req, res) => {
+  try {
+    const { originalDate, newDate, member_Id, memPayment, finePayment } = req.body || {};
+
+    if (!member_Id) {
+      return res.status(400).json({ error: "සාමාජික තොරතුරු අසම්පූර්ණයි." });
+    }
+
+    const origRange = getColomboDayRange(originalDate);
+    if (!origRange) {
+      return res.status(400).json({ error: "මුල් දිනය වලංගු නොවේ." });
+    }
+
+    const targetDateKey = formatColomboDateKey(newDate || originalDate);
+    if (!targetDateKey) {
+      return res.status(400).json({ error: "නව දිනය වලංගු නොවේ." });
+    }
+
+    const newMem = Number(memPayment === "" || memPayment === undefined || memPayment === null ? 0 : memPayment);
+    const newFine = Number(finePayment === "" || finePayment === undefined || finePayment === null ? 0 : finePayment);
+
+    if (!Number.isFinite(newMem) || !Number.isFinite(newFine) || newMem < 0 || newFine < 0) {
+      return res.status(400).json({ error: "මුදල් අගයන් 0 හෝ ඊට වැඩි වලංගු සංඛ්‍යා විය යුතුය." });
+    }
+
+    if (newMem + newFine <= 0) {
+      return res.status(400).json({ error: "සාමාජික මුදල් හෝ හිඟ මුදල් වලින් අවම වශයෙන් එකක් 0 ට වඩා වැඩි විය යුතුය." });
+    }
+
+    const [existingMem, existingFine] = await Promise.all([
+      MembershipPayment.find({
+        memberId: member_Id,
+        date: { $gte: origRange.startDate, $lte: origRange.endDate },
+      }).sort({ createdAt: 1 }),
+      FinePayment.find({
+        memberId: member_Id,
+        date: { $gte: origRange.startDate, $lte: origRange.endDate },
+      }).sort({ createdAt: 1 }),
+    ]);
+
+    if (existingMem.length === 0 && existingFine.length === 0) {
+      return res.status(404).json({ error: "යාවත්කාලීන කිරීමට ගෙවීම් සටහනක් හමු නොවීය." });
+    }
+
+    const targetRange = getColomboDayRange(targetDateKey);
+    if (targetDateKey !== origRange.dateKey) {
+      const [conflictMem, conflictFine] = await Promise.all([
+        MembershipPayment.countDocuments({
+          memberId: member_Id,
+          date: { $gte: targetRange.startDate, $lte: targetRange.endDate },
+        }),
+        FinePayment.countDocuments({
+          memberId: member_Id,
+          date: { $gte: targetRange.startDate, $lte: targetRange.endDate },
+        }),
+      ]);
+      if (conflictMem > 0 || conflictFine > 0) {
+        return res.status(400).json({
+          error: "තෝරාගත් නව දිනයේදී මෙම සාමාජිකයා සඳහා දැනටමත් ගෙවීම් සටහනක් පවතී.",
+        });
+      }
+    }
+
+    const targetDateObj =
+      targetDateKey === origRange.dateKey
+        ? existingMem[0]?.date || existingFine[0]?.date || new Date(`${targetDateKey}T12:00:00.000+05:30`)
+        : new Date(`${targetDateKey}T12:00:00.000+05:30`);
+
+    const tasks = [];
+
+    // Sync MembershipPayment docs
+    if (newMem > 0) {
+      if (existingMem.length > 0) {
+        const primary = existingMem[0];
+        primary.amount = newMem;
+        primary.date = targetDateObj;
+        tasks.push(primary.save());
+        if (existingMem.length > 1) {
+          const extraIds = existingMem.slice(1).map((d) => d._id);
+          tasks.push(MembershipPayment.deleteMany({ _id: { $in: extraIds } }));
+        }
+      } else {
+        tasks.push(
+          MembershipPayment.create({
+            date: targetDateObj,
+            memberId: member_Id,
+            amount: newMem,
+          })
+        );
+      }
+    } else if (existingMem.length > 0) {
+      const allIds = existingMem.map((d) => d._id);
+      tasks.push(MembershipPayment.deleteMany({ _id: { $in: allIds } }));
+    }
+
+    // Sync FinePayment docs
+    if (newFine > 0) {
+      if (existingFine.length > 0) {
+        const primary = existingFine[0];
+        primary.amount = newFine;
+        primary.date = targetDateObj;
+        tasks.push(primary.save());
+        if (existingFine.length > 1) {
+          const extraIds = existingFine.slice(1).map((d) => d._id);
+          tasks.push(FinePayment.deleteMany({ _id: { $in: extraIds } }));
+        }
+      } else {
+        tasks.push(
+          FinePayment.create({
+            date: targetDateObj,
+            memberId: member_Id,
+            amount: newFine,
+            reason: "default",
+          })
+        );
+      }
+    } else if (existingFine.length > 0) {
+      const allIds = existingFine.map((d) => d._id);
+      tasks.push(FinePayment.deleteMany({ _id: { $in: allIds } }));
+    }
+
+    await Promise.all(tasks);
+
+    return res.status(200).json({
+      success: true,
+      message: "ගෙවීම් රිසිට්පත සාර්ථකව යාවත්කාලීන කරන ලදී.",
+      dateKey: targetDateKey,
+      memPayment: newMem,
+      finePayment: newFine,
+    });
+  } catch (error) {
+    console.error("Error updating receipt:", error);
+    return res.status(500).json({ error: "ගෙවීම් රිසිට්පත යාවත්කාලීන කිරීමේදී දෝෂයක් ඇති විය." });
+  }
+};
+
 // Delete receipt - delete all payments for a member on a specific date
 exports.deleteReceipt = async (req, res) => {
   const { id, memberId } = req.params; // Only need date and memberId now

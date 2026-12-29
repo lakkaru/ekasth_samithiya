@@ -1,64 +1,115 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from "react"
-import Layout from "../../components/layout"
-import StickyHeadTable from "../../components/StickyHeadTable"
-import ConfirmDialog from "../../components/common/ConfirmDialog"
+import { navigate } from "gatsby"
+import loadable from "@loadable/component"
+import dayjs from "dayjs"
 import {
   Alert,
+  Avatar,
   Box,
   Button,
+  Card,
+  CardContent,
   Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
   FormControl,
+  Grid2,
   IconButton,
   InputAdornment,
   InputLabel,
   LinearProgress,
   ListSubheader,
   MenuItem,
+  Paper,
   Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TablePagination,
+  TableRow,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   Typography,
 } from "@mui/material"
 import {
-  Search as SearchIcon,
+  AccountBalanceWallet as WalletIcon,
+  Add as AddIcon,
+  CalendarMonth as CalendarIcon,
   Clear as ClearIcon,
+  Delete as DeleteIcon,
+  Edit as EditIcon,
+  People as PeopleIcon,
+  ReceiptLong as ReceiptIcon,
+  Search as SearchIcon,
+  Summarize as SummarizeIcon,
+  Visibility as VisibilityIcon,
+  WarningAmber as WarningIcon,
 } from "@mui/icons-material"
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers"
-import { DemoContainer } from "@mui/x-date-pickers/internals/demo"
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
-import dayjs from "dayjs"
-import { navigate } from "gatsby"
 
+import Layout from "../../components/layout"
+import ConfirmDialog from "../../components/common/ConfirmDialog"
 import api from "../../utils/api"
 import { groupByYear } from "../../utils/groupByYear"
-//un authorized access preventing
-import loadable from "@loadable/component"
+
 const AuthComponent = loadable(() =>
   import("../../components/common/AuthComponent")
 )
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
+const fmtRs = (value) => {
+  const num = Number(value || 0)
+  return `රු. ${num.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`
+}
+
+const fmtAmount = (value) => {
+  const num = Number(value || 0)
+  return num.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+}
 
 export default function Receipts() {
-  const columnsArray = [
-    { id: "memberId", label: "සාමාජික අංකය" },
-    { id: "name", label: "නම", minWidth: 250 },
-    { id: "memPayment", label: "සාමාජික මුදල්" },
-    { id: "finePayment", label: "හිග මුදල්" },
-    { id: "totPayment", label: "එකතුව" },
-    { id: "delete", label: "" },
-  ]
-  //un authorized access preventing
   const [roles, setRoles] = useState([])
   const [isAuthenticated, setIsAuthenticated] = useState(false)
 
   const [memberId, setMemberId] = useState("")
   const [memberData, setMemberData] = useState()
+  const [loadingMemberDue, setLoadingMemberDue] = useState(false)
+  const [memberDueError, setMemberDueError] = useState("")
   const [membershipPayment, setMembershipPayment] = useState("")
   const [finePayment, setFinePayment] = useState("")
   const [paymentDate, setPaymentDate] = useState(dayjs())
+  const [saveError, setSaveError] = useState("")
+  const [successMessage, setSuccessMessage] = useState("")
+  const [editDialog, setEditDialog] = useState({
+    open: false,
+    originalDate: "",
+    date: "",
+    memberId: null,
+    member_Id: null,
+    memberName: "",
+    initialMem: "",
+    initialFine: "",
+    memPayment: "",
+    finePayment: "",
+  })
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editError, setEditError] = useState("")
   const [deleteDialog, setDeleteDialog] = useState({
     open: false,
     date: "",
@@ -82,7 +133,13 @@ export default function Receipts() {
   const [lastSearchedMemberId, setLastSearchedMemberId] = useState("")
   const [lockedTableHeight, setLockedTableHeight] = useState(0)
 
+  // Pagination state
+  const [page, setPage] = useState(0)
+  const [rowsPerPage, setRowsPerPage] = useState(10)
+
   const inputRef = useRef(null)
+  const memInputRef = useRef(null)
+  const fineInputRef = useRef(null)
   const tableWrapperRef = useRef(null)
   const paymentsCacheRef = useRef(new Map())
   const activeDateKeyRef = useRef(dayjs().format("YYYY-MM-DD"))
@@ -104,63 +161,69 @@ export default function Receipts() {
     [receiptDates]
   )
 
-  //un authorized access preventing
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || (!roles.includes("treasurer") && !roles.includes("auditor") && !roles.includes("chairman"))) {
+    if (
+      !isAuthenticated ||
+      (!roles.includes("treasurer") &&
+        !roles.includes("auditor") &&
+        !roles.includes("chairman"))
+    ) {
       navigate("/login/user-login")
     }
   }
-  // console.log('logout:', logout)
-  // console.log("isAuthenticated:", isAuthenticated)
-  // console.log("roles:", roles)
-  const fetchPaymentsForDate = useCallback(async (dateObj, { useCache = true } = {}) => {
-    if (!dateObj || !dateObj.isValid()) return
 
-    const dateKey = dateObj.format("YYYY-MM-DD")
+  const fetchPaymentsForDate = useCallback(
+    async (dateObj, { useCache = true } = {}) => {
+      if (!dateObj || !dateObj.isValid()) return
 
-    if (activeAbortRef.current) {
-      activeAbortRef.current.abort()
-    }
-    const controller = new AbortController()
-    activeAbortRef.current = controller
-    activeDateKeyRef.current = dateKey
+      const dateKey = dateObj.format("YYYY-MM-DD")
 
-    setFetchError("")
-
-    if (useCache && paymentsCacheRef.current.has(dateKey)) {
-      setPayments(paymentsCacheRef.current.get(dateKey))
-    } else {
-      // Clear stale rows from the previously selected date immediately
-      setPayments([])
-    }
-    setLoadingPayments(true)
-
-    try {
-      const response = await api.get(
-        `${baseUrl}/account/receipts?date=${dateKey}`,
-        { signal: controller.signal }
-      )
-      if (activeDateKeyRef.current !== dateKey) return
-
-      const rows = Array.isArray(response.data) ? response.data : []
-      paymentsCacheRef.current.set(dateKey, rows)
-      setPayments(rows)
-    } catch (error) {
-      if (error?.name === "CanceledError" || error?.code === "ERR_CANCELED") {
-        return
+      if (activeAbortRef.current) {
+        activeAbortRef.current.abort()
       }
-      if (activeDateKeyRef.current === dateKey) {
-        console.error("Error fetching payments:", error)
-        setFetchError("ගෙවීම් දත්ත ලබා ගැනීමේදී දෝෂයක් ඇති විය. කරුණාකර නැවත උත්සාහ කරන්න.")
+      const controller = new AbortController()
+      activeAbortRef.current = controller
+      activeDateKeyRef.current = dateKey
+
+      setFetchError("")
+
+      if (useCache && paymentsCacheRef.current.has(dateKey)) {
+        setPayments(paymentsCacheRef.current.get(dateKey))
+      } else {
+        setPayments([])
       }
-    } finally {
-      if (activeDateKeyRef.current === dateKey) {
-        setLoadingPayments(false)
+      setLoadingPayments(true)
+
+      try {
+        const response = await api.get(
+          `${baseUrl}/account/receipts?date=${dateKey}`,
+          { signal: controller.signal }
+        )
+        if (activeDateKeyRef.current !== dateKey) return
+
+        const rows = Array.isArray(response.data) ? response.data : []
+        paymentsCacheRef.current.set(dateKey, rows)
+        setPayments(rows)
+      } catch (error) {
+        if (error?.name === "CanceledError" || error?.code === "ERR_CANCELED") {
+          return
+        }
+        if (activeDateKeyRef.current === dateKey) {
+          console.error("Error fetching payments:", error)
+          setFetchError(
+            "ගෙවීම් දත්ත ලබා ගැනීමේදී දෝෂයක් ඇති විය. කරුණාකර නැවත උත්සාහ කරන්න."
+          )
+        }
+      } finally {
+        if (activeDateKeyRef.current === dateKey) {
+          setLoadingPayments(false)
+        }
       }
-    }
-  }, [])
+    },
+    []
+  )
 
   const fetchReceiptDates = useCallback(async () => {
     setLoadingDates(true)
@@ -204,53 +267,91 @@ export default function Receipts() {
     }
   }, [paymentDate, fetchPaymentsForDate])
 
-  const searchReceiptsAcrossAllDates = useCallback(async (overrideId) => {
-    const rawId = typeof overrideId === "string" || typeof overrideId === "number"
-      ? String(overrideId).trim()
-      : searchMemberId.trim()
-    const parsed = Number(rawId)
-    if (!rawId || !Number.isInteger(parsed) || parsed <= 0) {
-      setMemberSearchError("කරුණාකර වලංගු සාමාජික අංකයක් ඇතුළත් කරන්න")
-      setMemberSearchResult(null)
-      return
+  const searchTerm = searchMemberId.trim()
+
+  useEffect(() => {
+    setPage(0)
+  }, [selectedDateKey, searchTerm, searchMode])
+
+  const searchReceiptsAcrossAllDates = useCallback(
+    async overrideId => {
+      const rawId =
+        typeof overrideId === "string" || typeof overrideId === "number"
+          ? String(overrideId).trim()
+          : searchMemberId.trim()
+      const parsed = Number(rawId)
+      if (!rawId || !Number.isInteger(parsed) || parsed <= 0) {
+        setMemberSearchError("කරුණාකර වලංගු සාමාජික අංකයක් ඇතුළත් කරන්න")
+        setMemberSearchResult(null)
+        return
+      }
+      setLoadingMemberSearch(true)
+      setMemberSearchError("")
+      try {
+        const response = await api.get(
+          `${baseUrl}/account/receipts/by-member?member_id=${encodeURIComponent(
+            rawId
+          )}`
+        )
+        setMemberSearchResult(response.data)
+        setLastSearchedMemberId(rawId)
+      } catch (error) {
+        console.error("Error searching member receipts:", error)
+        setMemberSearchError(
+          "සාමාජික ගෙවීම් සෙවීමේදී දෝෂයක් ඇති විය. කරුණාකර නැවත උත්සාහ කරන්න."
+        )
+        setMemberSearchResult(null)
+      } finally {
+        setLoadingMemberSearch(false)
+      }
+    },
+    [searchMemberId]
+  )
+
+  const fetchMemberDue = useCallback(async rawId => {
+    const cleaned = String(rawId || "").trim()
+    if (!cleaned) {
+      setMemberData(undefined)
+      setMemberDueError("")
+      return null
     }
-    setLoadingMemberSearch(true)
-    setMemberSearchError("")
+    setLoadingMemberDue(true)
+    setMemberDueError("")
     try {
       const response = await api.get(
-        `${baseUrl}/account/receipts/by-member?member_id=${encodeURIComponent(rawId)}`
+        `${baseUrl}/member/due?member_id=${encodeURIComponent(cleaned)}`
       )
-      setMemberSearchResult(response.data)
-      setLastSearchedMemberId(rawId)
+      if (response?.data?.member) {
+        setMemberData(response.data)
+        return response.data
+      }
+      setMemberData(undefined)
+      setMemberDueError(`සාමාජික අංකය "${cleaned}" හමු නොවීය.`)
+      return null
     } catch (error) {
-      console.error("Error searching member receipts:", error)
-      setMemberSearchError("සාමාජික ගෙවීම් සෙවීමේදී දෝෂයක් ඇති විය. කරුණාකර නැවත උත්සාහ කරන්න.")
-      setMemberSearchResult(null)
+      console.error("Axios error: ", error)
+      setMemberData(undefined)
+      setMemberDueError(`සාමාජික අංකය "${cleaned}" සඳහා තොරතුරු ලබා ගත නොහැක.`)
+      return null
     } finally {
-      setLoadingMemberSearch(false)
+      setLoadingMemberDue(false)
     }
-  }, [searchMemberId])
+  }, [])
 
-  const getMemberDueId = e => {
-    if (e.target.value) {
-      api
-        .get(`${baseUrl}/member/due?member_id=${e.target.value}`)
-        .then(response => {
-          // console.log(response?.data)
-          setMemberData(response?.data)
-        })
-        .catch(error => {
-          console.error("Axios error: ", error)
-        })
-    }
-  }
-
-  const resetFields = () => {
+  const clearEntryForm = () => {
     setMemberId("")
+    setMemberData(undefined)
+    setMemberDueError("")
+    setMembershipPayment("")
+    setFinePayment("")
+    setSaveError("")
+    setDateSwitchWarning("")
   }
 
   const handleNext = async () => {
+    if (nextDisabled) return
     setSavingData(true)
+    setSaveError("")
     try {
       const paymentData = {
         date: paymentDate,
@@ -261,38 +362,38 @@ export default function Receipts() {
         finePayment: finePayment,
       }
 
-      const response = await api.post(`${baseUrl}/account/receipts`, paymentData)
-      
-      // Refresh payments list and recorded dates history (bypass cache so newly added payment appears immediately)
+      await api.post(`${baseUrl}/account/receipts`, paymentData)
+
       paymentsCacheRef.current.clear()
       await Promise.all([
         fetchPaymentsForDate(paymentDate, { useCache: false }),
         fetchReceiptDates(),
       ])
 
-      // Reset form
+      clearEntryForm()
       if (inputRef.current) {
         inputRef.current.focus()
       }
-
-      setMemberId("")
-      setMemberData()
-      setMembershipPayment("")
-      setFinePayment("")
-      setDateSwitchWarning("")
     } catch (error) {
       console.error("Error saving payment:", error)
+      setSaveError(
+        error.response?.data?.error ||
+          error.response?.data?.message ||
+          "ගෙවීම සුරැකීමේදී දෝෂයක් ඇති විය. කරුණාකර නැවත උත්සාහ කරන්න."
+      )
+    } finally {
+      setSavingData(false)
     }
-    setSavingData(false)
   }
 
   const handleDelete = async (date, targetMemberId) => {
     const deleteKey = `${date}|${targetMemberId}`
     setDeletingId(deleteKey)
     try {
-      await api.delete(`${baseUrl}/account/receipts/${encodeURIComponent(date)}/${targetMemberId}`)
-      
-      // Clear cache and refresh current date payments & recorded dates history
+      await api.delete(
+        `${baseUrl}/account/receipts/${encodeURIComponent(date)}/${targetMemberId}`
+      )
+
       paymentsCacheRef.current.clear()
       await Promise.all([
         fetchPaymentsForDate(paymentDate, { useCache: false }),
@@ -303,6 +404,7 @@ export default function Receipts() {
       }
     } catch (error) {
       console.error("Error deleting payment:", error)
+      setFetchError("ගෙවීම් රිසිට්පත ඉවත් කිරීමේදී දෝෂයක් ඇති විය.")
     } finally {
       setDeletingId(null)
     }
@@ -320,7 +422,100 @@ export default function Receipts() {
     })
   }
 
-  const searchTerm = searchMemberId.trim()
+  const openEditDialog = ({
+    dateVal,
+    memberIdNum,
+    memberObjectId,
+    memberName,
+    memAmount,
+    fineAmount,
+  }) => {
+    const dateKey =
+      typeof dateVal === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dateVal.trim())
+        ? dateVal.trim()
+        : dayjs(dateVal).format("YYYY-MM-DD")
+    const memStr = String(Number(memAmount || 0))
+    const fineStr = String(Number(fineAmount || 0))
+    setEditError("")
+    setEditDialog({
+      open: true,
+      originalDate: dateKey,
+      date: dateKey,
+      memberId: memberIdNum,
+      member_Id: memberObjectId,
+      memberName: memberName || "",
+      initialMem: memStr,
+      initialFine: fineStr,
+      memPayment: memStr,
+      finePayment: fineStr,
+    })
+  }
+
+  const closeEditDialog = () => {
+    if (savingEdit) return
+    setEditError("")
+    setEditDialog(prev => ({ ...prev, open: false }))
+  }
+
+  const editMemNum = Number(editDialog.memPayment === "" ? 0 : editDialog.memPayment)
+  const editFineNum = Number(editDialog.finePayment === "" ? 0 : editDialog.finePayment)
+  const editTotalNum =
+    (Number.isFinite(editMemNum) ? editMemNum : 0) +
+    (Number.isFinite(editFineNum) ? editFineNum : 0)
+  const isEditDirty =
+    editDialog.date !== editDialog.originalDate ||
+    String(editMemNum) !== String(Number(editDialog.initialMem || 0)) ||
+    String(editFineNum) !== String(Number(editDialog.initialFine || 0))
+  const canSaveEdit =
+    editDialog.open &&
+    Boolean(editDialog.date) &&
+    isEditDirty &&
+    Number.isFinite(editMemNum) &&
+    Number.isFinite(editFineNum) &&
+    editMemNum >= 0 &&
+    editFineNum >= 0 &&
+    editTotalNum > 0 &&
+    !savingEdit
+
+  const handleSaveEdit = async () => {
+    if (!canSaveEdit) return
+    setSavingEdit(true)
+    setEditError("")
+    setSuccessMessage("")
+    try {
+      const res = await api.put(`${baseUrl}/account/receipts`, {
+        originalDate: editDialog.originalDate,
+        newDate: editDialog.date,
+        member_Id: editDialog.member_Id,
+        memPayment: editMemNum,
+        finePayment: editFineNum,
+      })
+
+      paymentsCacheRef.current.clear()
+      await Promise.all([
+        fetchPaymentsForDate(paymentDate, { useCache: false }),
+        fetchReceiptDates(),
+      ])
+      if (searchMode === "all" && lastSearchedMemberId) {
+        await searchReceiptsAcrossAllDates(lastSearchedMemberId)
+      }
+
+      setEditDialog(prev => ({ ...prev, open: false }))
+      setSuccessMessage(
+        res.data?.message || "ගෙවීම් රිසිට්පත සාර්ථකව යාවත්කාලීන කරන ලදී."
+      )
+    } catch (error) {
+      console.error("Error updating receipt:", error)
+      setEditError(
+        error.response?.data?.error ||
+          error.response?.data?.message ||
+          "ගෙවීම් රිසිට්පත යාවත්කාලීන කිරීමේදී දෝෂයක් ඇති විය."
+      )
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
   const filteredPayments = useMemo(() => {
     if (!searchTerm) return payments
     const lower = searchTerm.toLowerCase()
@@ -328,74 +523,29 @@ export default function Receipts() {
       .filter(p => {
         const idStr = String(p.memberId ?? p.member_Id ?? "").trim()
         const nameStr = String(p.name || "").toLowerCase()
-        return idStr.includes(searchTerm) || (Number.isNaN(Number(searchTerm)) && nameStr.includes(lower))
+        return (
+          idStr.includes(searchTerm) ||
+          (Number.isNaN(Number(searchTerm)) && nameStr.includes(lower))
+        )
       })
       .sort((a, b) => {
-        const aExact = String(a.memberId ?? a.member_Id ?? "").trim() === searchTerm ? 0 : 1
-        const bExact = String(b.memberId ?? b.member_Id ?? "").trim() === searchTerm ? 0 : 1
+        const aExact =
+          String(a.memberId ?? a.member_Id ?? "").trim() === searchTerm ? 0 : 1
+        const bExact =
+          String(b.memberId ?? b.member_Id ?? "").trim() === searchTerm ? 0 : 1
         return aExact - bExact
       })
   }, [payments, searchTerm])
 
-  // Calculate totals from displayed payments
-  let totalMemPayment = 0
-  let totalFinePayment = 0
-
-  filteredPayments.forEach(payment => {
-    totalMemPayment += parseFloat(payment.memPayment || 0)
-    totalFinePayment += parseFloat(payment.finePayment || 0)
-  })
-
-  const totalsRow = {
-    memberId: "",
-    name: "එකතුව",
-    memPayment: totalMemPayment.toFixed(2),
-    finePayment: totalFinePayment.toFixed(2),
-    totPayment: (totalMemPayment + totalFinePayment).toFixed(2),
-    delete: "",
-  }
-
-  let dataArray = [
-    ...filteredPayments.map(payment => ({
-      ...payment,
-      memPayment: parseFloat(payment.memPayment || 0).toFixed(2),
-      finePayment: parseFloat(payment.finePayment || 0).toFixed(2),
-      totPayment: (
-        parseFloat(payment.finePayment || 0) +
-        parseFloat(payment.memPayment || 0)
-      ).toFixed(2),
-      delete: isTreasurer ? (
-        <Button
-          variant="contained"
-          color="error"
-          disabled={loadingPayments || savingData || deletingId === `${payment.date}|${payment.member_Id}`}
-          onClick={() =>
-            setDeleteDialog({
-              open: true,
-              date: payment.date,
-              memberId: payment.member_Id,
-              memberLabel: `#${payment.memberId ?? payment.member_Id}${payment.name ? ` - ${payment.name}` : ""}`,
-              totalAmount: (
-                parseFloat(payment.finePayment || 0) +
-                parseFloat(payment.memPayment || 0)
-              ).toFixed(2),
-            })
-          }
-        >
-          {deletingId === `${payment.date}|${payment.member_Id}` ? "Deleting..." : "Delete"}
-        </Button>
-      ) : null,
-    })),
-    ...(filteredPayments.length > 0 || !searchTerm ? [totalsRow] : []),
-  ]
-
-  const allMemberColumnsArray = [
-    { id: "dateLabel", label: "ගෙවූ දිනය" },
-    { id: "memPayment", label: "සාමාජික මුදල්" },
-    { id: "finePayment", label: "හිග මුදල්" },
-    { id: "totPayment", label: "එකතුව" },
-    { id: "actions", label: "" },
-  ]
+  const dateTotals = useMemo(() => {
+    let mem = 0
+    let fine = 0
+    filteredPayments.forEach(p => {
+      mem += parseFloat(p.memPayment || 0)
+      fine += parseFloat(p.finePayment || 0)
+    })
+    return { mem, fine, total: mem + fine }
+  }, [filteredPayments])
 
   const allMemberReceipts = memberSearchResult?.receipts || []
   const allMemberTotals = memberSearchResult?.totals || {
@@ -403,74 +553,31 @@ export default function Receipts() {
     finePayment: 0,
     total: 0,
   }
-  const allMemberDataArray = [
-    ...allMemberReceipts.map(r => {
-      const delKey = `${r.dateKey}|${r.member_Id}`
-      return {
-        dateLabel: (r.dateKey || "").replace(/-/g, "/"),
-        memPayment: parseFloat(r.memPayment || 0).toFixed(2),
-        finePayment: parseFloat(r.finePayment || 0).toFixed(2),
-        totPayment: parseFloat(r.totPayment || 0).toFixed(2),
-        actions: (
-          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => {
-                setSearchMode("date")
-                setSearchMemberId("")
-                setPaymentDate(dayjs(r.dateKey))
-              }}
-            >
-              දිනය බලන්න
-            </Button>
-            {isTreasurer && (
-              <Button
-                size="small"
-                variant="contained"
-                color="error"
-                disabled={loadingMemberSearch || savingData || deletingId === delKey}
-                onClick={() =>
-                  setDeleteDialog({
-                    open: true,
-                    date: r.dateKey,
-                    memberId: r.member_Id,
-                    memberLabel: `#${r.member_Id}${memberSearchResult?.member?.name ? ` - ${memberSearchResult.member.name}` : ""}`,
-                    totalAmount: parseFloat(r.totPayment || 0).toFixed(2),
-                  })
-                }
-              >
-                {deletingId === delKey ? "Deleting..." : "Delete"}
-              </Button>
-            )}
-          </Box>
-        ),
-      }
-    }),
-    ...(allMemberReceipts.length > 0
-      ? [
-          {
-            dateLabel: "එකතුව",
-            memPayment: parseFloat(allMemberTotals.memPayment || 0).toFixed(2),
-            finePayment: parseFloat(allMemberTotals.finePayment || 0).toFixed(2),
-            totPayment: parseFloat(allMemberTotals.total || 0).toFixed(2),
-            actions: "",
-          },
-        ]
-      : []),
-  ]
 
-  //calculate membership due if previous due is negative
-  const membershipDue=memberData?.totalDue<=0?memberData?.membershipDue+memberData?.totalDue:memberData?.membershipDue;
+  const kpiStats =
+    searchMode === "all" && memberSearchResult?.found
+      ? {
+          countLabel: "ගෙවීම් දින",
+          count: allMemberReceipts.length,
+          mem: Number(allMemberTotals.memPayment || 0),
+          fine: Number(allMemberTotals.finePayment || 0),
+          total: Number(allMemberTotals.total || 0),
+        }
+      : {
+          countLabel: searchTerm ? "ගැලපෙන රිසිට්පත්" : "රිසිට්පත් ගණන",
+          count: filteredPayments.length,
+          mem: dateTotals.mem,
+          fine: dateTotals.fine,
+          total: dateTotals.total,
+        }
 
-  //calculate due if total due is negative
-  const totalDue=memberData?.totalDue>0?memberData?.totalDue:'0'
-  // Calculate dynamic states directly in the render logic
-  // const memPayDisabled = !(
-  //   memberData?.totalDue === 0 ||
-  //   (finePayment && parseFloat(finePayment) >= memberData?.totalDue)
-  // )
-  console.log('totalDue: ', memberData?.totalDue)
+  const membershipDue =
+    memberData?.totalDue <= 0
+      ? Number(memberData?.membershipDue || 0) + Number(memberData?.totalDue || 0)
+      : Number(memberData?.membershipDue || 0)
+  const totalDue =
+    memberData?.totalDue > 0 ? Number(memberData?.totalDue || 0) : 0
+
   const nextDisabled =
     !memberData ||
     !selectedDateKey ||
@@ -480,12 +587,13 @@ export default function Receipts() {
     savingData ||
     loadingPayments
 
-  const handleDateChange = (newDate) => {
+  const handleDateChange = newDate => {
     if (memberId || membershipPayment || finePayment) {
-      const nextLabel = newDate && newDate.isValid() ? newDate.format("YYYY/MM/DD") : ""
+      const nextLabel =
+        newDate && newDate.isValid() ? newDate.format("YYYY/MM/DD") : ""
       setDateSwitchWarning(
         nextLabel
-          ? `ඇතුළත් කළ දත්ත තවමත් සුරැකී නැත. දැන් තෝරා ඇති දිනය (${nextLabel}) නිවැරදි දැයි පරීක්ෂා කර Next ඔබන්න.`
+          ? `ඇතුළත් කළ දත්ත තවමත් සුරැකී නැත. දැන් තෝරා ඇති දිනය (${nextLabel}) නිවැරදි දැයි පරීක්ෂා කර සුරකින්න.`
           : "ඇතුළත් කළ දත්ත තවමත් සුරැකී නැත."
       )
     } else {
@@ -494,264 +602,452 @@ export default function Receipts() {
     setLockedTableHeight(0)
     setPaymentDate(newDate)
   }
-    
+
+  const paginatedDatePayments = useMemo(() => {
+    const start = page * rowsPerPage
+    return filteredPayments.slice(start, start + rowsPerPage)
+  }, [filteredPayments, page, rowsPerPage])
+
+  const paginatedAllReceipts = useMemo(() => {
+    const start = page * rowsPerPage
+    return allMemberReceipts.slice(start, start + rowsPerPage)
+  }, [allMemberReceipts, page, rowsPerPage])
+
+  const valueTypographySx = {
+    fontWeight: 700,
+    lineHeight: 1.2,
+    fontSize: { xs: "1.15rem", md: "1.02rem", lg: "1.12rem" },
+    whiteSpace: "nowrap",
+  }
 
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
-      <section>
-        {/* Hide payment form for read-only roles (auditor, chairman) */}
-        {isTreasurer && (
+      <Box sx={{ maxWidth: 1280, mx: "auto", px: { xs: 1.5, sm: 3 }, py: 3 }}>
+        {/* Header Banner */}
+        <Paper
+          elevation={0}
+          sx={{
+            p: { xs: 2.5, sm: 3 },
+            mb: 3,
+            borderRadius: 3,
+            background: "linear-gradient(135deg, #4338ca 0%, #6d28d9 100%)",
+            color: "#fff",
+          }}
+        >
           <Box
             sx={{
               display: "flex",
+              justifyContent: "space-between",
               alignItems: "center",
-              justifyContent: "flex-end",
-              gap: 3,
+              flexWrap: "wrap",
+              gap: 2,
             }}
           >
-            <TextField
-              id="outlined-basic"
-              inputRef={inputRef}
-              label="සා. අංකය"
-              variant="outlined"
-              type="number"
-              value={memberId}
-              onChange={e => setMemberId(e.target.value)}
-              onBlur={getMemberDueId}
-              onFocus={resetFields}
-              sx={{ maxWidth: "120px" }}
-            />
-            
-            <TextField
-              id="outlined-basic"
-              label="සා. මුදල්"
-              placeholder={String(membershipDue || "")}
-              variant="outlined"
-              type="number"
-              value={membershipPayment}
-              onChange={e => setMembershipPayment(e.target.value)}
-              sx={{ maxWidth: "120px" }}
-              // disabled={memPayDisabled}
-            />
-            <TextField
-              id="outlined-basic"
-              label="හිග මුදල්"
-              placeholder={String(totalDue || "")}
-              variant="outlined"
-              type="number"
-              value={finePayment}
-              onChange={e => setFinePayment(e.target.value)}
-              sx={{ maxWidth: "120px" }}
-            />
-            <Button
-              variant="contained"
-              onClick={handleNext}
-              disabled={nextDisabled}
-            >
-              Next
-            </Button>
-          </Box>
-        )}
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 2,
-            padding: "10px 0px",
-          }}
-        >
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
-            <ToggleButtonGroup
-              size="small"
-              exclusive
-              value={searchMode}
-              onChange={(e, nextMode) => {
-                if (!nextMode) return
-                setSearchMode(nextMode)
-                setMemberSearchError("")
-                setLockedTableHeight(0)
-                if (nextMode === "all") {
-                  const trimmed = searchMemberId.trim()
-                  const num = Number(trimmed)
-                  if (trimmed && Number.isInteger(num) && num > 0) {
-                    searchReceiptsAcrossAllDates(trimmed)
-                  }
-                }
-              }}
-            >
-              <ToggleButton value="date">මෙම දිනයේ</ToggleButton>
-              <ToggleButton value="all">සියලු දිනවල</ToggleButton>
-            </ToggleButtonGroup>
-            <TextField
-              size="small"
-              label={searchMode === "all" ? "සාමාජික අංකය (සියලු දින)" : "සාමාජික අංකය සොයන්න"}
-              placeholder="උදා: 212"
-              value={searchMemberId}
-              onChange={e => {
-                const nextVal = e.target.value
-                if (
-                  searchMode === "date" &&
-                  !searchMemberId.trim() &&
-                  nextVal.trim() &&
-                  tableWrapperRef.current
-                ) {
-                  setLockedTableHeight(tableWrapperRef.current.offsetHeight || 0)
-                } else if (!nextVal.trim()) {
-                  setLockedTableHeight(0)
-                }
-                setSearchMemberId(nextVal)
-              }}
-              onKeyDown={e => {
-                if (e.key === "Enter" && searchMode === "all") {
-                  searchReceiptsAcrossAllDates()
-                }
-              }}
-              sx={{ minWidth: { xs: "100%", sm: 220 } }}
-              slotProps={{
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" color="action" />
-                    </InputAdornment>
-                  ),
-                  endAdornment: searchMemberId ? (
-                    <InputAdornment position="end">
-                      <IconButton
-                        size="small"
-                        aria-label="Clear search"
-                        onClick={() => {
-                          setSearchMemberId("")
-                          setLockedTableHeight(0)
-                          setMemberSearchResult(null)
-                          setMemberSearchError("")
-                          setLastSearchedMemberId("")
-                        }}
-                      >
-                        <ClearIcon fontSize="small" />
-                      </IconButton>
-                    </InputAdornment>
-                  ) : null,
-                },
-              }}
-            />
-            {searchMode === "all" && (
-              <Button
-                variant="contained"
-                size="small"
-                onClick={() => searchReceiptsAcrossAllDates()}
-                disabled={loadingMemberSearch || !searchMemberId.trim()}
+            <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+              <Avatar
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.2)",
+                  width: 52,
+                  height: 52,
+                  flexShrink: 0,
+                }}
               >
-                සොයන්න
-              </Button>
-            )}
-            {searchMode === "date" && payments.length > 0 && (
-              <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>
-                {searchTerm
-                  ? `ගැලපෙන: ${filteredPayments.length} / ${payments.length}`
-                  : `මුළු: ${payments.length}`}
-              </Typography>
-            )}
-          </Box>
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
-            {receiptDates.length > 0 && (
-              <FormControl size="small" sx={{ minWidth: 250 }} disabled={loadingDates}>
-                <InputLabel id="paid-dates-history-label">පසුගිය ගෙවීම් දිනය</InputLabel>
-                <Select
-                  labelId="paid-dates-history-label"
-                  label="පසුගිය ගෙවීම් දිනය"
-                  value={selectedDateKey && receiptDateKeysSet.has(selectedDateKey) ? selectedDateKey : ""}
-                  onChange={e => {
-                    if (e.target.value) {
-                      setSearchMode("date")
-                      handleDateChange(dayjs(e.target.value))
-                    }
+                <ReceiptIcon sx={{ fontSize: 30, color: "#fff" }} />
+              </Avatar>
+              <Box>
+                <Typography
+                  variant="h5"
+                  sx={{
+                    fontWeight: 700,
+                    fontSize: { xs: "1.2rem", sm: "1.55rem" },
                   }}
                 >
-                  {groupedReceiptDates.flatMap(([year, items]) => [
-                    <ListSubheader key={`year-${year}`} sx={{ fontWeight: "bold", lineHeight: "32px" }}>
-                      {year}
-                    </ListSubheader>,
-                    ...items.map(item => (
-                      <MenuItem key={item.date} value={item.date} sx={{ pl: 3 }}>
-                        {item.date.replace(/-/g, "/")} ({item.memberCount} | රු. {Number(item.totalAmount || 0).toLocaleString()})
-                      </MenuItem>
-                    )),
-                  ])}
-                </Select>
-              </FormControl>
-            )}
-            <LocalizationProvider dateAdapter={AdapterDayjs}>
-              <DemoContainer components={["DatePicker"]}>
-                <DatePicker
-                  label={"ගෙවන දිනය"}
-                  value={paymentDate}
-                  onChange={newDate => {
-                    if (searchMode === "all") setSearchMode("date")
-                    handleDateChange(newDate)
+                  සාමාජික මුදල් / හිඟ ලැබීම්
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    opacity: 0.9,
+                    mt: 0.3,
+                    fontSize: { xs: "0.8rem", sm: "0.9rem" },
                   }}
-                  format="YYYY/MM/DD"
-                  maxDate={dayjs()}
-                />
-              </DemoContainer>
-            </LocalizationProvider>
-          </Box>
-        </Box>
-        {dateSwitchWarning && (
-          <Alert severity="warning" onClose={() => setDateSwitchWarning("")} sx={{ mb: 1.5 }}>
-            {dateSwitchWarning}
-          </Alert>
-        )}
-        {fetchError && (
-          <Alert
-            severity="error"
-            sx={{ mb: 1.5 }}
-            action={
-              <Button color="inherit" size="small" onClick={() => fetchPaymentsForDate(paymentDate, { useCache: false })}>
-                නැවත උත්සාහ කරන්න
-              </Button>
-            }
-          >
-            {fetchError}
-          </Alert>
-        )}
-        <hr />
-        {searchMode === "all" ? (
-          <>
-            {loadingMemberSearch && (
-              <Box sx={{ mb: 1.5 }}>
-                <LinearProgress />
-                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
-                  සාමාජික ගෙවීම් ඉතිහාසය සොයමින් පවතී...
+                >
+                  සාමාජික ගාස්තු හා දඩ ගෙවීම් රිසිට්පත් ඇතුළත් කිරීම සහ පරීක්ෂාව
                 </Typography>
               </Box>
-            )}
-            {memberSearchError && (
-              <Alert severity="error" onClose={() => setMemberSearchError("")} sx={{ mb: 1.5 }}>
-                {memberSearchError}
-              </Alert>
-            )}
-            {!memberSearchResult && !loadingMemberSearch && !memberSearchError && (
-              <Alert severity="info">
-                සියලු දිනවල ගෙවීම් බැලීමට සාමාජික අංකය ඇතුළත් කර &quot;සොයන්න&quot; ඔබන්න.
-              </Alert>
-            )}
-            {memberSearchResult && !memberSearchResult.found && !loadingMemberSearch && (
-              <Alert severity="info">
-                සාමාජික අංකය &quot;{lastSearchedMemberId}&quot; හමු නොවීය
-              </Alert>
-            )}
-            {memberSearchResult && memberSearchResult.found && !loadingMemberSearch && (
-              <>
+            </Box>
+            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+              {selectedDateKey && searchMode === "date" && (
+                <Chip
+                  icon={<CalendarIcon sx={{ color: "#fff !important" }} />}
+                  label={selectedDateKey.replace(/-/g, "/")}
+                  size="small"
+                  sx={{
+                    bgcolor: "rgba(255,255,255,0.18)",
+                    color: "#fff",
+                    border: "1px solid rgba(255,255,255,0.4)",
+                    fontWeight: 600,
+                  }}
+                />
+              )}
+              {!isTreasurer && (
+                <Chip
+                  label="බැලීමට පමණි (Read-only)"
+                  size="small"
+                  sx={{
+                    bgcolor: "rgba(255,255,255,0.18)",
+                    color: "#fff",
+                    border: "1px solid rgba(255,255,255,0.4)",
+                    fontWeight: 600,
+                  }}
+                />
+              )}
+            </Box>
+          </Box>
+        </Paper>
+
+        {/* KPI Summary Cards */}
+        <Grid2 container spacing={2} sx={{ mb: 3 }}>
+          <Grid2 size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card
+              elevation={0}
+              sx={{
+                borderRadius: 3,
+                border: "1px solid #e2e8f0",
+                height: "100%",
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              <CardContent sx={{ p: 2, width: "100%", "&:last-child": { pb: 2 } }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                  <Avatar
+                    sx={{ bgcolor: "#2196f3", width: 42, height: 42, flexShrink: 0 }}
+                  >
+                    <PeopleIcon fontSize="small" />
+                  </Avatar>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ ...valueTypographySx, color: "#2196f3" }}>
+                      {kpiStats.count}
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      color="text.secondary"
+                      sx={{ fontSize: "0.82rem", lineHeight: 1.25 }}
+                    >
+                      {kpiStats.countLabel}
+                    </Typography>
+                  </Box>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid2>
+
+          <Grid2 size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card
+              elevation={0}
+              sx={{
+                borderRadius: 3,
+                border: "1px solid #e2e8f0",
+                height: "100%",
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              <CardContent sx={{ p: 2, width: "100%", "&:last-child": { pb: 2 } }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                  <Avatar
+                    sx={{ bgcolor: "#16a34a", width: 42, height: 42, flexShrink: 0 }}
+                  >
+                    <WalletIcon fontSize="small" />
+                  </Avatar>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ ...valueTypographySx, color: "#16a34a" }}>
+                      {fmtRs(kpiStats.mem)}
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      color="text.secondary"
+                      sx={{ fontSize: "0.82rem", lineHeight: 1.25 }}
+                    >
+                      සාමාජික මුදල්
+                    </Typography>
+                  </Box>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid2>
+
+          <Grid2 size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card
+              elevation={0}
+              sx={{
+                borderRadius: 3,
+                border: "1px solid #e2e8f0",
+                height: "100%",
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              <CardContent sx={{ p: 2, width: "100%", "&:last-child": { pb: 2 } }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                  <Avatar
+                    sx={{ bgcolor: "#ea580c", width: 42, height: 42, flexShrink: 0 }}
+                  >
+                    <WarningIcon fontSize="small" />
+                  </Avatar>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ ...valueTypographySx, color: "#ea580c" }}>
+                      {fmtRs(kpiStats.fine)}
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      color="text.secondary"
+                      sx={{ fontSize: "0.82rem", lineHeight: 1.25 }}
+                    >
+                      හිඟ / දඩ මුදල්
+                    </Typography>
+                  </Box>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid2>
+
+          <Grid2 size={{ xs: 12, sm: 6, md: 3 }}>
+            <Card
+              elevation={0}
+              sx={{
+                borderRadius: 3,
+                border: "1px solid #c7d2fe",
+                bgcolor: "#eef2ff",
+                height: "100%",
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              <CardContent sx={{ p: 2, width: "100%", "&:last-child": { pb: 2 } }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                  <Avatar
+                    sx={{ bgcolor: "#4338ca", width: 42, height: 42, flexShrink: 0 }}
+                  >
+                    <SummarizeIcon fontSize="small" />
+                  </Avatar>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ ...valueTypographySx, color: "#312e81" }}>
+                      {fmtRs(kpiStats.total)}
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      sx={{ fontSize: "0.82rem", lineHeight: 1.25, color: "#4338ca" }}
+                    >
+                      මුළු එකතුව
+                    </Typography>
+                  </Box>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid2>
+        </Grid2>
+
+        {/* Treasurer Entry Card */}
+        {isTreasurer && (
+          <Card
+            elevation={0}
+            sx={{
+              mb: 3,
+              borderRadius: 3,
+              border: "1px solid #c7d2fe",
+              bgcolor: "#ffffff",
+            }}
+          >
+            <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 1,
+                  mb: 2,
+                }}
+              >
+                <Typography
+                  variant="subtitle1"
+                  sx={{ fontWeight: 700, color: "#1e3a8a" }}
+                >
+                  නව ගෙවීමක් ඇතුළත් කරන්න
+                </Typography>
+                {selectedDateKey && (
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color="primary"
+                    icon={<CalendarIcon />}
+                    label={`දිනය: ${selectedDateKey.replace(/-/g, "/")}`}
+                    sx={{ fontWeight: 600 }}
+                  />
+                )}
+              </Box>
+
+              <Grid2 container spacing={2} alignItems="center">
+                <Grid2 size={{ xs: 12, sm: 6, md: 2.5 }}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    inputRef={inputRef}
+                    label="සාමාජික අංකය"
+                    placeholder="උදා: 212"
+                    type="number"
+                    value={memberId}
+                    onChange={e => {
+                      setMemberId(e.target.value)
+                      if (memberDueError) setMemberDueError("")
+                    }}
+                    onBlur={e => fetchMemberDue(e.target.value)}
+                    onFocus={e => e.target.select()}
+                    onKeyDown={async e => {
+                      if (e.key === "Enter") {
+                        e.preventDefault()
+                        const res = await fetchMemberDue(memberId)
+                        if (res?.member && memInputRef.current) {
+                          memInputRef.current.focus()
+                        }
+                      }
+                    }}
+                  />
+                </Grid2>
+
+                <Grid2 size={{ xs: 6, sm: 6, md: 3 }}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    inputRef={memInputRef}
+                    label="සාමාජික මුදල්"
+                    placeholder={
+                      memberData ? String(Math.max(0, membershipDue) || "") : ""
+                    }
+                    type="number"
+                    value={membershipPayment}
+                    onChange={e => setMembershipPayment(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter") {
+                        e.preventDefault()
+                        if (fineInputRef.current) fineInputRef.current.focus()
+                      }
+                    }}
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">රු.</InputAdornment>
+                      ),
+                    }}
+                    inputProps={{ min: 0 }}
+                  />
+                </Grid2>
+
+                <Grid2 size={{ xs: 6, sm: 6, md: 3 }}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    inputRef={fineInputRef}
+                    label="හිඟ මුදල්"
+                    placeholder={memberData ? String(totalDue || "") : ""}
+                    type="number"
+                    value={finePayment}
+                    onChange={e => setFinePayment(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" && !nextDisabled) {
+                        e.preventDefault()
+                        handleNext()
+                      }
+                    }}
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">රු.</InputAdornment>
+                      ),
+                    }}
+                    inputProps={{ min: 0 }}
+                  />
+                </Grid2>
+
+                <Grid2 size={{ xs: 12, sm: 6, md: 3.5 }}>
+                  <Box sx={{ display: "flex", gap: 1 }}>
+                    <Button
+                      fullWidth
+                      variant="contained"
+                      startIcon={
+                        savingData ? (
+                          <CircularProgress size={16} color="inherit" />
+                        ) : (
+                          <AddIcon />
+                        )
+                      }
+                      onClick={handleNext}
+                      disabled={nextDisabled}
+                      sx={{
+                        borderRadius: 2,
+                        fontWeight: 700,
+                        py: 0.9,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      සුරකින්න
+                    </Button>
+                    {(memberId || membershipPayment || finePayment) && (
+                      <Tooltip title="හිස් කරන්න">
+                        <IconButton
+                          color="default"
+                          onClick={clearEntryForm}
+                          sx={{
+                            border: "1px solid #cbd5e1",
+                            borderRadius: 2,
+                          }}
+                        >
+                          <ClearIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                  </Box>
+                </Grid2>
+              </Grid2>
+
+              {/* Live Member Preview */}
+              {loadingMemberDue && (
                 <Box
                   sx={{
-                    mb: 2,
-                    p: 1.5,
-                    borderRadius: 1.5,
-                    bgcolor: "#f8fafc",
-                    border: "1px solid #e2e8f0",
+                    mt: 1.5,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                    color: "text.secondary",
+                  }}
+                >
+                  <CircularProgress size={14} />
+                  <Typography variant="caption">
+                    සාමාජික තොරතුරු ලබා ගනිමින්...
+                  </Typography>
+                </Box>
+              )}
+
+              {memberDueError && !loadingMemberDue && (
+                <Alert
+                  severity="warning"
+                  sx={{ mt: 1.5, py: 0.4, borderRadius: 2 }}
+                  onClose={() => setMemberDueError("")}
+                >
+                  {memberDueError}
+                </Alert>
+              )}
+
+              {memberData?.member && !loadingMemberDue && (
+                <Box
+                  sx={{
+                    mt: 1.5,
+                    px: 1.75,
+                    py: 1,
+                    borderRadius: 2,
+                    bgcolor: "#f0f9ff",
+                    border: "1px solid #bae6fd",
                     display: "flex",
                     flexWrap: "wrap",
                     alignItems: "center",
@@ -759,94 +1055,1051 @@ export default function Receipts() {
                     gap: 1.5,
                   }}
                 >
-                  <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                    #{memberSearchResult.member.member_id} — {memberSearchResult.member.name}
+                  <Typography
+                    variant="body2"
+                    sx={{ fontWeight: 700, color: "#0c4a6e" }}
+                  >
+                    #{memberData.member.member_id} — {memberData.member.name}
+                    {memberData.member.area ? ` (${memberData.member.area})` : ""}
                   </Typography>
                   <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
                     <Chip
                       size="small"
+                      color="success"
                       variant="outlined"
-                      label={`ගෙවීම් දින: ${allMemberReceipts.length}`}
+                      clickable={membershipDue > 0}
+                      onClick={() => {
+                        if (membershipDue > 0) {
+                          setMembershipPayment(String(membershipDue))
+                        }
+                      }}
+                      label={`සාමාජික හිඟය: ${fmtRs(Math.max(0, membershipDue))}`}
+                      sx={{ fontWeight: 600, bgcolor: "#fff" }}
                     />
                     <Chip
                       size="small"
-                      color="primary"
-                      label={`මුළු එකතුව: රු. ${Number(allMemberTotals.total || 0).toFixed(2)}`}
+                      color={totalDue > 0 ? "warning" : "default"}
+                      variant="outlined"
+                      clickable={totalDue > 0}
+                      onClick={() => {
+                        if (totalDue > 0) {
+                          setFinePayment(String(totalDue))
+                        }
+                      }}
+                      label={`හිඟ / දඩ: ${fmtRs(totalDue)}`}
+                      sx={{ fontWeight: 600, bgcolor: "#fff" }}
                     />
                   </Box>
                 </Box>
-                {allMemberReceipts.length === 0 ? (
-                  <Alert severity="info">මෙම සාමාජිකයා සඳහා ගෙවීම් වාර්තා හමු නොවීය</Alert>
-                ) : (
-                  <StickyHeadTable
-                    key={`all-member-${lastSearchedMemberId}-${allMemberReceipts.length}`}
-                    columnsArray={allMemberColumnsArray}
-                    dataArray={allMemberDataArray}
-                    headingAlignment={"left"}
-                    dataAlignment={"left"}
+              )}
+
+              {saveError && (
+                <Alert
+                  severity="error"
+                  sx={{ mt: 1.5, borderRadius: 2 }}
+                  onClose={() => setSaveError("")}
+                >
+                  {saveError}
+                </Alert>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Filter & Date Selection Toolbar */}
+        <Card
+          elevation={0}
+          sx={{
+            mb: 2.5,
+            borderRadius: 3,
+            border: "1px solid #e2e8f0",
+          }}
+        >
+          <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 2,
+              }}
+            >
+              {/* Left: Search mode + Member Search */}
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1.5,
+                  flexWrap: "wrap",
+                  flex: { xs: "1 1 100%", lg: "1 1 auto" },
+                }}
+              >
+                <ToggleButtonGroup
+                  size="small"
+                  color="primary"
+                  exclusive
+                  value={searchMode}
+                  onChange={(e, nextMode) => {
+                    if (!nextMode) return
+                    setSearchMode(nextMode)
+                    setMemberSearchError("")
+                    setLockedTableHeight(0)
+                    if (nextMode === "all") {
+                      const trimmed = searchMemberId.trim()
+                      const num = Number(trimmed)
+                      if (trimmed && Number.isInteger(num) && num > 0) {
+                        searchReceiptsAcrossAllDates(trimmed)
+                      }
+                    }
+                  }}
+                >
+                  <ToggleButton
+                    value="date"
+                    sx={{ textTransform: "none", fontWeight: 600, px: 1.75 }}
+                  >
+                    මෙම දිනයේ
+                  </ToggleButton>
+                  <ToggleButton
+                    value="all"
+                    sx={{ textTransform: "none", fontWeight: 600, px: 1.75 }}
+                  >
+                    සියලු දිනවල
+                  </ToggleButton>
+                </ToggleButtonGroup>
+
+                <TextField
+                  size="small"
+                  label={
+                    searchMode === "all"
+                      ? "සාමාජික අංකය (සියලු දින)"
+                      : "සාමාජික අංකය සොයන්න"
+                  }
+                  placeholder="උදා: 212"
+                  value={searchMemberId}
+                  onChange={e => {
+                    const nextVal = e.target.value
+                    if (
+                      searchMode === "date" &&
+                      !searchMemberId.trim() &&
+                      nextVal.trim() &&
+                      tableWrapperRef.current
+                    ) {
+                      setLockedTableHeight(
+                        tableWrapperRef.current.offsetHeight || 0
+                      )
+                    } else if (!nextVal.trim()) {
+                      setLockedTableHeight(0)
+                    }
+                    setSearchMemberId(nextVal)
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && searchMode === "all") {
+                      searchReceiptsAcrossAllDates()
+                    }
+                  }}
+                  sx={{ minWidth: { xs: "100%", sm: 220 } }}
+                  slotProps={{
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchIcon fontSize="small" color="action" />
+                        </InputAdornment>
+                      ),
+                      endAdornment: searchMemberId ? (
+                        <InputAdornment position="end">
+                          <IconButton
+                            size="small"
+                            aria-label="Clear search"
+                            onClick={() => {
+                              setSearchMemberId("")
+                              setLockedTableHeight(0)
+                              setMemberSearchResult(null)
+                              setMemberSearchError("")
+                              setLastSearchedMemberId("")
+                            }}
+                          >
+                            <ClearIcon fontSize="small" />
+                          </IconButton>
+                        </InputAdornment>
+                      ) : null,
+                    },
+                  }}
+                />
+
+                {searchMode === "all" && (
+                  <Button
+                    variant="contained"
+                    size="small"
+                    startIcon={<SearchIcon />}
+                    onClick={() => searchReceiptsAcrossAllDates()}
+                    disabled={loadingMemberSearch || !searchMemberId.trim()}
+                    sx={{ borderRadius: 2, fontWeight: 600, height: 40, px: 2 }}
+                  >
+                    සොයන්න
+                  </Button>
+                )}
+
+                {searchMode === "date" && payments.length > 0 && (
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color={searchTerm ? "primary" : "default"}
+                    label={
+                      searchTerm
+                        ? `ගැලපෙන: ${filteredPayments.length} / ${payments.length}`
+                        : `මුළු: ${payments.length}`
+                    }
+                    sx={{ fontWeight: 600 }}
                   />
                 )}
-              </>
+              </Box>
+
+              {/* Right: Previous Dates + Date Picker */}
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1.5,
+                  flexWrap: "wrap",
+                  justifyContent: { xs: "flex-start", md: "flex-end" },
+                }}
+              >
+                {receiptDates.length > 0 && (
+                  <FormControl
+                    size="small"
+                    sx={{ minWidth: { xs: "100%", sm: 245 } }}
+                    disabled={loadingDates}
+                  >
+                    <InputLabel id="paid-dates-history-label">
+                      පසුගිය ගෙවීම් දිනය
+                    </InputLabel>
+                    <Select
+                      labelId="paid-dates-history-label"
+                      label="පසුගිය ගෙවීම් දිනය"
+                      value={
+                        selectedDateKey && receiptDateKeysSet.has(selectedDateKey)
+                          ? selectedDateKey
+                          : ""
+                      }
+                      onChange={e => {
+                        if (e.target.value) {
+                          setSearchMode("date")
+                          handleDateChange(dayjs(e.target.value))
+                        }
+                      }}
+                    >
+                      {groupedReceiptDates.flatMap(([year, items]) => [
+                        <ListSubheader
+                          key={`year-${year}`}
+                          sx={{
+                            fontWeight: 700,
+                            lineHeight: "34px",
+                            bgcolor: "#eef2ff",
+                            color: "#4338ca",
+                          }}
+                        >
+                          {year}
+                        </ListSubheader>,
+                        ...items.map(item => (
+                          <MenuItem key={item.date} value={item.date} sx={{ pl: 3 }}>
+                            {item.date.replace(/-/g, "/")} ({item.memberCount} | රු.{" "}
+                            {Number(item.totalAmount || 0).toLocaleString()})
+                          </MenuItem>
+                        )),
+                      ])}
+                    </Select>
+                  </FormControl>
+                )}
+
+                <LocalizationProvider dateAdapter={AdapterDayjs}>
+                  <DatePicker
+                    label="ගෙවන දිනය"
+                    value={paymentDate}
+                    onChange={newDate => {
+                      if (searchMode === "all") setSearchMode("date")
+                      handleDateChange(newDate)
+                    }}
+                    format="YYYY/MM/DD"
+                    maxDate={dayjs()}
+                    slotProps={{
+                      textField: {
+                        size: "small",
+                        sx: { width: { xs: "100%", sm: 175 } },
+                      },
+                    }}
+                  />
+                </LocalizationProvider>
+              </Box>
+            </Box>
+          </CardContent>
+        </Card>
+
+        {dateSwitchWarning && (
+          <Alert
+            severity="warning"
+            onClose={() => setDateSwitchWarning("")}
+            sx={{ mb: 2, borderRadius: 2 }}
+          >
+            {dateSwitchWarning}
+          </Alert>
+        )}
+
+        {successMessage && (
+          <Alert
+            severity="success"
+            sx={{ mb: 2, borderRadius: 2 }}
+            onClose={() => setSuccessMessage("")}
+          >
+            {successMessage}
+          </Alert>
+        )}
+
+        {fetchError && (
+          <Alert
+            severity="error"
+            sx={{ mb: 2, borderRadius: 2 }}
+            onClose={() => setFetchError("")}
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() =>
+                  fetchPaymentsForDate(paymentDate, { useCache: false })
+                }
+              >
+                නැවත උත්සාහ කරන්න
+              </Button>
+            }
+          >
+            {fetchError}
+          </Alert>
+        )}
+
+        {/* Receipts Table Section */}
+        {searchMode === "all" ? (
+          <Box>
+            {loadingMemberSearch && (
+              <Box sx={{ mb: 2 }}>
+                <LinearProgress sx={{ borderRadius: 1 }} />
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ display: "block", mt: 0.5 }}
+                >
+                  සාමාජික ගෙවීම් ඉතිහාසය සොයමින් පවතී...
+                </Typography>
+              </Box>
             )}
-          </>
+            {memberSearchError && (
+              <Alert
+                severity="error"
+                onClose={() => setMemberSearchError("")}
+                sx={{ mb: 2, borderRadius: 2 }}
+              >
+                {memberSearchError}
+              </Alert>
+            )}
+            {!memberSearchResult &&
+              !loadingMemberSearch &&
+              !memberSearchError && (
+                <Paper
+                  elevation={0}
+                  sx={{
+                    p: 4,
+                    textAlign: "center",
+                    borderRadius: 3,
+                    border: "1px dashed #cbd5e1",
+                    bgcolor: "#f8fafc",
+                  }}
+                >
+                  <SearchIcon
+                    sx={{ fontSize: 40, color: "#94a3b8", mb: 1 }}
+                  />
+                  <Typography variant="body1" color="text.secondary">
+                    සියලු දිනවල ගෙවීම් බැලීමට සාමාජික අංකය ඇතුළත් කර &quot;සොයන්න&quot; ඔබන්න.
+                  </Typography>
+                </Paper>
+              )}
+            {memberSearchResult &&
+              !memberSearchResult.found &&
+              !loadingMemberSearch && (
+                <Alert severity="info" sx={{ borderRadius: 2 }}>
+                  සාමාජික අංකය &quot;{lastSearchedMemberId}&quot; හමු නොවීය.
+                </Alert>
+              )}
+            {memberSearchResult &&
+              memberSearchResult.found &&
+              !loadingMemberSearch && (
+                <Paper
+                  elevation={0}
+                  sx={{
+                    borderRadius: 3,
+                    border: "1px solid #e2e8f0",
+                    overflow: "hidden",
+                  }}
+                >
+                  <Box
+                    sx={{
+                      px: 2.5,
+                      py: 1.75,
+                      bgcolor: "#f8fafc",
+                      borderBottom: "1px solid #e2e8f0",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 1.5,
+                    }}
+                  >
+                    <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                      #{memberSearchResult.member.member_id} —{" "}
+                      {memberSearchResult.member.name}
+                    </Typography>
+                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`ගෙවීම් දින: ${allMemberReceipts.length}`}
+                        sx={{ fontWeight: 600 }}
+                      />
+                      <Chip
+                        size="small"
+                        color="primary"
+                        label={`මුළු එකතුව: ${fmtRs(allMemberTotals.total)}`}
+                        sx={{ fontWeight: 600 }}
+                      />
+                    </Box>
+                  </Box>
+
+                  {allMemberReceipts.length === 0 ? (
+                    <Box sx={{ p: 4, textAlign: "center" }}>
+                      <Typography variant="body1" color="text.secondary">
+                        මෙම සාමාජිකයා සඳහා ගෙවීම් වාර්තා හමු නොවීය.
+                      </Typography>
+                    </Box>
+                  ) : (
+                    <>
+                      <TableContainer>
+                        <Table size="small">
+                          <TableHead>
+                            <TableRow sx={{ bgcolor: "#f1f5f9" }}>
+                              <TableCell sx={{ fontWeight: 700, py: 1.5 }}>
+                                ගෙවූ දිනය
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{ fontWeight: 700, py: 1.5 }}
+                              >
+                                සාමාජික මුදල්
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{ fontWeight: 700, py: 1.5 }}
+                              >
+                                හිඟ මුදල්
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{ fontWeight: 700, py: 1.5 }}
+                              >
+                                එකතුව
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{ fontWeight: 700, py: 1.5 }}
+                              >
+                                ක්‍රියා
+                              </TableCell>
+                            </TableRow>
+                          </TableHead>
+                          <TableBody>
+                            {paginatedAllReceipts.map(r => {
+                              const delKey = `${r.dateKey}|${r.member_Id}`
+                              return (
+                                <TableRow
+                                  key={delKey}
+                                  hover
+                                  sx={{ "&:last-child td": { borderBottom: 0 } }}
+                                >
+                                  <TableCell sx={{ fontWeight: 600 }}>
+                                    {(r.dateKey || "").replace(/-/g, "/")}
+                                  </TableCell>
+                                  <TableCell align="right">
+                                    {fmtAmount(r.memPayment)}
+                                  </TableCell>
+                                  <TableCell align="right">
+                                    {fmtAmount(r.finePayment)}
+                                  </TableCell>
+                                  <TableCell
+                                    align="right"
+                                    sx={{ fontWeight: 700, color: "#1e3a8a" }}
+                                  >
+                                    {fmtAmount(r.totPayment)}
+                                  </TableCell>
+                                  <TableCell align="right">
+                                    <Box
+                                      sx={{
+                                        display: "flex",
+                                        gap: 1,
+                                        justifyContent: "flex-end",
+                                        flexWrap: "wrap",
+                                      }}
+                                    >
+                                      <Button
+                                        size="small"
+                                        variant="outlined"
+                                        startIcon={<VisibilityIcon />}
+                                        onClick={() => {
+                                          setSearchMode("date")
+                                          setSearchMemberId("")
+                                          setPaymentDate(dayjs(r.dateKey))
+                                        }}
+                                        sx={{
+                                          borderRadius: 1.5,
+                                          textTransform: "none",
+                                        }}
+                                      >
+                                        දිනය බලන්න
+                                      </Button>
+                                      {isTreasurer && (
+                                        <>
+                                          <Button
+                                            size="small"
+                                            variant="outlined"
+                                            color="primary"
+                                            startIcon={<EditIcon />}
+                                            disabled={
+                                              loadingMemberSearch ||
+                                              savingData ||
+                                              deletingId === delKey
+                                            }
+                                            onClick={() =>
+                                              openEditDialog({
+                                                dateVal: r.dateKey,
+                                                memberIdNum:
+                                                  memberSearchResult?.member
+                                                    ?.member_id ?? r.memberId,
+                                                memberObjectId: r.member_Id,
+                                                memberName:
+                                                  memberSearchResult?.member
+                                                    ?.name || r.name,
+                                                memAmount: r.memPayment,
+                                                fineAmount: r.finePayment,
+                                              })
+                                            }
+                                            sx={{
+                                              borderRadius: 1.5,
+                                              textTransform: "none",
+                                              whiteSpace: "nowrap",
+                                            }}
+                                          >
+                                            සංස්කරණය
+                                          </Button>
+                                          <Button
+                                            size="small"
+                                            variant="outlined"
+                                            color="error"
+                                            startIcon={<DeleteIcon />}
+                                            disabled={
+                                              loadingMemberSearch ||
+                                              savingData ||
+                                              deletingId === delKey
+                                            }
+                                            onClick={() =>
+                                              setDeleteDialog({
+                                                open: true,
+                                                date: r.dateKey,
+                                                memberId: r.member_Id,
+                                                memberLabel: `#${r.member_Id}${
+                                                  memberSearchResult?.member?.name
+                                                    ? ` - ${memberSearchResult.member.name}`
+                                                    : ""
+                                                }`,
+                                                totalAmount: fmtAmount(r.totPayment),
+                                              })
+                                            }
+                                            sx={{
+                                              borderRadius: 1.5,
+                                              textTransform: "none",
+                                            }}
+                                          >
+                                            {deletingId === delKey
+                                              ? "ඉවත් වෙමින්..."
+                                              : "ඉවත් කරන්න"}
+                                          </Button>
+                                        </>
+                                      )}
+                                    </Box>
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            })}
+                            <TableRow sx={{ bgcolor: "#eef2ff" }}>
+                              <TableCell
+                                sx={{ fontWeight: 700, color: "#1e3a8a", py: 1.5 }}
+                              >
+                                එකතුව
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{ fontWeight: 700, color: "#1e3a8a" }}
+                              >
+                                {fmtAmount(allMemberTotals.memPayment)}
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{ fontWeight: 700, color: "#1e3a8a" }}
+                              >
+                                {fmtAmount(allMemberTotals.finePayment)}
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{ fontWeight: 800, color: "#1e3a8a" }}
+                              >
+                                {fmtAmount(allMemberTotals.total)}
+                              </TableCell>
+                              <TableCell />
+                            </TableRow>
+                          </TableBody>
+                        </Table>
+                      </TableContainer>
+                      <Divider />
+                      <TablePagination
+                        component="div"
+                        count={allMemberReceipts.length}
+                        page={page}
+                        onPageChange={(_, nextPage) => setPage(nextPage)}
+                        rowsPerPage={rowsPerPage}
+                        onRowsPerPageChange={e => {
+                          setRowsPerPage(parseInt(e.target.value, 10))
+                          setPage(0)
+                        }}
+                        rowsPerPageOptions={[10, 25, 50]}
+                        labelRowsPerPage="පේළි ගණන:"
+                      />
+                    </>
+                  )}
+                </Paper>
+              )}
+          </Box>
         ) : (
-          <>
+          <Box
+            ref={tableWrapperRef}
+            sx={{
+              minHeight:
+                searchTerm && lockedTableHeight
+                  ? `${lockedTableHeight}px`
+                  : undefined,
+            }}
+          >
             {loadingPayments && (
               <Box sx={{ mb: 1.5 }}>
-                <LinearProgress />
-                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                <LinearProgress sx={{ borderRadius: 1 }} />
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ display: "block", mt: 0.5 }}
+                >
                   {selectedDateKey
-                    ? `${selectedDateKey} දිනයේ ගෙවීම් පූරණය වෙමින් පවතී...`
+                    ? `${selectedDateKey.replace(/-/g, "/")} දිනයේ ගෙවීම් පූරණය වෙමින් පවතී...`
                     : "ගෙවීම් පූරණය වෙමින් පවතී..."}
                 </Typography>
               </Box>
             )}
+
+            {searchTerm && filteredPayments.length === 0 && !loadingPayments ? (
+              <Alert
+                severity="info"
+                sx={{ borderRadius: 2 }}
+                action={
+                  /^\d+$/.test(searchTerm) ? (
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={() => {
+                        setSearchMode("all")
+                        setLockedTableHeight(0)
+                        searchReceiptsAcrossAllDates(searchTerm)
+                      }}
+                    >
+                      සියලු දිනවල සොයන්න
+                    </Button>
+                  ) : null
+                }
+              >
+                සාමාජික අංකය &quot;{searchTerm}&quot; සඳහා මෙම දිනයේ ගෙවීම් වාර්තා හමු නොවීය.
+              </Alert>
+            ) : filteredPayments.length === 0 && !loadingPayments ? (
+              <Paper
+                elevation={0}
+                sx={{
+                  p: 5,
+                  textAlign: "center",
+                  borderRadius: 3,
+                  border: "1px dashed #cbd5e1",
+                  bgcolor: "#f8fafc",
+                }}
+              >
+                <ReceiptIcon sx={{ fontSize: 44, color: "#94a3b8", mb: 1 }} />
+                <Typography
+                  variant="subtitle1"
+                  sx={{ fontWeight: 600, color: "#475569" }}
+                >
+                  {selectedDateKey
+                    ? `${selectedDateKey.replace(/-/g, "/")} දින සඳහා ගෙවීම් රිසිට්පත් නොමැත`
+                    : "ගෙවීම් රිසිට්පත් නොමැත"}
+                </Typography>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{ mt: 0.5 }}
+                >
+                  {isTreasurer
+                    ? "ඉහත පෝරමයෙන් නව ගෙවීමක් ඇතුළත් කරන්න හෝ වෙනත් දිනයක් තෝරන්න."
+                    : "වෙනත් දිනයක් තෝරා ගෙවීම් රිසිට්පත් පරීක්ෂා කරන්න."}
+                </Typography>
+              </Paper>
+            ) : (
+              filteredPayments.length > 0 && (
+                <Paper
+                  elevation={0}
+                  sx={{
+                    borderRadius: 3,
+                    border: "1px solid #e2e8f0",
+                    overflow: "hidden",
+                  }}
+                >
+                  <TableContainer>
+                    <Table size="small" sx={{ minWidth: 680 }}>
+                      <TableHead>
+                        <TableRow sx={{ bgcolor: "#f1f5f9" }}>
+                          <TableCell
+                            sx={{ fontWeight: 700, py: 1.5, width: 120 }}
+                          >
+                            සාමාජික අංකය
+                          </TableCell>
+                          <TableCell sx={{ fontWeight: 700, py: 1.5 }}>
+                            නම
+                          </TableCell>
+                          <TableCell
+                            align="right"
+                            sx={{ fontWeight: 700, py: 1.5, width: 150 }}
+                          >
+                            සාමාජික මුදල්
+                          </TableCell>
+                          <TableCell
+                            align="right"
+                            sx={{ fontWeight: 700, py: 1.5, width: 150 }}
+                          >
+                            හිඟ මුදල්
+                          </TableCell>
+                          <TableCell
+                            align="right"
+                            sx={{ fontWeight: 700, py: 1.5, width: 150 }}
+                          >
+                            එකතුව
+                          </TableCell>
+                          {isTreasurer && (
+                            <TableCell
+                              align="right"
+                              sx={{ fontWeight: 700, py: 1.5, width: 250 }}
+                            >
+                              ක්‍රියා
+                            </TableCell>
+                          )}
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {paginatedDatePayments.map(payment => {
+                          const memVal = parseFloat(payment.memPayment || 0)
+                          const fineVal = parseFloat(payment.finePayment || 0)
+                          const rowTot = memVal + fineVal
+                          const delKey = `${payment.date}|${payment.member_Id}`
+                          return (
+                            <TableRow
+                              key={`${payment.member_Id}-${payment.date}`}
+                              hover
+                            >
+                              <TableCell>
+                                <Chip
+                                  label={`#${payment.memberId ?? payment.member_Id}`}
+                                  size="small"
+                                  color="primary"
+                                  variant="outlined"
+                                  sx={{ fontWeight: 700, height: 24 }}
+                                />
+                              </TableCell>
+                              <TableCell sx={{ fontWeight: 500 }}>
+                                {payment.name}
+                              </TableCell>
+                              <TableCell align="right">
+                                {fmtAmount(memVal)}
+                              </TableCell>
+                              <TableCell align="right">
+                                {fmtAmount(fineVal)}
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{ fontWeight: 700, color: "#1e3a8a" }}
+                              >
+                                {fmtAmount(rowTot)}
+                              </TableCell>
+                              {isTreasurer && (
+                                <TableCell align="right">
+                                  <Box
+                                    sx={{
+                                      display: "flex",
+                                      gap: 1,
+                                      justifyContent: "flex-end",
+                                      flexWrap: "nowrap",
+                                    }}
+                                  >
+                                    <Button
+                                      size="small"
+                                      variant="outlined"
+                                      color="primary"
+                                      startIcon={<EditIcon />}
+                                      disabled={
+                                        loadingPayments ||
+                                        savingData ||
+                                        deletingId === delKey
+                                      }
+                                      onClick={() =>
+                                        openEditDialog({
+                                          dateVal: payment.date,
+                                          memberIdNum: payment.memberId,
+                                          memberObjectId: payment.member_Id,
+                                          memberName: payment.name,
+                                          memAmount: memVal,
+                                          fineAmount: fineVal,
+                                        })
+                                      }
+                                      sx={{
+                                        borderRadius: 1.5,
+                                        textTransform: "none",
+                                        whiteSpace: "nowrap",
+                                      }}
+                                    >
+                                      සංස්කරණය
+                                    </Button>
+                                    <Button
+                                      size="small"
+                                      variant="outlined"
+                                      color="error"
+                                      startIcon={<DeleteIcon />}
+                                      disabled={
+                                        loadingPayments ||
+                                        savingData ||
+                                        deletingId === delKey
+                                      }
+                                      onClick={() =>
+                                        setDeleteDialog({
+                                          open: true,
+                                          date: payment.date,
+                                          memberId: payment.member_Id,
+                                          memberLabel: `#${
+                                            payment.memberId ?? payment.member_Id
+                                          }${payment.name ? ` - ${payment.name}` : ""}`,
+                                          totalAmount: fmtAmount(rowTot),
+                                        })
+                                      }
+                                      sx={{
+                                        borderRadius: 1.5,
+                                        textTransform: "none",
+                                        whiteSpace: "nowrap",
+                                      }}
+                                    >
+                                      {deletingId === delKey
+                                        ? "ඉවත් වෙමින්..."
+                                        : "ඉවත් කරන්න"}
+                                    </Button>
+                                  </Box>
+                                </TableCell>
+                              )}
+                            </TableRow>
+                          )
+                        })}
+                        <TableRow sx={{ bgcolor: "#eef2ff" }}>
+                          <TableCell />
+                          <TableCell
+                            sx={{ fontWeight: 700, color: "#1e3a8a", py: 1.5 }}
+                          >
+                            එකතුව
+                          </TableCell>
+                          <TableCell
+                            align="right"
+                            sx={{ fontWeight: 700, color: "#1e3a8a" }}
+                          >
+                            {fmtAmount(dateTotals.mem)}
+                          </TableCell>
+                          <TableCell
+                            align="right"
+                            sx={{ fontWeight: 700, color: "#1e3a8a" }}
+                          >
+                            {fmtAmount(dateTotals.fine)}
+                          </TableCell>
+                          <TableCell
+                            align="right"
+                            sx={{ fontWeight: 800, color: "#1e3a8a" }}
+                          >
+                            {fmtAmount(dateTotals.total)}
+                          </TableCell>
+                          {isTreasurer && <TableCell />}
+                        </TableRow>
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                  <Divider />
+                  <TablePagination
+                    component="div"
+                    count={filteredPayments.length}
+                    page={page}
+                    onPageChange={(_, nextPage) => setPage(nextPage)}
+                    rowsPerPage={rowsPerPage}
+                    onRowsPerPageChange={e => {
+                      setRowsPerPage(parseInt(e.target.value, 10))
+                      setPage(0)
+                    }}
+                    rowsPerPageOptions={[10, 25, 50, 100]}
+                    labelRowsPerPage="පේළි ගණන:"
+                  />
+                </Paper>
+              )
+            )}
+          </Box>
+        )}
+      </Box>
+
+      <Dialog
+        open={editDialog.open}
+        onClose={closeEditDialog}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700 }}>
+          ගෙවීම් රිසිට්පත සංස්කරණය
+        </DialogTitle>
+        <DialogContent dividers>
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 2, pt: 0.5 }}>
             <Box
-              ref={tableWrapperRef}
               sx={{
-                minHeight:
-                  searchTerm && lockedTableHeight ? `${lockedTableHeight}px` : undefined,
+                p: 1.25,
+                borderRadius: 1.5,
+                bgcolor: "#f0f9ff",
+                border: "1px solid #bae6fd",
               }}
             >
-              {searchTerm && filteredPayments.length === 0 && !loadingPayments ? (
-                <Alert
-                  severity="info"
-                  action={
-                    /^\d+$/.test(searchTerm) ? (
-                      <Button
-                        color="inherit"
-                        size="small"
-                        onClick={() => {
-                          setSearchMode("all")
-                          setLockedTableHeight(0)
-                          searchReceiptsAcrossAllDates(searchTerm)
-                        }}
-                      >
-                        සියලු දිනවල සොයන්න
-                      </Button>
-                    ) : null
-                  }
-                >
-                  සාමාජික අංකය &quot;{searchTerm}&quot; සඳහා ගෙවීම් වාර්තා හමු නොවීය
-                </Alert>
-              ) : (
-                <StickyHeadTable
-                  key={selectedDateKey || "invalid-date"}
-                  resetPageKey={searchTerm}
-                  columnsArray={columnsArray}
-                  dataArray={dataArray}
-                  headingAlignment={"left"}
-                  dataAlignment={"left"}
-                />
-              )}
+              <Typography variant="body2" sx={{ fontWeight: 700, color: "#0c4a6e" }}>
+                #{editDialog.memberId ?? editDialog.member_Id} —{" "}
+                {editDialog.memberName}
+              </Typography>
             </Box>
-          </>
-        )}
-      </section>
+
+            <TextField
+              fullWidth
+              size="small"
+              type="date"
+              label="ගෙවූ දිනය"
+              value={editDialog.date}
+              onChange={e =>
+                setEditDialog(prev => ({ ...prev, date: e.target.value }))
+              }
+              InputLabelProps={{ shrink: true }}
+              inputProps={{ max: dayjs().format("YYYY-MM-DD") }}
+              disabled={savingEdit}
+            />
+
+            <TextField
+              fullWidth
+              size="small"
+              type="number"
+              label="සාමාජික මුදල්"
+              value={editDialog.memPayment}
+              onChange={e =>
+                setEditDialog(prev => ({ ...prev, memPayment: e.target.value }))
+              }
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">රු.</InputAdornment>
+                ),
+              }}
+              inputProps={{ min: 0 }}
+              disabled={savingEdit}
+            />
+
+            <TextField
+              fullWidth
+              size="small"
+              type="number"
+              label="හිඟ මුදල්"
+              value={editDialog.finePayment}
+              onChange={e =>
+                setEditDialog(prev => ({ ...prev, finePayment: e.target.value }))
+              }
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">රු.</InputAdornment>
+                ),
+              }}
+              inputProps={{ min: 0 }}
+              disabled={savingEdit}
+            />
+
+            <Box
+              sx={{
+                p: 1.25,
+                borderRadius: 1.5,
+                bgcolor: "#eef2ff",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <Typography variant="body2" sx={{ fontWeight: 700, color: "#312e81" }}>
+                නව එකතුව:
+              </Typography>
+              <Typography variant="subtitle1" sx={{ fontWeight: 800, color: "#312e81" }}>
+                {fmtRs(editTotalNum)}
+              </Typography>
+            </Box>
+
+            {editError && (
+              <Alert severity="error" sx={{ borderRadius: 1.5 }}>
+                {editError}
+              </Alert>
+            )}
+          </Box>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button onClick={closeEditDialog} disabled={savingEdit}>
+            අවලංගු කරන්න
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleSaveEdit}
+            disabled={!canSaveEdit}
+            startIcon={
+              savingEdit ? (
+                <CircularProgress size={16} color="inherit" />
+              ) : (
+                <EditIcon />
+              )
+            }
+          >
+            යාවත්කාලීන කරන්න
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       <ConfirmDialog
         open={deleteDialog.open}
         title="ගෙවීම් රිසිට්පත ඉවත් කිරීම"
-        message={`${deleteDialog.memberLabel} සඳහා ${String(deleteDialog.date || "").replace(/-/g, "/")} දින ගෙවූ රු. ${deleteDialog.totalAmount} රිසිට්පත ඉවත් කරන්නද?`}
+        message={`${deleteDialog.memberLabel} සඳහා ${String(
+          deleteDialog.date || ""
+        ).replace(/-/g, "/")} දින ගෙවූ රු. ${
+          deleteDialog.totalAmount
+        } රිසිට්පත ඉවත් කරන්නද?`}
         details="මෙම ගෙවීම් සටහන ඉවත් කළ පසු නැවත ප්‍රතිවර්තනය කළ නොහැක."
         loading={Boolean(deletingId)}
         onClose={() =>
