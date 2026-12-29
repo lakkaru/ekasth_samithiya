@@ -28,7 +28,7 @@ export default function LoanMenu({ hasLoanAccess, isLoanTreasurer, isTreasurer }
             px: 2,
           }}
         >
-          සාමාජික තොරතුරු
+          මුල්‍ය තොරතුරු
         </Button>
       )}
       <Button

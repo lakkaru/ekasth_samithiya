@@ -39,7 +39,7 @@ export default function TreasurerMobileMenu({ isTreasurer, onMenuItemClick }) {
           transition: 'all 0.2s ease'
         }}
       >
-        සාමාජික තොරතුරු
+        මුල්‍ය තොරතුරු
       </Button>
 
       {/* Grouped Financial Menu */}

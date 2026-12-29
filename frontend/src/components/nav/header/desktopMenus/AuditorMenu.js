@@ -38,7 +38,7 @@ const AuditorMenu = ({ isAuditor }) => {
           },
         }}
       >
-        සාමාජික තොරතුරු
+        මුල්‍ය තොරතුරු
       </Button>
 
       <Button

@@ -263,7 +263,7 @@ const ViceSecretaryMenu = ({ isViceSecretary }) => {
           },
         }}
       >
-        සාමාජික තොරතුරු
+        මුල්‍ය තොරතුරු
       </Button>
       <Menu
         anchorEl={memberInfoAnchorEl}

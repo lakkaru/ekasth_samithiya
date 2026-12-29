@@ -39,7 +39,7 @@ export default function LoanMobileMenu({ hasLoanAccess, isLoanTreasurer, isTreas
           transition: 'all 0.2s ease'
         }}
       >
-        සාමාජික තොරතුරු
+        මුල්‍ය තොරතුරු
       </Button>
       <Typography variant="body2" sx={{ 
         color: "#666", 

@@ -52,7 +52,7 @@ const AuditorMobileMenu = ({ isAuditor, onMenuItemClick }) => {
           transition: 'all 0.2s ease'
         }}
       >
-        සාමාජික තොරතුරු
+        මුල්‍ය තොරතුරු
       </Button>
 
       {/* Loan Section */}

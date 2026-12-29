@@ -295,7 +295,7 @@ export default function ViceSecretaryMobileMenu({ isViceSecretary, onMenuItemCli
         gap: 0.5
       }}>
         <PersonIcon fontSize="small" />
-        සාමාජික තොරතුරු
+        මුල්‍ය තොරතුරු
       </Typography>
       <Button
         color="inherit"
