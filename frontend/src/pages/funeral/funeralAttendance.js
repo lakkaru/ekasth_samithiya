@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from "react"
 import {
+  Avatar,
   Box,
   Button,
   Typography,
@@ -9,10 +10,13 @@ import {
   Alert,
   Card,
   CardContent,
+  Collapse,
+  Divider,
   Grid,
   Chip,
   FormControl,
   InputLabel,
+  Paper,
   Switch,
   FormControlLabel,
   TextField,
@@ -25,6 +29,14 @@ import FuneralAttendanceJsonImporter from "../../components/funeral/FuneralAtten
 import TwoColumnCameraScannerModal from "../../components/common/TwoColumnCameraScannerModal"
 import PlaylistAddCheckIcon from "@mui/icons-material/PlaylistAddCheck"
 import PhotoCameraIcon from "@mui/icons-material/PhotoCamera"
+import CalendarIcon from "@mui/icons-material/CalendarToday"
+import ExpandLessIcon from "@mui/icons-material/ExpandLess"
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore"
+import FactCheckIcon from "@mui/icons-material/FactCheck"
+import LocationIcon from "@mui/icons-material/LocationOn"
+import PersonIcon from "@mui/icons-material/Person"
+import RestartAltIcon from "@mui/icons-material/RestartAlt"
+import TuneIcon from "@mui/icons-material/Tune"
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
@@ -71,12 +83,19 @@ export default function FuneralAttendance() {
   const [originalFineExemptAbsents, setOriginalFineExemptAbsents] = useState([])
   const [importerOpen, setImporterOpen] = useState(false)
   const [cameraScannerOpen, setCameraScannerOpen] = useState(false)
+  const [showFineSettings, setShowFineSettings] = useState(false)
+  const [showFinedMembers, setShowFinedMembers] = useState(false)
   const [chartMeta, setChartMeta] = useState({
     memberIds: [],
     membersWithStatus: [],
     columnRanges: [],
   })
   const [importedAttendance, setImportedAttendance] = useState(null)
+
+  const recentFunerals = useMemo(
+    () => availableFunerals.slice(0, 6),
+    [availableFunerals]
+  )
 
   const funeralExemptIds = useMemo(
     () =>
@@ -193,10 +212,11 @@ export default function FuneralAttendance() {
     }
   }
 
-  const handleFuneralChange = (event) => {
-    const funeralId = event.target.value
+  const selectFuneralById = (funeralId) => {
     setSelectedFuneralId(funeralId)
     clearFuneralDetails()
+    setShowFineSettings(false)
+    setShowFinedMembers(false)
     setError("")
     setSuccess("")
     if (funeralId) {
@@ -205,6 +225,10 @@ export default function FuneralAttendance() {
       requestSeqRef.current++
       setFetchingFuneral(false)
     }
+  }
+
+  const handleFuneralChange = (event) => {
+    selectFuneralById(event.target.value)
   }
 
   const saveAttendance = async ({ absentMemberIds, exemptPresentMemberIds = [] }) => {
@@ -387,68 +411,163 @@ export default function FuneralAttendance() {
     }
   }
 
+  const positiveFinedMembers = useMemo(
+    () =>
+      finedMembers
+        .filter((member) => member.fineAmount > 0)
+        .sort((a, b) => a.member_id - b.member_id),
+    [finedMembers]
+  )
+  const totalFineAmount = useMemo(
+    () => positiveFinedMembers.reduce((sum, member) => sum + member.fineAmount, 0),
+    [positiveFinedMembers]
+  )
+  const finePerMember = fineSettings.funeralAttendanceFine || 100
+  const parsedExemptCount = parseExemptMemberIds(fineExemptInput).length
+
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
       <section>
-        <Typography variant="h4" component="h1" gutterBottom sx={{ mb: 4, textAlign: "center" }}>
-          අවමංගල්‍ය උත්සව පැමිණීම
-        </Typography>
+        {/* Hero Header Banner */}
+        <Paper
+          elevation={0}
+          sx={{
+            borderRadius: 3,
+            p: { xs: 2.5, sm: 3.25 },
+            mb: 3,
+            background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+            color: "white",
+            boxShadow: "0 6px 24px rgba(102, 126, 234, 0.28)",
+          }}
+        >
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 2,
+            }}
+          >
+            <Box sx={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>
+              <Avatar
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.95)",
+                  color: "#667eea",
+                  width: { xs: 44, sm: 52 },
+                  height: { xs: 44, sm: 52 },
+                  flexShrink: 0,
+                  boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+                }}
+              >
+                <FactCheckIcon sx={{ fontSize: { xs: 24, sm: 28 } }} />
+              </Avatar>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  variant="h5"
+                  component="h1"
+                  sx={{
+                    fontWeight: 700,
+                    fontSize: { xs: "1.25rem", sm: "1.6rem" },
+                    lineHeight: 1.25,
+                    textShadow: "0 1px 2px rgba(0,0,0,0.15)",
+                  }}
+                >
+                  අවමංගල්‍ය උත්සව පැමිණීම
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{ opacity: 0.9, mt: 0.5, fontSize: { xs: "0.82rem", sm: "0.9rem" } }}
+                >
+                  අවමංගල්‍ය පැමිණීම් සලකුණු කිරීම සහ දඩ කළමනාකරණය
+                </Typography>
+              </Box>
+            </Box>
+            {!isViceSecretary && (
+              <Chip
+                label="බැලීමට පමණි (Read-only)"
+                size="small"
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.18)",
+                  color: "#fff",
+                  border: "1px solid rgba(255,255,255,0.45)",
+                  fontWeight: 600,
+                }}
+              />
+            )}
+          </Box>
+        </Paper>
 
         {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
+          <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
             {error}
           </Alert>
         )}
 
         {success && (
-          <Alert severity="success" sx={{ mb: 2 }}>
+          <Alert severity="success" sx={{ mb: 2, borderRadius: 2 }}>
             {success}
           </Alert>
         )}
 
         {/* Funeral Selection Section */}
-        <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <FormControl fullWidth sx={{ mb: 2 }}>
-              <InputLabel>අවමංගල්‍ය උත්සවය තෝරන්න</InputLabel>
-              <Select
-                value={selectedFuneralId}
-                label="අවමංගල්‍ය උත්සවය තෝරන්න"
-                onChange={handleFuneralChange}
-                disabled={loading}
-              >
-                <MenuItem value="">
-                  <em>අවමංගල්‍ය උත්සවයක් තෝරන්න</em>
-                </MenuItem>
-                {groupedFunerals.flatMap(([year, funerals]) => [
-                  <ListSubheader
-                    key={`year-${year}`}
-                    sx={{
-                      fontWeight: "bold",
-                      lineHeight: "34px",
-                      bgcolor: "#f5f5f5",
-                      color: "primary.main",
-                    }}
-                  >
-                    {year}
-                  </ListSubheader>,
-                  ...funerals.map((funeral) => (
-                    <MenuItem key={funeral._id} value={funeral._id} sx={{ pl: 3 }}>
-                      {formatDate(funeral.date)} - {getDeceasedName(funeral)} ({funeral.member_id?.member_id ? `#${funeral.member_id.member_id} - ` : ""}{funeral.member_id?.name}{funeral.member_id?.area ? `, ${funeral.member_id.area}` : ""})
-                    </MenuItem>
-                  )),
-                ])}
-              </Select>
-            </FormControl>
+        <Card elevation={0} sx={{ mb: 3, borderRadius: 3, border: "1px solid #e2e8f0" }}>
+          <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+            <Box
+              sx={{
+                display: "flex",
+                flexDirection: { xs: "column", sm: "row" },
+                gap: 1.5,
+                alignItems: { xs: "stretch", sm: "center" },
+              }}
+            >
+              <FormControl fullWidth size="small">
+                <InputLabel>අවමංගල්‍ය උත්සවය තෝරන්න</InputLabel>
+                <Select
+                  value={selectedFuneralId}
+                  label="අවමංගල්‍ය උත්සවය තෝරන්න"
+                  onChange={handleFuneralChange}
+                  disabled={loading}
+                >
+                  <MenuItem value="">
+                    <em>අවමංගල්‍ය උත්සවයක් තෝරන්න</em>
+                  </MenuItem>
+                  {groupedFunerals.flatMap(([year, funerals]) => [
+                    <ListSubheader
+                      key={`year-${year}`}
+                      sx={{
+                        fontWeight: "bold",
+                        lineHeight: "34px",
+                        bgcolor: "#eef2ff",
+                        color: "#4338ca",
+                      }}
+                    >
+                      {year}
+                    </ListSubheader>,
+                    ...funerals.map((funeral) => (
+                      <MenuItem key={funeral._id} value={funeral._id} sx={{ pl: 3 }}>
+                        {formatDate(funeral.date)} - {getDeceasedName(funeral)} ({funeral.member_id?.member_id ? `#${funeral.member_id.member_id} - ` : ""}{funeral.member_id?.name}{funeral.member_id?.area ? `, ${funeral.member_id.area}` : ""})
+                      </MenuItem>
+                    )),
+                  ])}
+                </Select>
+              </FormControl>
 
-            <Box sx={{ display: 'flex', gap: 2 }}>
               <Button
                 variant="outlined"
+                startIcon={<RestartAltIcon />}
                 onClick={resetForm}
                 disabled={loading || !selectedFuneralId}
+                sx={{
+                  flexShrink: 0,
+                  height: 40,
+                  borderRadius: 2,
+                  textTransform: "none",
+                  fontWeight: 600,
+                }}
               >
-                Reset
+                යළි සකසන්න
               </Button>
             </Box>
           </CardContent>
@@ -456,9 +575,9 @@ export default function FuneralAttendance() {
 
         {/* Loading State */}
         {fetchingFuneral && (
-          <Card sx={{ mb: 3 }}>
+          <Card elevation={0} sx={{ mb: 3, borderRadius: 3, border: "1px solid #e2e8f0" }}>
             <CardContent sx={{ display: "flex", flexDirection: "column", alignItems: "center", py: 5, gap: 2 }}>
-              <CircularProgress />
+              <CircularProgress size={32} />
               <Typography color="text.secondary">
                 අවමංගල්‍ය තොරතුරු ලබා ගනිමින් පවතී...
               </Typography>
@@ -466,63 +585,153 @@ export default function FuneralAttendance() {
           </Card>
         )}
 
-        {/* Funeral Information */}
+        {/* Funeral Information & KPI Summary */}
         {currentFuneral && (
-          <Card sx={{ mb: 3 }}>
-            <CardContent>
-              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1, mb: 1 }}>
-                <Typography variant="h6">
-                  අවමංගල්‍ය තොරතුරු
-                </Typography>
-                {currentFuneral.skipAttendanceFines && (
+          <Card elevation={0} sx={{ mb: 3, borderRadius: 3, border: "1px solid #e2e8f0" }}>
+            <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: 1.5,
+                }}
+              >
+                <Box>
+                  <Typography variant="caption" sx={{ color: "#64748b", fontWeight: 600 }}>
+                    අවමංගල්‍ය තොරතුරු
+                  </Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 700, color: "#0f172a" }}>
+                    {getDeceasedName(currentFuneral)}
+                  </Typography>
+                </Box>
+                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
                   <Chip
-                    label="නොපැමිණීම් දඩ අය නොකෙරේ"
-                    color="warning"
                     size="small"
-                    sx={{ fontWeight: 700 }}
+                    icon={<PersonIcon sx={{ fontSize: 16 }} />}
+                    label={`${currentFuneral.member_id?.member_id ? `#${currentFuneral.member_id.member_id} - ` : ""}${currentFuneral.member_id?.name || ""}`}
+                    sx={{ bgcolor: "#eef2ff", color: "#3730a3", fontWeight: 600 }}
                   />
-                )}
-              </Box>
-              <Grid container spacing={2}>
-                <Grid item xs={12} sm={6}>
-                  <Typography><strong>දිනය:</strong> {formatDate(currentFuneral.date)}</Typography>
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <Typography><strong>මියගත් අයගේ නම:</strong> {getDeceasedName(currentFuneral)}</Typography>
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <Typography>
-                    <strong>සාමාජිකයා:</strong> {currentFuneral.member_id?.member_id ? `#${currentFuneral.member_id.member_id} - ` : ""}{currentFuneral.member_id?.name}
-                  </Typography>
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <Typography><strong>ප්‍රදේශය:</strong> {currentFuneral.member_id?.area}</Typography>
-                </Grid>
-                <Grid item xs={12}>
-                  <Typography><strong>මුළු නොපැමිණි සාමාජිකයන්:</strong> {calculateFineEligibleAbsents().totalAbsents}</Typography>
-                  {currentFuneral.exemptEventPresents?.length > 0 && (
-                    <Typography color="success.main" sx={{ mt: 0.5 }}>
-                      <strong>පැමිණි නිදහස් සාමාජිකයන්:</strong> {currentFuneral.exemptEventPresents.length}
-                    </Typography>
+                  <Chip
+                    size="small"
+                    icon={<CalendarIcon sx={{ fontSize: 14 }} />}
+                    label={formatDate(currentFuneral.date)}
+                    sx={{ bgcolor: "#f1f5f9", color: "#334155", fontWeight: 600 }}
+                  />
+                  {currentFuneral.member_id?.area && (
+                    <Chip
+                      size="small"
+                      icon={<LocationIcon sx={{ fontSize: 16 }} />}
+                      label={currentFuneral.member_id.area}
+                      sx={{ bgcolor: "#f1f5f9", color: "#334155", fontWeight: 600 }}
+                    />
                   )}
-                  <Typography color="error" sx={{ fontSize: '0.9rem', mt: 1 }}>
-                    <strong>දඩ මුදල (එක් අයෙකු සඳහා):</strong> රු. {process.env.GATSBY_FUNERAL_ATTENDANCE_FINE_VALUE || 100}
-                  </Typography>
-                  <Typography color="error" sx={{ fontSize: '0.9rem' }}>
-                    <strong>මුළු දඩ මුදල:</strong> රු. {finedMembers.filter(member => member.fineAmount > 0).reduce((sum, member) => sum + member.fineAmount, 0)}
-                  </Typography>
+                  {currentFuneral.skipAttendanceFines && (
+                    <Chip
+                      label="නොපැමිණීම් දඩ අය නොකෙරේ"
+                      color="warning"
+                      size="small"
+                      sx={{ fontWeight: 700 }}
+                    />
+                  )}
+                </Box>
+              </Box>
 
-                  {roles.includes("vice-secretary") && (
-                    <Box
-                      sx={{
-                        mt: 2,
-                        p: 1.5,
-                        borderRadius: 1,
-                        bgcolor: skipAttendanceFines ? "#fff8e1" : "#f8fafc",
-                        border: "1px solid",
-                        borderColor: skipAttendanceFines ? "warning.main" : "#e0e0e0"
-                      }}
-                    >
+              <Divider sx={{ my: 2 }} />
+
+              {/* Compact KPI Stat Tiles */}
+              <Grid container spacing={1.5}>
+                <Grid item xs={6} sm={3}>
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#fef2f2", border: "1px solid #fee2e2" }}>
+                    <Typography variant="caption" sx={{ color: "#b91c1c", fontWeight: 600 }}>
+                      මුළු නොපැමිණි
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: "#7f1d1d", lineHeight: 1.2 }}>
+                      {calculateFineEligibleAbsents().totalAbsents}
+                    </Typography>
+                  </Box>
+                </Grid>
+                <Grid item xs={6} sm={3}>
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#ecfdf5", border: "1px solid #d1fae5" }}>
+                    <Typography variant="caption" sx={{ color: "#047857", fontWeight: 600 }}>
+                      පැමිණි නිදහස්
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: "#064e3b", lineHeight: 1.2 }}>
+                      {currentFuneral.exemptEventPresents?.length || 0}
+                    </Typography>
+                  </Box>
+                </Grid>
+                <Grid item xs={6} sm={3}>
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                    <Typography variant="caption" sx={{ color: "#475569", fontWeight: 600 }}>
+                      දඩ මුදල (අයෙකුට)
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: "#1e293b", lineHeight: 1.2 }}>
+                      රු. {Number(finePerMember).toLocaleString()}
+                    </Typography>
+                  </Box>
+                </Grid>
+                <Grid item xs={6} sm={3}>
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#fff7ed", border: "1px solid #fed7aa" }}>
+                    <Typography variant="caption" sx={{ color: "#c2410c", fontWeight: 600 }}>
+                      මුළු දඩ මුදල
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: "#7c2d12", lineHeight: 1.2 }}>
+                      රු. {totalFineAmount.toLocaleString()}
+                    </Typography>
+                  </Box>
+                </Grid>
+              </Grid>
+
+              {/* Collapsible Fine Exemption Settings (Vice-Secretary only) */}
+              {roles.includes("vice-secretary") && (
+                <Box
+                  sx={{
+                    mt: 2,
+                    borderRadius: 2,
+                    border: "1px solid",
+                    borderColor: skipAttendanceFines ? "warning.main" : "#e2e8f0",
+                    bgcolor: skipAttendanceFines ? "#fffbeb" : "#f8fafc",
+                    overflow: "hidden",
+                  }}
+                >
+                  <Box
+                    onClick={() => setShowFineSettings((prev) => !prev)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault()
+                        setShowFineSettings((prev) => !prev)
+                      }
+                    }}
+                    sx={{
+                      px: 1.5,
+                      py: 1,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 1,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                      <TuneIcon fontSize="small" color={skipAttendanceFines ? "warning" : "action"} />
+                      <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "#1e293b" }}>
+                        දඩ නිදහස් සැකසුම්
+                      </Typography>
+                      {skipAttendanceFines ? (
+                        <Chip size="small" color="warning" label="දඩ අය නොකෙරේ" />
+                      ) : parsedExemptCount > 0 ? (
+                        <Chip size="small" color="info" variant="outlined" label={`නිදහස් අංක: ${parsedExemptCount}`} />
+                      ) : null}
+                    </Box>
+                    {showFineSettings ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+                  </Box>
+                  <Collapse in={showFineSettings}>
+                    <Box sx={{ px: 1.5, pb: 1.5, pt: 0.5, borderTop: "1px solid #e2e8f0" }}>
                       <FormControlLabel
                         control={
                           <Switch
@@ -532,7 +741,7 @@ export default function FuneralAttendance() {
                             disabled={loading}
                           />
                         }
-                        label="මෙම අවමංගල්‍යය සඳහා නොපැමිණි සාමාජිකයන්ට දඩ අය නොකරන්න (Avoid assigning attendance fines for this funeral)"
+                        label="මෙම අවමංගල්‍යය සඳහා නොපැමිණි සාමාජිකයන්ට දඩ අය නොකරන්න"
                       />
 
                       {skipAttendanceFines ? (
@@ -543,14 +752,14 @@ export default function FuneralAttendance() {
                         <TextField
                           size="small"
                           fullWidth
-                          sx={{ mt: 1 }}
-                          label="දඩයෙන් නිදහස් කළ යුතු සාමාජික අංක (Optional — Exempt specific IDs, e.g. 12, 45)"
+                          sx={{ mt: 1, bgcolor: "#fff" }}
+                          label="දඩයෙන් නිදහස් කළ යුතු සාමාජික අංක (උදා: 12, 45)"
                           value={fineExemptInput}
                           onChange={(e) => setFineExemptInput(e.target.value)}
                           disabled={loading}
                           helperText={
-                            parseExemptMemberIds(fineExemptInput).length > 0
-                              ? `නිදහස් කරන ලද සාමාජික අංක (${parseExemptMemberIds(fineExemptInput).length}): ${parseExemptMemberIds(fineExemptInput).join(", ")}`
+                            parsedExemptCount > 0
+                              ? `නිදහස් කරන ලද සාමාජික අංක (${parsedExemptCount}): ${parseExemptMemberIds(fineExemptInput).join(", ")}`
                               : "විශේෂ හේතු මත දඩයෙන් නිදහස් කළ යුතු නොපැමිණි සාමාජික අංක කොමාවකින් වෙන් කර ඇතුළත් කරන්න."
                           }
                         />
@@ -560,44 +769,76 @@ export default function FuneralAttendance() {
                         මෙම දඩ සැකසුම් වෙනස්කම් සුරැකීමට පහත &ldquo;පැමිණීම සුරකින්න&rdquo; බොත්තම ඔබන්න.
                       </Typography>
                     </Box>
-                  )}
-                </Grid>
+                  </Collapse>
+                </Box>
+              )}
 
-                {/* Show fined members if any exist with non-zero fine amounts */}
-                {finedMembers.filter(member => member.fineAmount > 0).length > 0 && (
-                  <Grid item xs={12}>
-                    <Typography variant="h6" sx={{ mt: 2, mb: 1, color: 'error.main' }}>
-                      අවමංගල්‍ය නොපැමිණීම් දඩ ගෙවන සාමාජිකයන් ({finedMembers.filter(member => member.fineAmount > 0).length})
+              {/* Collapsible Fined Members Box */}
+              {positiveFinedMembers.length > 0 && (
+                <Box
+                  sx={{
+                    mt: 2,
+                    border: "1px solid",
+                    borderColor: "error.light",
+                    borderRadius: 2,
+                    bgcolor: "#fef2f2",
+                    overflow: "hidden",
+                  }}
+                >
+                  <Box
+                    onClick={() => setShowFinedMembers((prev) => !prev)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault()
+                        setShowFinedMembers((prev) => !prev)
+                      }
+                    }}
+                    sx={{
+                      px: 1.5,
+                      py: 1,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Typography variant="subtitle2" sx={{ color: "error.main", fontWeight: 700 }}>
+                      අවමංගල්‍ය නොපැමිණීම් දඩ ගෙවන සාමාජිකයන් ({positiveFinedMembers.length}) — රු. {totalFineAmount.toLocaleString()}
                     </Typography>
-                    <Box sx={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: 1,
-                      maxHeight: '200px',
-                      overflowY: 'auto',
-                      p: 1.5,
-                      border: '1px solid',
-                      borderColor: 'error.main',
-                      borderRadius: 1,
-                      bgcolor: '#ffebee'
-                    }}>
-                      {finedMembers
-                        .filter(member => member.fineAmount > 0)
-                        .sort((a, b) => a.member_id - b.member_id)
-                        .map(member => (
-                          <Chip
-                            key={member.member_id}
-                            label={`${member.member_id} (රු.${member.fineAmount})`}
-                            size="small"
-                            color="error"
-                            variant="outlined"
-                            sx={{ fontSize: '0.75rem' }}
-                          />
-                        ))}
+                    {showFinedMembers ? (
+                      <ExpandLessIcon fontSize="small" color="error" />
+                    ) : (
+                      <ExpandMoreIcon fontSize="small" color="error" />
+                    )}
+                  </Box>
+                  <Collapse in={showFinedMembers}>
+                    <Box
+                      sx={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 1,
+                        maxHeight: "200px",
+                        overflowY: "auto",
+                        p: 1.5,
+                        borderTop: "1px solid #fecaca",
+                      }}
+                    >
+                      {positiveFinedMembers.map((member) => (
+                        <Chip
+                          key={member.member_id}
+                          label={`${member.member_id} (රු.${member.fineAmount})`}
+                          size="small"
+                          color="error"
+                          variant="outlined"
+                          sx={{ fontSize: "0.75rem", bgcolor: "#fff" }}
+                        />
+                      ))}
                     </Box>
-                  </Grid>
-                )}
-              </Grid>
+                  </Collapse>
+                </Box>
+              )}
             </CardContent>
           </Card>
         )}
@@ -680,20 +921,95 @@ export default function FuneralAttendance() {
           </>
         )}
 
-        {/* Show helpful message when no funeral is selected */}
+        {/* Quick recent funeral cards when none is selected */}
         {!selectedFuneralId && !fetchingFuneral && (
-          <Card sx={{ mt: 3, textAlign: 'center', py: 4 }}>
-            <CardContent>
-              <Typography variant="h6" color="text.secondary" gutterBottom>
+          <Paper
+            elevation={0}
+            sx={{
+              borderRadius: 3,
+              p: { xs: 2, sm: 2.5 },
+              border: "1px solid #e2e8f0",
+              bgcolor: "#fff",
+            }}
+          >
+            <Box sx={{ mb: 2 }}>
+              <Typography variant="h6" sx={{ fontWeight: 700, color: "#1e293b" }}>
+                මෑතකාලීන අවමංගල්‍ය උත්සව
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
                 {isViceSecretary
-                  ? "අවමංගල්‍ය පැමිණීම සටහන් කිරීම සඳහා"
-                  : "අවමංගල්‍ය පැමිණීම සහ දඩ විස්තර බැලීම සඳහා"}
+                  ? "අවමංගල්‍ය පැමිණීම සටහන් කිරීමට පහතින් හෝ ඉහත ලැයිස්තුවෙන් තෝරන්න"
+                  : "අවමංගල්‍ය පැමිණීම සහ දඩ විස්තර බැලීමට පහතින් හෝ ඉහත ලැයිස්තුවෙන් තෝරන්න"}
               </Typography>
-              <Typography color="text.secondary">
-                කරුණාකර ඉහත අවමංගල්‍ය උත්සවයක් තෝරන්න
-              </Typography>
-            </CardContent>
-          </Card>
+            </Box>
+            {recentFunerals.length === 0 ? (
+              <Box sx={{ py: 3, textAlign: "center", color: "text.secondary" }}>
+                <Typography>කිසිදු අවමංගල්‍යයක් සොයා ගත නොහැක</Typography>
+              </Box>
+            ) : (
+              <Grid container spacing={2}>
+                {recentFunerals.map((funeral) => (
+                  <Grid item xs={12} sm={6} md={4} key={funeral._id}>
+                    <Paper
+                      variant="outlined"
+                      onClick={() => selectFuneralById(funeral._id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault()
+                          selectFuneralById(funeral._id)
+                        }
+                      }}
+                      sx={{
+                        p: 2,
+                        height: "100%",
+                        borderRadius: 2.5,
+                        borderColor: "#e2e8f0",
+                        cursor: "pointer",
+                        transition: "all 0.2s ease",
+                        display: "flex",
+                        flexDirection: "column",
+                        justifyContent: "space-between",
+                        gap: 1.25,
+                        "&:hover": {
+                          borderColor: "#667eea",
+                          bgcolor: "#f8faff",
+                          transform: "translateY(-2px)",
+                          boxShadow: "0 6px 18px rgba(102, 126, 234, 0.14)",
+                        },
+                      }}
+                    >
+                      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 1 }}>
+                        <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#0f172a", lineHeight: 1.35 }}>
+                          {getDeceasedName(funeral)}
+                        </Typography>
+                        {funeral.member_id?.member_id && (
+                          <Chip
+                            size="small"
+                            label={`#${funeral.member_id.member_id}`}
+                            sx={{ bgcolor: "#eef2ff", color: "#4338ca", fontWeight: 700, fontSize: "0.72rem", flexShrink: 0 }}
+                          />
+                        )}
+                      </Box>
+                      <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, color: "text.secondary", fontSize: "0.84rem" }}>
+                          <CalendarIcon sx={{ fontSize: 15, color: "#667eea" }} />
+                          <span>{formatDate(funeral.date)}</span>
+                        </Box>
+                        {funeral.member_id?.area && (
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, color: "text.secondary", fontSize: "0.84rem" }}>
+                            <LocationIcon sx={{ fontSize: 15, color: "#667eea" }} />
+                            <span>{funeral.member_id.area}</span>
+                          </Box>
+                        )}
+                      </Box>
+                    </Paper>
+                  </Grid>
+                ))}
+              </Grid>
+            )}
+          </Paper>
         )}
       </section>
     </Layout>

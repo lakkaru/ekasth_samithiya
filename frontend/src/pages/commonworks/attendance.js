@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react"
 import {
+  Avatar,
   Box,
   Button,
   TextField,
@@ -10,10 +11,13 @@ import {
   Alert,
   Card,
   CardContent,
+  Collapse,
+  Divider,
   Grid,
   FormControl,
   InputLabel,
   Chip,
+  Paper,
   CircularProgress
 } from "@mui/material"
 import Layout from "../../components/layout"
@@ -21,6 +25,10 @@ import CommonWorkAttChart from "../../components/common/CommonWorkAttChart"
 import TwoColumnCameraScannerModal from "../../components/common/TwoColumnCameraScannerModal"
 import BasicDatePicker from "../../components/common/basicDatePicker"
 import PhotoCameraIcon from "@mui/icons-material/PhotoCamera"
+import ExpandLessIcon from "@mui/icons-material/ExpandLess"
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore"
+import HandymanIcon from "@mui/icons-material/Handyman"
+import RestartAltIcon from "@mui/icons-material/RestartAlt"
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
@@ -60,6 +68,8 @@ export default function CommonWorkAttendance() {
   const [success, setSuccess] = useState("")
   const [hasChanges, setHasChanges] = useState(false)
   const [isFormValid, setIsFormValid] = useState(false)
+  const [titleTouched, setTitleTouched] = useState(false)
+  const [showFinedMembers, setShowFinedMembers] = useState(false)
   const [cameraScannerOpen, setCameraScannerOpen] = useState(false)
   const [chartMeta, setChartMeta] = useState({ activeMemberIds: [], exemptMemberIds: [] })
   const [importedAttendance, setImportedAttendance] = useState(null)
@@ -113,6 +123,8 @@ export default function CommonWorkAttendance() {
     setOriginalAbsents([])
     setOriginalExemptPresents([])
     setImportedAttendance(null)
+    setTitleTouched(false)
+    setShowFinedMembers(false)
     setHasChanges(false)
   }
 
@@ -136,6 +148,8 @@ export default function CommonWorkAttendance() {
         setOriginalAbsents([...(workData.absents || [])])
         setOriginalExemptPresents([...(workData.exemptPresents || [])])
         setImportedAttendance(null)
+        setTitleTouched(false)
+        setShowFinedMembers(false)
         setHasChanges(false)
 
         // Fetch actual fine amount from member documents
@@ -255,6 +269,8 @@ export default function CommonWorkAttendance() {
         setOriginalAbsents([...(workData.absents || [])])
         setOriginalExemptPresents([...(workData.exemptPresents || [])])
         setImportedAttendance(null)
+        setTitleTouched(false)
+        setShowFinedMembers(false)
         setHasChanges(false)
         
         // Fetch actual fine amount from member documents
@@ -390,94 +406,260 @@ export default function CommonWorkAttendance() {
     setSuccess("")
   }
 
+  const attendancePercent =
+    currentWork && currentWork.totalExpectedMembers > 0
+      ? ((currentWork.totalPresentMembers / currentWork.totalExpectedMembers) * 100).toFixed(1)
+      : "0"
+  const commonWorkFineAmount = fineSettings.commonWorkFine || 500
+  const absentListSorted = currentWork?.absents
+    ? [...currentWork.absents].sort((a, b) => a - b)
+    : []
+  const totalCommonWorkFine = absentListSorted.length * commonWorkFineAmount
+
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
       <section>
-        <Typography variant="h4" component="h1" gutterBottom sx={{ mb: 4, textAlign: "center" }}>
-          සාමූහික වැඩ පැමිණීම
-        </Typography>
+        {/* Hero Header Banner */}
+        <Paper
+          elevation={0}
+          sx={{
+            borderRadius: 3,
+            p: { xs: 2.5, sm: 3.25 },
+            mb: 3,
+            background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+            color: "white",
+            boxShadow: "0 6px 24px rgba(102, 126, 234, 0.28)",
+          }}
+        >
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 2,
+            }}
+          >
+            <Box sx={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>
+              <Avatar
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.95)",
+                  color: "#667eea",
+                  width: { xs: 44, sm: 52 },
+                  height: { xs: 44, sm: 52 },
+                  flexShrink: 0,
+                  boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+                }}
+              >
+                <HandymanIcon sx={{ fontSize: { xs: 24, sm: 28 } }} />
+              </Avatar>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  variant="h5"
+                  component="h1"
+                  sx={{
+                    fontWeight: 700,
+                    fontSize: { xs: "1.25rem", sm: "1.6rem" },
+                    lineHeight: 1.25,
+                    textShadow: "0 1px 2px rgba(0,0,0,0.15)",
+                  }}
+                >
+                  සාමූහික වැඩ පැමිණීම
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{ opacity: 0.9, mt: 0.5, fontSize: { xs: "0.82rem", sm: "0.9rem" } }}
+                >
+                  සාමූහික වැඩ පැමිණීම් සලකුණු කිරීම, කැමරා ස්කෑන් සහ දඩ තොරතුරු
+                </Typography>
+              </Box>
+            </Box>
+            {!isViceSecretary && (
+              <Chip
+                label="බැලීමට පමණි (Read-only)"
+                size="small"
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.18)",
+                  color: "#fff",
+                  border: "1px solid rgba(255,255,255,0.45)",
+                  fontWeight: 600,
+                }}
+              />
+            )}
+          </Box>
+        </Paper>
 
         {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
+          <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
             {error}
           </Alert>
         )}
 
         {success && (
-          <Alert severity="success" sx={{ mb: 2 }}>
+          <Alert severity="success" sx={{ mb: 2, borderRadius: 2 }}>
             {success}
           </Alert>
         )}
 
-        {/* Date Selection */}
-        <Card sx={{ mb: 3 }}>
-          <CardContent sx={{ py: 2, "&:last-child": { pb: 2 } }}>
-            <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: 'wrap' }}>
-              <Typography variant="h6">දිනය තෝරන්න:</Typography>
-              <FormControl sx={{ minWidth: 320 }} size="small">
-                <InputLabel id="recent-works-label">පසුගිය සාමූහික වැඩ</InputLabel>
-                <Select
-                  labelId="recent-works-label"
-                  label="පසුගිය සාමූහික වැඩ"
-                  value={workId || ""}
-                  onChange={(e) => {
-                    const id = e.target.value
-                    setWorkId(id)
-                    if (id) {
-                      loadWorkById(id)
-                    } else {
-                      requestSeqRef.current++
-                      setFetchingWork(false)
-                      clearWorkDetails()
-                      setError("")
-                      setSuccess("")
-                    }
+        {/* Merged Date Selection & Work Details Card */}
+        <Card elevation={0} sx={{ mb: 3, borderRadius: 3, border: "1px solid #e2e8f0" }}>
+          <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 1.5,
+                mb: 2,
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, flexWrap: "wrap" }}>
+                <Typography variant="h6" sx={{ fontWeight: 700, color: "#0f172a" }}>
+                  සාමූහික වැඩ තොරතුරු
+                </Typography>
+                {currentWork ? (
+                  <Chip
+                    size="small"
+                    color="success"
+                    variant="outlined"
+                    label="සටහන් කළ වැඩක්"
+                    sx={{ fontWeight: 600 }}
+                  />
+                ) : isViceSecretary ? (
+                  <Chip
+                    size="small"
+                    label="නව සාමූහික වැඩක්"
+                    sx={{ bgcolor: "#eef2ff", color: "#3730a3", fontWeight: 600 }}
+                  />
+                ) : null}
+              </Box>
+              {(workId || title || remarks) && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<RestartAltIcon />}
+                  onClick={() => {
+                    requestSeqRef.current++
+                    setFetchingWork(false)
+                    resetForm()
                   }}
+                  disabled={loading}
+                  sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600 }}
                 >
-                  <MenuItem value="">-- තෝරන්න --</MenuItem>
-                  {loadingRecentWorks ? (
-                    <MenuItem disabled>Loading...</MenuItem>
-                  ) : (
-                    groupedRecentWorks.flatMap(([year, works]) => [
-                      <ListSubheader
-                        key={`year-${year}`}
-                        sx={{ fontWeight: "bold", lineHeight: "32px" }}
-                      >
-                        {year}
-                      </ListSubheader>,
-                      ...works.map((w) => (
-                        <MenuItem key={w._id} value={w._id} sx={{ pl: 3 }}>
-                          {`${dayjs(w.date).format("YYYY-MM-DD")} — ${w.title || "No title"}`}
-                        </MenuItem>
-                      )),
-                    ])
-                  )}
-                </Select>
-              </FormControl>
+                  {isViceSecretary ? "නව වැඩක් / යළි සකසන්න" : "යළි සකසන්න"}
+                </Button>
+              )}
+            </Box>
+
+            <Grid container spacing={2} alignItems="center">
+              <Grid item xs={12} md={isViceSecretary ? 7 : 12}>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="recent-works-label">පසුගිය සාමූහික වැඩ</InputLabel>
+                  <Select
+                    labelId="recent-works-label"
+                    label="පසුගිය සාමූහික වැඩ"
+                    value={workId || ""}
+                    onChange={(e) => {
+                      const id = e.target.value
+                      setWorkId(id)
+                      if (id) {
+                        loadWorkById(id)
+                      } else {
+                        requestSeqRef.current++
+                        setFetchingWork(false)
+                        clearWorkDetails()
+                        setError("")
+                        setSuccess("")
+                      }
+                    }}
+                  >
+                    <MenuItem value="">-- තෝරන්න --</MenuItem>
+                    {loadingRecentWorks ? (
+                      <MenuItem disabled>පූරණය වෙමින්...</MenuItem>
+                    ) : (
+                      groupedRecentWorks.flatMap(([year, works]) => [
+                        <ListSubheader
+                          key={`year-${year}`}
+                          sx={{
+                            fontWeight: "bold",
+                            lineHeight: "34px",
+                            bgcolor: "#eef2ff",
+                            color: "#4338ca",
+                          }}
+                        >
+                          {year}
+                        </ListSubheader>,
+                        ...works.map((w) => (
+                          <MenuItem key={w._id} value={w._id} sx={{ pl: 3 }}>
+                            {`${dayjs(w.date).format("YYYY-MM-DD")} — ${w.title || "මාතෘකාවක් නැත"}`}
+                          </MenuItem>
+                        )),
+                      ])
+                    )}
+                  </Select>
+                </FormControl>
+              </Grid>
 
               {isViceSecretary && (
-                <BasicDatePicker
-                  selectedDate={selectedDate}
-                  setSelectedDate={handleDateChange}
-                />
+                <Grid item xs={12} md={5}>
+                  <BasicDatePicker
+                    selectedDate={selectedDate}
+                    setSelectedDate={handleDateChange}
+                  />
+                </Grid>
               )}
-              {/* <Button 
-                variant="outlined" 
-                onClick={resetToToday}
-                disabled={loading}
-              >
-                අද
-              </Button> */}
-            </Box>
+            </Grid>
+
+            {!fetchingWork && isViceSecretary && (
+              <>
+                <Divider sx={{ my: 2 }} />
+                <Grid container spacing={2}>
+                  <Grid item xs={12} md={6}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="වැඩ මාතෘකාව *"
+                      value={title}
+                      onChange={(e) => {
+                        setTitle(e.target.value)
+                        if (!titleTouched) setTitleTouched(true)
+                      }}
+                      onBlur={() => setTitleTouched(true)}
+                      disabled={loading}
+                      error={titleTouched && title.trim() === ""}
+                      helperText={
+                        titleTouched && title.trim() === ""
+                          ? "මාතෘකාව අවශ්‍යයි"
+                          : "පැමිණීම සටහන් කිරීමට වැඩ මාතෘකාව ඇතුළත් කරන්න"
+                      }
+                    />
+                  </Grid>
+
+                  <Grid item xs={12} md={6}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      multiline
+                      maxRows={3}
+                      label="විශේෂ සටහන්"
+                      value={remarks}
+                      onChange={(e) => setRemarks(e.target.value)}
+                      disabled={loading}
+                    />
+                  </Grid>
+                </Grid>
+              </>
+            )}
           </CardContent>
         </Card>
 
         {/* Loading State */}
         {fetchingWork && (
-          <Card sx={{ mb: 3 }}>
+          <Card elevation={0} sx={{ mb: 3, borderRadius: 3, border: "1px solid #e2e8f0" }}>
             <CardContent sx={{ display: "flex", flexDirection: "column", alignItems: "center", py: 5, gap: 2 }}>
-              <CircularProgress />
+              <CircularProgress size={32} />
               <Typography color="text.secondary">
                 සාමූහික වැඩ තොරතුරු ලබා ගනිමින් පවතී...
               </Typography>
@@ -485,110 +667,146 @@ export default function CommonWorkAttendance() {
           </Card>
         )}
 
-        {/* Work Details Form */}
-        {!fetchingWork && isViceSecretary && (
-          <Card sx={{ mb: 3 }}>
-            <CardContent>
-              <Typography variant="h6" gutterBottom>
-                සාමූහික වැඩ තොරතුරු
-              </Typography>
-              
-              <Grid container spacing={3}>
-                <Grid item xs={12} md={6}>
-                  <TextField
-                    fullWidth
-                    label="වැඩ මාතෘකාව *"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    disabled={loading}
-                    error={title.trim() === ""}
-                    helperText={title.trim() === "" ? "මාතෘකාව අවශ්‍යයි" : ""}
-                  />
-                </Grid>
-                
-                <Grid item xs={12}>
-                  <TextField
-                    fullWidth
-                    multiline
-                    rows={2}
-                    label="විශේෂ සටහන්"
-                    value={remarks}
-                    onChange={(e) => setRemarks(e.target.value)}
-                    disabled={loading}
-                  />
-                </Grid>
-              </Grid>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Work Statistics */}
+        {/* Work Statistics KPI Card */}
         {!fetchingWork && currentWork && (
-          <Card sx={{ mb: 3 }}>
-            <CardContent>
-              <Typography variant="h6" gutterBottom>
-                පැමිණීම් සංඛ්‍යාලේඛන
-              </Typography>
-              <Grid container spacing={2}>
-                <Grid item xs={12} sm={3}>
-                  <Typography><strong>අපේක්ෂිත සාමාජිකයන්:</strong> {currentWork.totalExpectedMembers}</Typography>
+          <Card elevation={0} sx={{ mb: 3, borderRadius: 3, border: "1px solid #e2e8f0" }}>
+            <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: 1.5,
+                  mb: 2,
+                }}
+              >
+                <Typography variant="h6" sx={{ fontWeight: 700, color: "#0f172a" }}>
+                  පැමිණීම් සංඛ්‍යාලේඛන
+                </Typography>
+                {absentListSorted.length > 0 && (
+                  <Chip
+                    size="small"
+                    color="error"
+                    variant="outlined"
+                    label={`දඩ: රු. ${commonWorkFineAmount.toLocaleString()} × ${absentListSorted.length} = රු. ${totalCommonWorkFine.toLocaleString()}`}
+                    sx={{ fontWeight: 700 }}
+                  />
+                )}
+              </Box>
+
+              <Grid container spacing={1.5}>
+                <Grid item xs={6} sm={3}>
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                    <Typography variant="caption" sx={{ color: "#475569", fontWeight: 600 }}>
+                      අපේක්ෂිත සාමාජිකයන්
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: "#1e293b", lineHeight: 1.2 }}>
+                      {currentWork.totalExpectedMembers}
+                    </Typography>
+                  </Box>
                 </Grid>
-                <Grid item xs={12} sm={3}>
-                  <Typography color="success.main">
-                    <strong>පැමිණි සාමාජිකයන්:</strong> {currentWork.totalPresentMembers}
-                    {currentWork.exemptPresents?.length > 0 ? ` (නිදහස්: ${currentWork.exemptPresents.length})` : ""}
-                  </Typography>
+                <Grid item xs={6} sm={3}>
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#ecfdf5", border: "1px solid #d1fae5" }}>
+                    <Typography variant="caption" sx={{ color: "#047857", fontWeight: 600 }}>
+                      පැමිණි සාමාජිකයන්
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: "#064e3b", lineHeight: 1.2 }}>
+                      {currentWork.totalPresentMembers}
+                    </Typography>
+                    {currentWork.exemptPresents?.length > 0 && (
+                      <Typography variant="caption" sx={{ color: "#047857", fontWeight: 600 }}>
+                        නිදහස්: {currentWork.exemptPresents.length}
+                      </Typography>
+                    )}
+                  </Box>
                 </Grid>
-                <Grid item xs={12} sm={3}>
-                  <Typography color="error.main"><strong>නොපැමිණි සාමාජිකයන්:</strong> {currentWork.absents ? currentWork.absents.length : 0}</Typography>
+                <Grid item xs={6} sm={3}>
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#fef2f2", border: "1px solid #fee2e2" }}>
+                    <Typography variant="caption" sx={{ color: "#b91c1c", fontWeight: 600 }}>
+                      නොපැමිණි සාමාජිකයන්
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: "#7f1d1d", lineHeight: 1.2 }}>
+                      {absentListSorted.length}
+                    </Typography>
+                  </Box>
                 </Grid>
-                <Grid item xs={12} sm={3}>
-                  <Typography color="primary.main">
-                    <strong>පැමිණීම්:</strong> {currentWork.totalExpectedMembers > 0 ? 
-                      ((currentWork.totalPresentMembers / currentWork.totalExpectedMembers) * 100).toFixed(1) : 0}%
-                  </Typography>
+                <Grid item xs={6} sm={3}>
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#eef2ff", border: "1px solid #e0e7ff" }}>
+                    <Typography variant="caption" sx={{ color: "#4338ca", fontWeight: 600 }}>
+                      පැමිණීම් ප්‍රතිශතය
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: "#1e1b4b", lineHeight: 1.2 }}>
+                      {attendancePercent}%
+                    </Typography>
+                  </Box>
                 </Grid>
               </Grid>
-              
-              {/* Fine Information */}
-              {currentWork.absents && currentWork.absents.length > 0 && (
-                <Box sx={{ mt: 3, pt: 2, borderTop: '1px solid #e0e0e0' }}>
-                  <Typography color="error" sx={{ fontSize: '0.9rem' }}>
-                    <strong>සාමූහික වැඩ දඩ මුදල:</strong> රු. {fineSettings.commonWorkFine || 500}
-                  </Typography>
-                  <Typography color="error" sx={{ fontSize: '0.9rem', mt: 0.5 }}>
-                    <strong>මුළු දඩ මුදල:</strong> රු. {((currentWork.absents.length || 0) * (fineSettings.commonWorkFine || 500)).toLocaleString()}
-                  </Typography>
-                  
-                  {/* Show fined members */}
-                  <Typography variant="h6" sx={{ mt: 2, mb: 1, color: 'error.main', fontSize: '1rem' }}>
-                    සාමූහික වැඩ නොපැමිණීම් දඩ ගෙවන සාමාජිකයන් ({currentWork.absents.length})
-                  </Typography>
-                  <Box sx={{ 
-                    display: 'flex', 
-                    flexWrap: 'wrap', 
-                    gap: 1,
-                    maxHeight: '150px',
-                    overflowY: 'auto',
-                    p: 1.5,
-                    border: '1px solid',
-                    borderColor: 'error.main',
-                    borderRadius: 1,
-                    bgcolor: '#ffebee'
-                  }}>
-                    {[...currentWork.absents]
-                      .sort((a, b) => a - b)
-                      .map(memberId => (
+
+              {/* Collapsible Fined Members */}
+              {absentListSorted.length > 0 && (
+                <Box
+                  sx={{
+                    mt: 2,
+                    border: "1px solid",
+                    borderColor: "error.light",
+                    borderRadius: 2,
+                    bgcolor: "#fef2f2",
+                    overflow: "hidden",
+                  }}
+                >
+                  <Box
+                    onClick={() => setShowFinedMembers((prev) => !prev)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault()
+                        setShowFinedMembers((prev) => !prev)
+                      }
+                    }}
+                    sx={{
+                      px: 1.5,
+                      py: 1,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Typography variant="subtitle2" sx={{ color: "error.main", fontWeight: 700 }}>
+                      සාමූහික වැඩ නොපැමිණීම් දඩ ගෙවන සාමාජිකයන් ({absentListSorted.length}) — රු. {totalCommonWorkFine.toLocaleString()}
+                    </Typography>
+                    {showFinedMembers ? (
+                      <ExpandLessIcon fontSize="small" color="error" />
+                    ) : (
+                      <ExpandMoreIcon fontSize="small" color="error" />
+                    )}
+                  </Box>
+                  <Collapse in={showFinedMembers}>
+                    <Box
+                      sx={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 1,
+                        maxHeight: "180px",
+                        overflowY: "auto",
+                        p: 1.5,
+                        borderTop: "1px solid #fecaca",
+                      }}
+                    >
+                      {absentListSorted.map((memberId) => (
                         <Chip
                           key={memberId}
-                          label={`${memberId} (රු.${fineSettings.commonWorkFine || 500})`}
+                          label={`${memberId} (රු.${commonWorkFineAmount.toLocaleString()})`}
                           size="small"
                           color="error"
                           variant="outlined"
-                          sx={{ fontSize: '0.75rem' }}
+                          sx={{ fontSize: "0.75rem", bgcolor: "#fff" }}
                         />
                       ))}
-                  </Box>
+                    </Box>
+                  </Collapse>
                 </Box>
               )}
             </CardContent>
