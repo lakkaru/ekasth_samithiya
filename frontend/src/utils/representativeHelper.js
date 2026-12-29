@@ -38,3 +38,20 @@ export const getRepresentativeEligibility = (dependents = [], referenceDate = ne
   }
   return { mode: "none", eligibleIndices: [] }
 }
+
+export const getEffectiveRepresentativeIndex = (dependents = [], referenceDate = new Date()) => {
+  if (!Array.isArray(dependents) || dependents.length === 0) return -1
+  const eligibility = getRepresentativeEligibility(dependents, referenceDate)
+  const explicitIdx = dependents.findIndex(
+    (d) => Boolean(d?.isRepresentative) && !d?.dateOfDeath
+  )
+
+  if (eligibility.mode === "spouse") {
+    if (explicitIdx !== -1 && eligibility.eligibleIndices.includes(explicitIdx)) {
+      return explicitIdx
+    }
+    return eligibility.eligibleIndices[0] ?? -1
+  }
+
+  return explicitIdx
+}

@@ -32,13 +32,15 @@ import {
   Security as SecurityIcon,
   LocationOn as LocationOnIcon,
   WhatsApp as WhatsAppIcon,
-  Assignment as AssignmentIcon
+  Assignment as AssignmentIcon,
+  VerifiedUser as VerifiedUserIcon
 } from "@mui/icons-material"
 import api from "../../utils/api"
 import { navigate } from "gatsby"
 
 import { useMember } from "../../context/MemberContext"
 import Layout from "../../components/layout"
+import { getEffectiveRepresentativeIndex } from "../../utils/representativeHelper"
 import MemberHistorySection, {
   MEMBER_STATUS_LABELS,
   getActiveStatusFromHistory,
@@ -584,34 +586,83 @@ const MemberHomePage = () => {
                     </Typography>
                   </Box>
                   <CardContent sx={{ padding: "20px" }}>
-                    <Grid2 container spacing={2}>
-                      {memberData.dependents.map((dependent, index) => (
-                        <Grid2 size={{ xs: 12, sm: 6, md: 4 }} key={index}>
-                          <Card variant="outlined" sx={{ borderRadius: "8px" }}>
-                            <CardContent sx={{ textAlign: "center", padding: "16px" }}>
-                              <Avatar 
-                                sx={{ 
-                                  width: 50, 
-                                  height: 50, 
-                                  margin: "0 auto 10px",
-                                  background: "linear-gradient(135deg, #4caf50 0%, #81c784 100%)"
-                                }}
-                              >
-                                <PersonIcon />
-                              </Avatar>
-                              <Typography variant="h6" sx={{ fontWeight: "bold", marginBottom: "5px" }}>
-                                {dependent.name}
-                              </Typography>
-                              <Chip
-                                label={dependent.relationship}
-                                color="primary"
-                                size="small"
-                              />
-                            </CardContent>
-                          </Card>
+                    {(() => {
+                      const representativeIndex = getEffectiveRepresentativeIndex(memberData.dependents)
+                      return (
+                        <Grid2 container spacing={2}>
+                          {memberData.dependents.map((dependent, index) => {
+                            const isRepresentative = index === representativeIndex
+                            const isDeceased = Boolean(dependent.dateOfDeath)
+                            return (
+                              <Grid2 size={{ xs: 12, sm: 6, md: 4 }} key={index}>
+                                <Card
+                                  variant="outlined"
+                                  sx={{
+                                    borderRadius: "8px",
+                                    height: "100%",
+                                    borderColor: isRepresentative ? "#1976d2" : undefined,
+                                    borderWidth: isRepresentative ? 2 : 1,
+                                    background: isRepresentative
+                                      ? "linear-gradient(135deg, #f0f7ff 0%, #ffffff 100%)"
+                                      : undefined,
+                                  }}
+                                >
+                                  <CardContent sx={{ textAlign: "center", padding: "16px" }}>
+                                    <Avatar
+                                      sx={{
+                                        width: 50,
+                                        height: 50,
+                                        margin: "0 auto 10px",
+                                        background: isRepresentative
+                                          ? "linear-gradient(135deg, #1976d2 0%, #42a5f5 100%)"
+                                          : "linear-gradient(135deg, #4caf50 0%, #81c784 100%)",
+                                      }}
+                                    >
+                                      <PersonIcon />
+                                    </Avatar>
+                                    <Typography variant="h6" sx={{ fontWeight: "bold", marginBottom: "5px" }}>
+                                      {dependent.name}
+                                    </Typography>
+                                    <Box
+                                      sx={{
+                                        display: "flex",
+                                        justifyContent: "center",
+                                        alignItems: "center",
+                                        flexWrap: "wrap",
+                                        gap: 0.75,
+                                      }}
+                                    >
+                                      <Chip
+                                        label={dependent.relationship}
+                                        color="primary"
+                                        size="small"
+                                      />
+                                      {isRepresentative && (
+                                        <Chip
+                                          icon={<VerifiedUserIcon sx={{ fontSize: 16 }} />}
+                                          label="සාමාජිකත්ව නියෝජිතයා"
+                                          color="success"
+                                          size="small"
+                                          sx={{ fontWeight: 700 }}
+                                        />
+                                      )}
+                                      {isDeceased && (
+                                        <Chip
+                                          label="මියගොස් ඇත"
+                                          color="error"
+                                          variant="outlined"
+                                          size="small"
+                                        />
+                                      )}
+                                    </Box>
+                                  </CardContent>
+                                </Card>
+                              </Grid2>
+                            )
+                          })}
                         </Grid2>
-                      ))}
-                    </Grid2>
+                      )
+                    })()}
                     <MemberHistorySection
                       mode="dependents"
                       dependentHistory={memberData?.dependentHistory}

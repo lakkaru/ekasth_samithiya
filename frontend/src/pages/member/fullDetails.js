@@ -38,6 +38,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import PhoneIcon from '@mui/icons-material/Phone';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import { formatLoanDate } from "../../utils/dateFormat";
+import { getEffectiveRepresentativeIndex } from "../../utils/representativeHelper";
 import MemberHistorySection from "../../components/member/MemberHistorySection";
 import { navigate } from "gatsby"
 import api from "../../utils/api"
@@ -248,17 +249,18 @@ export default function FullDetails() {
     { id: "relationship", label: "නෑකම", minWidth: 50 },
     { id: "death", label: "", minWidth: 50 },
   ]
-  const dependentsDataArray =
-    member.memberDetails?.dependents.map(dependent => {
-      return {
-        name:
-          dependent.isRepresentative && !dependent.dateOfDeath
-            ? `${dependent.name} (නියෝජිතයා)`
-            : dependent.name,
-        relationship: dependent.relationship,
-        death: dependent.dateOfDeath != null ? "මිය ගොස් ඇත" : "",
-      }
-    }) || []
+  const dependentsList = member.memberDetails?.dependents || []
+  const representativeIndex = getEffectiveRepresentativeIndex(dependentsList)
+  const dependentsDataArray = dependentsList.map((dependent, index) => {
+    return {
+      name:
+        index === representativeIndex
+          ? `${dependent.name} (නියෝජිතයා)`
+          : dependent.name,
+      relationship: dependent.relationship,
+      death: dependent.dateOfDeath != null ? "මිය ගොස් ඇත" : "",
+    }
+  })
   // format currency in LKR (Sinhala locale)
   const formatCurrency = (v) => new Intl.NumberFormat("si-LK", { style: "currency", currency: "LKR" }).format(v || 0)
   const currentYear = new Date().getFullYear()

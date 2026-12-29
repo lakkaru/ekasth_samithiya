@@ -26,6 +26,7 @@ import MemberHistorySection, {
   getActiveStatusFromHistory,
   getScheduledStatusFromHistory,
 } from "./MemberHistorySection"
+import { getEffectiveRepresentativeIndex } from "../../utils/representativeHelper"
 import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc"
 import timezone from "dayjs/plugin/timezone"
@@ -294,7 +295,9 @@ export default function MemberDetailView({ open, onClose, memberId, member: memb
                   යැපෙන්නන් ({member.dependents.length} දෙනා)
                 </Typography>
                 
-                {member.dependents.map((dependent, index) => (
+                {(() => {
+                  const representativeIndex = getEffectiveRepresentativeIndex(member.dependents)
+                  return member.dependents.map((dependent, index) => (
                   <Box 
                     key={dependent._id} 
                     sx={{ 
@@ -310,7 +313,7 @@ export default function MemberDetailView({ open, onClose, memberId, member: memb
                         <Typography variant="body2" color="text.secondary">නම</Typography>
                         <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.75 }}>
                           <Typography variant="body1" fontWeight="medium">{dependent.name}</Typography>
-                          {dependent.isRepresentative && !dependent.dateOfDeath && (
+                          {index === representativeIndex && (
                             <Chip
                               label="නියෝජිතයා"
                               color="primary"
@@ -346,7 +349,8 @@ export default function MemberDetailView({ open, onClose, memberId, member: memb
                       )}
                     </Grid2>
                   </Box>
-                ))}
+                  ))
+                })()}
               </>
             )}
 
