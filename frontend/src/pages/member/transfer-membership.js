@@ -253,8 +253,13 @@ export default function TransferMembership() {
             value={memberId}
             onChange={event => setMemberId(event.target.value)}
             onKeyDown={event => {
-              if (event.key === "Enter") findMember()
+              if (event.key === "Enter") {
+                event.preventDefault()
+                event.target.blur()
+                findMember()
+              }
             }}
+            onWheel={event => event.target.blur()}
           />
           <Button
             variant="contained"

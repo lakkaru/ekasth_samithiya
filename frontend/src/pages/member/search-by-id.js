@@ -97,7 +97,13 @@ export default function SearchById() {
               label="සාමාජික අංකය"
               value={memberId}
               onChange={(e) => setMemberId(e.target.value)}
-              onKeyPress={(e) => { if (e.key === "Enter") handleSearch() }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !loading) {
+                  e.preventDefault()
+                  e.target.blur()
+                  handleSearch()
+                }
+              }}
               sx={{ minWidth: 220 }}
             />
 

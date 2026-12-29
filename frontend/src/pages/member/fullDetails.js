@@ -30,6 +30,10 @@ import PhoneIcon from '@mui/icons-material/Phone';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import { formatLoanDate } from "../../utils/dateFormat";
 import MemberHistorySection from "../../components/member/MemberHistorySection";
+import { navigate } from "gatsby"
+import api from "../../utils/api"
+import loadable from "@loadable/component"
+import StickyHeadTable from "../../components/StickyHeadTable"
 
 /**
  * Format Sri Lankan phone/WhatsApp numbers with readable spaces.
@@ -52,10 +56,6 @@ const formatPhoneNumber = (value) => {
   return trimmed
 }
 
-import { navigate } from "gatsby"
-import api from "../../utils/api"
-import loadable from "@loadable/component"
-import StickyHeadTable from "../../components/StickyHeadTable"
 const AuthComponent = loadable(() =>
   import("../../components/common/AuthComponent")
 )
@@ -531,7 +531,7 @@ export default function FullDetails() {
           <Grid item xs={12} sm={6}>
             <TextField
               id="outlined-basic"
-              label="Your ID"
+              label="සාමාජික අංකය"
               variant="outlined"
               type="number"
               value={memberId}
@@ -564,7 +564,7 @@ export default function FullDetails() {
               startIcon={isSearching ? <CircularProgress size={18} color="inherit" /> : null}
               fullWidth
             >
-              {isSearching ? "සොයමින්..." : "Search"}
+              {isSearching ? "සොයමින්..." : "සොයන්න"}
             </Button>
           </Grid>
         </Grid>

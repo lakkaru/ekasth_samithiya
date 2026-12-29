@@ -656,6 +656,14 @@ export default function NewLoan() {
                     setMember_id(e.target.value)
                     setMember({})
                   }}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && member_id) {
+                      e.preventDefault()
+                      e.target.blur()
+                      getMemberInfoById()
+                    }
+                  }}
+                  onWheel={e => e.target.blur()}
                   onFocus={resetFields}
                   InputProps={{
                     startAdornment: <PersonIcon sx={{ mr: 1, color: '#666' }} />
@@ -945,6 +953,13 @@ export default function NewLoan() {
                       label="ඇපකරු 1 අංකය"
                       value={guarantor1_id}
                       onChange={(e) => setGuarantor1_id(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && guarantor1_id) {
+                          e.preventDefault()
+                          e.target.blur()
+                        }
+                      }}
+                      onWheel={(e) => e.target.blur()}
                       onBlur={getGuarantor1ById}
                       variant="outlined"
                       size="medium"
@@ -988,6 +1003,13 @@ export default function NewLoan() {
                       label="ඇපකරු 2 අංකය"
                       value={guarantor2_id}
                       onChange={(e) => setGuarantor2_id(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && guarantor2_id) {
+                          e.preventDefault()
+                          e.target.blur()
+                        }
+                      }}
+                      onWheel={(e) => e.target.blur()}
                       onBlur={getGuarantor2ById}
                       variant="outlined"
                       size="medium"

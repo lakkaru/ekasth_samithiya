@@ -317,7 +317,7 @@ export default function SearchByName() {
                   placeholder="නමේ කොටසක් ටයිප් කරන්න..."
                   value={searchName}
                   onChange={(e) => setSearchName(e.target.value)}
-                  onKeyPress={handleKeyPress}
+                  onKeyDown={handleKeyPress}
                 />
               </Grid2>
               

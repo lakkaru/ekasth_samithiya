@@ -877,6 +877,14 @@ export default function UpdateMember() {
                   type="number"
                   value={searchMemberId}
                   onChange={(e) => setSearchMemberId(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && searchMemberId && !searchLoading) {
+                      e.preventDefault()
+                      e.target.blur()
+                      handleSearchMember()
+                    }
+                  }}
+                  onWheel={(e) => e.target.blur()}
                   placeholder="සාමාජික අංකය ඇතුලත් කරන්න"
                 />
               </Grid2>

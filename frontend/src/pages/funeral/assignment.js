@@ -1359,7 +1359,7 @@ export default function Assignment() {
               <Typography>අවමංගල්‍ය වූ සාමාජික අංකය</Typography>
               <TextField
                 id="outlined-basic"
-                label="Member ID"
+                label="සාමාජික අංකය"
                 variant="outlined"
                 type="number"
                 value={memberId}
@@ -1367,10 +1367,18 @@ export default function Assignment() {
                   setMemberId(e.target.value)
                   setDeceasedOptions([])
                 }}
+                onKeyDown={e => {
+                  if (e.key === "Enter" && memberId) {
+                    e.preventDefault()
+                    e.target.blur()
+                    getMemberById()
+                  }
+                }}
+                onWheel={e => e.target.blur()}
                 // onBlur={getMemberById}
               />
               <Button variant="contained" onClick={getMemberById}>
-                Search
+                සොයන්න
               </Button>
               <Box>
                 {/* <Typography>Deceased Options</Typography> */}

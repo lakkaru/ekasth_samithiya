@@ -430,6 +430,14 @@ export default function Search() {
                   type="number"
                   value={memberInputId}
                   onChange={handleIdChange}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && memberInputId && !loading && !memberId) {
+                      e.preventDefault()
+                      e.target.blur()
+                      handleSearch(paymentDate)
+                    }
+                  }}
+                  onWheel={e => e.target.blur()}
                   InputProps={{
                     startAdornment: (
                       <PersonIcon sx={{ mr: 1, color: "#666" }} />

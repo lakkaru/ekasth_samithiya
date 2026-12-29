@@ -261,6 +261,14 @@ export default function DeathById() {
               setMemberId(e.target.value)
               setFamilyRegister([])
             }}
+            onKeyDown={e => {
+              if (e.key === "Enter" && memberId) {
+                e.preventDefault()
+                e.target.blur()
+                getMemberById()
+              }
+            }}
+            onWheel={e => e.target.blur()}
             inputProps={{
               min: 0, // Optional: Set minimum value if needed
               style: {
@@ -280,7 +288,7 @@ export default function DeathById() {
           />
 
           <Button variant="contained" onClick={getMemberById}>
-            Search
+            සොයන්න
           </Button>
           {familyRegister[selectedDeath] && !disableAdd && (
             <>
