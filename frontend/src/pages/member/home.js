@@ -398,7 +398,7 @@ const MemberHomePage = () => {
                   <ListItem sx={{ padding: "12px 0" }}>
                     <EventBusyIcon sx={{ marginRight: "15px", color: "#f44336" }} />
                     <ListItemText
-                      primary="මහා සභා නොපැමිණිම්"
+                      primary="නොකඩවා මහා සභා නොපැමිණීම්"
                       secondary={
                         <Chip 
                           label={memberData?.meetingAbsents ? `${memberData?.meetingAbsents} වතාවක්` : "නැත"}
