@@ -15,7 +15,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Divider,
   FormControl,
   Grid2,
   IconButton,
@@ -31,7 +30,6 @@ import {
   TableCell,
   TableContainer,
   TableHead,
-  TablePagination,
   TableRow,
   TextField,
   ToggleButton,
@@ -132,10 +130,6 @@ export default function Receipts() {
   const [memberSearchError, setMemberSearchError] = useState("")
   const [lastSearchedMemberId, setLastSearchedMemberId] = useState("")
   const [lockedTableHeight, setLockedTableHeight] = useState(0)
-
-  // Pagination state
-  const [page, setPage] = useState(0)
-  const [rowsPerPage, setRowsPerPage] = useState(10)
 
   const inputRef = useRef(null)
   const memInputRef = useRef(null)
@@ -268,10 +262,6 @@ export default function Receipts() {
   }, [paymentDate, fetchPaymentsForDate])
 
   const searchTerm = searchMemberId.trim()
-
-  useEffect(() => {
-    setPage(0)
-  }, [selectedDateKey, searchTerm, searchMode])
 
   const searchReceiptsAcrossAllDates = useCallback(
     async overrideId => {
@@ -604,16 +594,6 @@ export default function Receipts() {
     setLockedTableHeight(0)
     setPaymentDate(newDate)
   }
-
-  const paginatedDatePayments = useMemo(() => {
-    const start = page * rowsPerPage
-    return filteredPayments.slice(start, start + rowsPerPage)
-  }, [filteredPayments, page, rowsPerPage])
-
-  const paginatedAllReceipts = useMemo(() => {
-    const start = page * rowsPerPage
-    return allMemberReceipts.slice(start, start + rowsPerPage)
-  }, [allMemberReceipts, page, rowsPerPage])
 
   const valueTypographySx = {
     fontWeight: 700,
@@ -1503,42 +1483,41 @@ export default function Receipts() {
                       </Typography>
                     </Box>
                   ) : (
-                    <>
-                      <TableContainer>
-                        <Table size="small">
-                          <TableHead>
-                            <TableRow sx={{ bgcolor: "#f1f5f9" }}>
-                              <TableCell sx={{ fontWeight: 700, py: 1.5 }}>
-                                ගෙවූ දිනය
-                              </TableCell>
-                              <TableCell
-                                align="right"
-                                sx={{ fontWeight: 700, py: 1.5 }}
-                              >
-                                සාමාජික මුදල්
-                              </TableCell>
-                              <TableCell
-                                align="right"
-                                sx={{ fontWeight: 700, py: 1.5 }}
-                              >
-                                හිඟ මුදල්
-                              </TableCell>
-                              <TableCell
-                                align="right"
-                                sx={{ fontWeight: 700, py: 1.5 }}
-                              >
-                                එකතුව
-                              </TableCell>
-                              <TableCell
-                                align="right"
-                                sx={{ fontWeight: 700, py: 1.5 }}
-                              >
-                                ක්‍රියා
-                              </TableCell>
-                            </TableRow>
-                          </TableHead>
-                          <TableBody>
-                            {paginatedAllReceipts.map(r => {
+                    <TableContainer sx={{ maxHeight: "65vh" }}>
+                      <Table size="small" stickyHeader>
+                        <TableHead>
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 700, py: 1.5, bgcolor: "#f1f5f9" }}>
+                              ගෙවූ දිනය
+                            </TableCell>
+                            <TableCell
+                              align="right"
+                              sx={{ fontWeight: 700, py: 1.5, bgcolor: "#f1f5f9" }}
+                            >
+                              සාමාජික මුදල්
+                            </TableCell>
+                            <TableCell
+                              align="right"
+                              sx={{ fontWeight: 700, py: 1.5, bgcolor: "#f1f5f9" }}
+                            >
+                              හිඟ මුදල්
+                            </TableCell>
+                            <TableCell
+                              align="right"
+                              sx={{ fontWeight: 700, py: 1.5, bgcolor: "#f1f5f9" }}
+                            >
+                              එකතුව
+                            </TableCell>
+                            <TableCell
+                              align="right"
+                              sx={{ fontWeight: 700, py: 1.5, bgcolor: "#f1f5f9" }}
+                            >
+                              ක්‍රියා
+                            </TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {allMemberReceipts.map(r => {
                               const delKey = `${r.dateKey}|${r.member_Id}`
                               return (
                                 <TableRow
@@ -1659,7 +1638,18 @@ export default function Receipts() {
                                 </TableRow>
                               )
                             })}
-                            <TableRow sx={{ bgcolor: "#eef2ff" }}>
+                            <TableRow
+                              sx={{
+                                bgcolor: "#eef2ff",
+                                "& td": {
+                                  position: "sticky",
+                                  bottom: 0,
+                                  bgcolor: "#eef2ff",
+                                  borderTop: "2px solid #c7d2fe",
+                                  zIndex: 2,
+                                },
+                              }}
+                            >
                               <TableCell
                                 sx={{ fontWeight: 700, color: "#1e3a8a", py: 1.5 }}
                               >
@@ -1688,21 +1678,6 @@ export default function Receipts() {
                           </TableBody>
                         </Table>
                       </TableContainer>
-                      <Divider />
-                      <TablePagination
-                        component="div"
-                        count={allMemberReceipts.length}
-                        page={page}
-                        onPageChange={(_, nextPage) => setPage(nextPage)}
-                        rowsPerPage={rowsPerPage}
-                        onRowsPerPageChange={e => {
-                          setRowsPerPage(parseInt(e.target.value, 10))
-                          setPage(0)
-                        }}
-                        rowsPerPageOptions={[10, 25, 50]}
-                        labelRowsPerPage="පේළි ගණන:"
-                      />
-                    </>
                   )}
                 </Paper>
               )}
@@ -1794,40 +1769,40 @@ export default function Receipts() {
                     overflow: "hidden",
                   }}
                 >
-                  <TableContainer>
-                    <Table size="small" sx={{ minWidth: 680 }}>
+                  <TableContainer sx={{ maxHeight: "65vh" }}>
+                    <Table size="small" stickyHeader sx={{ minWidth: 680 }}>
                       <TableHead>
-                        <TableRow sx={{ bgcolor: "#f1f5f9" }}>
+                        <TableRow>
                           <TableCell
-                            sx={{ fontWeight: 700, py: 1.5, width: 120 }}
+                            sx={{ fontWeight: 700, py: 1.5, width: 120, bgcolor: "#f1f5f9" }}
                           >
                             සාමාජික අංකය
                           </TableCell>
-                          <TableCell sx={{ fontWeight: 700, py: 1.5 }}>
+                          <TableCell sx={{ fontWeight: 700, py: 1.5, bgcolor: "#f1f5f9" }}>
                             නම
                           </TableCell>
                           <TableCell
                             align="right"
-                            sx={{ fontWeight: 700, py: 1.5, width: 150 }}
+                            sx={{ fontWeight: 700, py: 1.5, width: 150, bgcolor: "#f1f5f9" }}
                           >
                             සාමාජික මුදල්
                           </TableCell>
                           <TableCell
                             align="right"
-                            sx={{ fontWeight: 700, py: 1.5, width: 150 }}
+                            sx={{ fontWeight: 700, py: 1.5, width: 150, bgcolor: "#f1f5f9" }}
                           >
                             හිඟ මුදල්
                           </TableCell>
                           <TableCell
                             align="right"
-                            sx={{ fontWeight: 700, py: 1.5, width: 150 }}
+                            sx={{ fontWeight: 700, py: 1.5, width: 150, bgcolor: "#f1f5f9" }}
                           >
                             එකතුව
                           </TableCell>
                           {isTreasurer && (
                             <TableCell
                               align="right"
-                              sx={{ fontWeight: 700, py: 1.5, width: 250 }}
+                              sx={{ fontWeight: 700, py: 1.5, width: 250, bgcolor: "#f1f5f9" }}
                             >
                               ක්‍රියා
                             </TableCell>
@@ -1835,7 +1810,7 @@ export default function Receipts() {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {paginatedDatePayments.map(payment => {
+                        {filteredPayments.map(payment => {
                           const memVal = parseFloat(payment.memPayment || 0)
                           const fineVal = parseFloat(payment.finePayment || 0)
                           const rowTot = memVal + fineVal
@@ -1955,7 +1930,18 @@ export default function Receipts() {
                             </TableRow>
                           )
                         })}
-                        <TableRow sx={{ bgcolor: "#eef2ff" }}>
+                        <TableRow
+                          sx={{
+                            bgcolor: "#eef2ff",
+                            "& td": {
+                              position: "sticky",
+                              bottom: 0,
+                              bgcolor: "#eef2ff",
+                              borderTop: "2px solid #c7d2fe",
+                              zIndex: 2,
+                            },
+                          }}
+                        >
                           <TableCell />
                           <TableCell
                             sx={{ fontWeight: 700, color: "#1e3a8a", py: 1.5 }}
@@ -1985,20 +1971,6 @@ export default function Receipts() {
                       </TableBody>
                     </Table>
                   </TableContainer>
-                  <Divider />
-                  <TablePagination
-                    component="div"
-                    count={filteredPayments.length}
-                    page={page}
-                    onPageChange={(_, nextPage) => setPage(nextPage)}
-                    rowsPerPage={rowsPerPage}
-                    onRowsPerPageChange={e => {
-                      setRowsPerPage(parseInt(e.target.value, 10))
-                      setPage(0)
-                    }}
-                    rowsPerPageOptions={[10, 25, 50, 100]}
-                    labelRowsPerPage="පේළි ගණන:"
-                  />
                 </Paper>
               )
             )}
