@@ -18,7 +18,9 @@ import {
 } from "@mui/material"
 import Layout from "../../components/layout"
 import CommonWorkAttChart from "../../components/common/CommonWorkAttChart"
+import TwoColumnCameraScannerModal from "../../components/common/TwoColumnCameraScannerModal"
 import BasicDatePicker from "../../components/common/basicDatePicker"
+import PhotoCameraIcon from "@mui/icons-material/PhotoCamera"
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
@@ -58,6 +60,9 @@ export default function CommonWorkAttendance() {
   const [success, setSuccess] = useState("")
   const [hasChanges, setHasChanges] = useState(false)
   const [isFormValid, setIsFormValid] = useState(false)
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false)
+  const [chartMeta, setChartMeta] = useState({ activeMemberIds: [], exemptMemberIds: [] })
+  const [importedAttendance, setImportedAttendance] = useState(null)
   const requestSeqRef = useRef(0)
   const skipNextDateLoadRef = useRef(false)
 
@@ -107,6 +112,7 @@ export default function CommonWorkAttendance() {
     setRemarks("")
     setOriginalAbsents([])
     setOriginalExemptPresents([])
+    setImportedAttendance(null)
     setHasChanges(false)
   }
 
@@ -129,6 +135,7 @@ export default function CommonWorkAttendance() {
         setRemarks(workData.remarks || "")
         setOriginalAbsents([...(workData.absents || [])])
         setOriginalExemptPresents([...(workData.exemptPresents || [])])
+        setImportedAttendance(null)
         setHasChanges(false)
 
         // Fetch actual fine amount from member documents
@@ -247,6 +254,7 @@ export default function CommonWorkAttendance() {
         setRemarks(workData.remarks || "")
         setOriginalAbsents([...(workData.absents || [])])
         setOriginalExemptPresents([...(workData.exemptPresents || [])])
+        setImportedAttendance(null)
         setHasChanges(false)
         
         // Fetch actual fine amount from member documents
@@ -589,15 +597,47 @@ export default function CommonWorkAttendance() {
 
         {/* Attendance Chart */}
         {!fetchingWork && (isViceSecretary ? isFormValid : Boolean(currentWork)) && (
-          <CommonWorkAttChart
-            chartName={`${title || 'සාමූහික වැඩ'} - පැමිණීම`}
-            saveAttendance={saveAttendance}
-            initialAbsents={originalAbsents}
-            initialExemptPresents={originalExemptPresents}
-            eventDate={currentWork?.date || selectedDate}
-            loading={loading}
-            readOnly={!isViceSecretary}
-          />
+          <>
+            {isViceSecretary && (
+              <Box sx={{ display: "flex", justifyContent: "center", mb: 2 }}>
+                <Button
+                  variant="contained"
+                  color="primary"
+                  startIcon={<PhotoCameraIcon />}
+                  onClick={() => setCameraScannerOpen(true)}
+                  disabled={chartMeta.activeMemberIds.length === 0 || loading}
+                >
+                  Scan Sheet with Camera (Offline)
+                </Button>
+              </Box>
+            )}
+
+            <CommonWorkAttChart
+              chartName={`${title || 'සාමූහික වැඩ'} - පැමිණීම`}
+              saveAttendance={saveAttendance}
+              initialAbsents={originalAbsents}
+              initialExemptPresents={originalExemptPresents}
+              eventDate={currentWork?.date || selectedDate}
+              loading={loading}
+              onMembersLoaded={setChartMeta}
+              importedAttendance={importedAttendance}
+              readOnly={!isViceSecretary}
+            />
+
+            {isViceSecretary && (
+              <TwoColumnCameraScannerModal
+                open={cameraScannerOpen}
+                onClose={() => setCameraScannerOpen(false)}
+                title="Scan Common Work Attendance Sheet (Offline)"
+                sheetLabel={`${selectedDate && dayjs(selectedDate).isValid() ? dayjs(selectedDate).format("YYYY-MM-DD") : ""} - ${title || "සාමූහික වැඩ"}`}
+                activeMemberIds={chartMeta.activeMemberIds}
+                exemptMemberIds={chartMeta.exemptMemberIds}
+                onApplyAttendance={(res) =>
+                  setImportedAttendance({ ...res, timestamp: Date.now() })
+                }
+              />
+            )}
+          </>
         )}
 
         {/* Show form validation or selection message */}

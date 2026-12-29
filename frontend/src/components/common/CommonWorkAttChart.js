@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react"
-import { Box, Typography, Button, Checkbox, Paper, Grid2, CircularProgress } from "@mui/material"
+import { Box, Typography, Button, Checkbox, Paper, Grid2, CircularProgress, Alert } from "@mui/material"
 
 import dayjs from "dayjs"
 import api from "../../utils/api"
@@ -18,6 +18,8 @@ export default function CommonWorkAttChart({
   initialExemptPresents = [],
   eventDate = null,
   loading = false,
+  onMembersLoaded,
+  importedAttendance = null,
   readOnly = false,
 }) {
   const chunkSize = 100 // Define 100 cells per group
@@ -26,6 +28,7 @@ export default function CommonWorkAttChart({
   const [attendance, setAttendance] = useState([])
   const [memberIdMap, setMemberIdMap] = useState({}) // Map for quick lookup
   const [commonWorkExemptStatuses, setCommonWorkExemptStatuses] = useState([])
+  const [importNotice, setImportNotice] = useState("")
 
   const isExemptInfo = (memberInfo) => {
     if (!memberInfo) return false
@@ -113,8 +116,39 @@ export default function CommonWorkAttChart({
         return !absentSet.has(Number(id))
       })
       setAttendance(updatedAttendance)
+      setImportNotice("")
     }
   }, [initialAbsents, initialExemptPresents, memberIds, memberIdMap])
+
+  // Notify parent of strictly active members (matching printed sheet 1:1)
+  useEffect(() => {
+    if (!onMembersLoaded || memberIds.length === 0 || Object.keys(memberIdMap).length === 0) return
+    const activeMemberIds = memberIds
+      .filter((id) => {
+        const info = memberIdMap[id]
+        return info && !info.isDeactivated && !info.isDeceased
+      })
+      .map(Number)
+      .sort((a, b) => a - b)
+    const exemptMemberIds = activeMemberIds.filter((id) => isExemptInfo(memberIdMap[id]))
+    onMembersLoaded({ activeMemberIds, exemptMemberIds })
+  }, [memberIds, memberIdMap, commonWorkExemptStatuses])
+
+  // Apply scanned attendance from offline camera OMR scanner
+  useEffect(() => {
+    if (!importedAttendance || memberIds.length === 0 || Object.keys(memberIdMap).length === 0) return
+    const presentSet = new Set((importedAttendance.presentIds || []).map(Number))
+    const nextAttendance = memberIds.map((id) => {
+      const info = memberIdMap[id]
+      if (!info || info.isDeactivated || info.isDeceased) return false
+      return presentSet.has(Number(id))
+    })
+    setAttendance(nextAttendance)
+    const summary = importedAttendance.summary || {}
+    setImportNotice(
+      `Scanned attendance loaded (${summary.presentCount ?? presentSet.size} present, ${summary.absentCount ?? 0} absent). Review and click "පැමිණීම සුරකින්න" to save.`
+    )
+  }, [importedAttendance, memberIds, memberIdMap])
 
   // Calculate total attendance (checked cells for eligible members, including exempt attendees)
   const eligibleMembersCount = memberIds.filter(id => {
@@ -248,6 +282,11 @@ export default function CommonWorkAttChart({
 
   return (
     <Box sx={{ padding: 2 }}>
+      {importNotice && (
+        <Alert severity="info" onClose={() => setImportNotice("")} sx={{ mb: 2 }}>
+          {importNotice}
+        </Alert>
+      )}
       <Box
         sx={{
           display: "flex",

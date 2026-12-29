@@ -22,6 +22,7 @@ export const DEFAULT_CORNERS = {
 export const DEFAULT_HEADER_FOOTER = {
   signed: { headerRatio: 0.032, footerRatio: 1.0 },
   "vice-sec": { headerRatio: 0.055, footerRatio: 0.955 },
+  "two-col": { headerRatio: 0.024, footerRatio: 0.974 },
 }
 
 function clamp(v, min, max) {
@@ -351,7 +352,7 @@ export function warpPerspective(srcCanvas, corners, outW = 900, outH = 1200) {
 }
 
 /**
- * Detect header bottom border (and footer top border for Vice-Sec sheet)
+ * Detect header bottom border (and footer top border for Vice-Sec / Two-Col sheets)
  * via horizontal dark-pixel projection on a warped table canvas.
  */
 export function detectHeaderFooterRatios(warpedCanvas, sheetType = "signed") {
@@ -361,22 +362,40 @@ export function detectHeaderFooterRatios(warpedCanvas, sheetType = "signed") {
     const h = warpedCanvas.height
     const data = warpedCanvas.getContext("2d").getImageData(0, 0, w, h).data
 
+    const isTwoCol = sheetType === "two-col"
     const rowDark = new Float32Array(h)
+    const rowDarkRight = isTwoCol ? new Float32Array(h) : null
+
     for (let y = 0; y < h; y++) {
       let dark = 0
       let total = 0
+      let darkR = 0
+      let totalR = 0
       for (let x = Math.round(w * 0.04); x < Math.round(w * 0.96); x += 2) {
+        if (isTwoCol && x > Math.round(w * 0.47) && x < Math.round(w * 0.53)) {
+          continue
+        }
         const i = (y * w + x) * 4
         const g = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
-        if (g < 145) dark++
+        const isDark = g < 145
+        if (isDark) dark++
         total++
+        if (isTwoCol && x >= Math.round(w * 0.52)) {
+          if (isDark) darkR++
+          totalR++
+        }
       }
       rowDark[y] = total > 0 ? dark / total : 0
+      if (isTwoCol) {
+        rowDarkRight[y] = totalR > 0 ? darkR / totalR : 0
+      }
     }
 
     // Header bottom thick border search window
-    const hMin = Math.round(h * (sheetType === "vice-sec" ? 0.032 : 0.018))
-    const hMax = Math.round(h * (sheetType === "vice-sec" ? 0.095 : 0.068))
+    const hMinFrac = sheetType === "vice-sec" ? 0.032 : isTwoCol ? 0.012 : 0.018
+    const hMaxFrac = sheetType === "vice-sec" ? 0.095 : isTwoCol ? 0.075 : 0.068
+    const hMin = Math.round(h * hMinFrac)
+    const hMax = Math.round(h * hMaxFrac)
     let bestHY = -1
     let bestHVal = 0.35
     for (let y = hMin; y <= hMax; y++) {
@@ -388,14 +407,15 @@ export function detectHeaderFooterRatios(warpedCanvas, sheetType = "signed") {
     const headerRatio = bestHY !== -1 ? bestHY / h : defaults.headerRatio
 
     let footerRatio = defaults.footerRatio
-    if (sheetType === "vice-sec") {
-      const fMin = Math.round(h * 0.90)
-      const fMax = Math.round(h * 0.985)
+    if (sheetType === "vice-sec" || isTwoCol) {
+      const fMin = Math.round(h * (isTwoCol ? 0.91 : 0.90))
+      const fMax = Math.round(h * (isTwoCol ? 0.99 : 0.985))
+      const profile = isTwoCol ? rowDarkRight : rowDark
       let bestFY = -1
       let bestFVal = 0.35
       for (let y = fMin; y <= fMax; y++) {
-        if (rowDark[y] > bestFVal) {
-          bestFVal = rowDark[y]
+        if (profile[y] > bestFVal) {
+          bestFVal = profile[y]
           bestFY = y
         }
       }
@@ -457,7 +477,7 @@ function getThresholds(sheetType, sensitivity = 5) {
   const s = clamp(Number(sensitivity) || 5, 1, 10)
   // Higher sensitivity => lower inkRatio needed
   const factor = 1.65 - (s - 1) * 0.12 // 1.65 at s=1 -> 0.57 at s=10
-  if (sheetType === "vice-sec") {
+  if (sheetType === "vice-sec" || sheetType === "two-col") {
     return {
       darkDelta: Math.round(48 - (s - 5) * 2.5),
       presentRatio: 0.042 * factor,
@@ -484,6 +504,145 @@ export function getSignedSheetSlotId(pageIndex, col, row) {
  */
 export function getViceSecSlotId(col, row) {
   return col * VICE_SEC_ROWS + row + 1
+}
+
+/**
+ * Group active member IDs into fixed 100-ID pages matching
+ * FuneralAttendanceSheet.js and CommonWorkAttendanceSheet.js.
+ */
+export function groupActiveIdsIntoPages(activeMemberIds = [], pageSize = 100) {
+  const uniqueSorted = Array.from(
+    new Set(
+      (activeMemberIds || [])
+        .map(Number)
+        .filter((id) => Number.isFinite(id) && id > 0)
+    )
+  ).sort((a, b) => a - b)
+
+  if (uniqueSorted.length === 0) return []
+
+  const maxId = uniqueSorted[uniqueSorted.length - 1]
+  const totalBuckets = Math.max(1, Math.ceil(maxId / pageSize))
+  const pages = []
+
+  for (let i = 0; i < totalBuckets; i++) {
+    const startId = i * pageSize + 1
+    const endId = (i + 1) * pageSize
+    const pageMembers = uniqueSorted.filter((id) => id >= startId && id <= endId)
+    if (pageMembers.length > 0) {
+      const mid = Math.floor(pageMembers.length / 2)
+      pages.push({
+        pageNumber: pages.length + 1,
+        startId,
+        endId,
+        range: `${startId}-${endId}`,
+        memberIds: pageMembers,
+        leftIds: pageMembers.slice(0, mid),
+        rightIds: pageMembers.slice(mid),
+      })
+    }
+  }
+
+  return pages
+}
+
+/**
+ * Analyze a warped Two-Column Attendance Sheet
+ * (FuneralAttendanceSheet.js & CommonWorkAttendanceSheet.js).
+ */
+export function analyzeTwoColumnSheet({
+  warpedCanvas,
+  pageMemberIds = [],
+  exemptMemberSet = new Set(),
+  headerRatio = DEFAULT_HEADER_FOOTER["two-col"].headerRatio,
+  footerRatio = DEFAULT_HEADER_FOOTER["two-col"].footerRatio,
+  boxOffsetX = 0,
+  sensitivity = 5,
+}) {
+  const sorted = Array.from(
+    new Set(
+      (pageMemberIds || [])
+        .map(Number)
+        .filter((id) => Number.isFinite(id) && id > 0)
+    )
+  ).sort((a, b) => a - b)
+
+  if (sorted.length === 0) return []
+
+  const W = warpedCanvas.width
+  const H = warpedCanvas.height
+  const imgData = warpedCanvas.getContext("2d").getImageData(0, 0, W, H).data
+  const { darkDelta, presentRatio, uncertainRatio } = getThresholds("two-col", sensitivity)
+
+  const mid = Math.floor(sorted.length / 2)
+  const leftIds = sorted.slice(0, mid)
+  const rightIds = sorted.slice(mid)
+  const maxRows = Math.max(1, leftIds.length, rightIds.length)
+
+  const bodyTop = H * clamp(headerRatio, 0.008, 0.14)
+  const bodyBottom = H * clamp(footerRatio, 0.80, 1.0)
+  const bodyH = Math.max(10, bodyBottom - bodyTop)
+  const rowH = bodyH / maxRows
+
+  // Two side-by-side half-tables with ~8px gap (1.1% of combined width)
+  const halfW = W * 0.4945
+  const halfStarts = [0, W * 0.5055]
+  const boxCenterFrac = clamp(0.893 + (Number(boxOffsetX) || 0), 0.78, 0.97)
+  const boxW = halfW * 0.0472
+  const boxH = rowH * 0.708
+  // Inset 20% inside each side of the 17px x 17px box to exclude the 1.5px black border
+  const sampleW = Math.max(4, boxW * 0.60)
+  const sampleH = Math.max(4, boxH * 0.60)
+
+  const columns = [leftIds, rightIds]
+  const cells = []
+
+  for (let side = 0; side < columns.length; side++) {
+    const sideIds = columns[side]
+    const xStart = halfStarts[side]
+    for (let r = 0; r < sideIds.length; r++) {
+      const memberId = sideIds[r]
+      const rowTop = bodyTop + r * rowH
+      const boxRect = {
+        x: xStart / W,
+        y: rowTop / H,
+        w: halfW / W,
+        h: rowH / H,
+      }
+
+      const sampleCenterX = xStart + halfW * boxCenterFrac
+      const sampleCenterY = rowTop + rowH * 0.5
+      const sampleRectPx = {
+        x: sampleCenterX - sampleW / 2,
+        y: sampleCenterY - sampleH / 2,
+        w: sampleW,
+        h: sampleH,
+      }
+
+      const { inkRatio } = measureCellInk(imgData, W, H, sampleRectPx, darkDelta)
+      let status = "absent"
+      if (inkRatio >= presentRatio) status = "present"
+      else if (inkRatio >= uncertainRatio) status = "uncertain"
+
+      cells.push({
+        memberId,
+        col: side,
+        row: r,
+        boxRect,
+        sampleRect: {
+          x: sampleRectPx.x / W,
+          y: sampleRectPx.y / H,
+          w: sampleRectPx.w / W,
+          h: sampleRectPx.h / H,
+        },
+        inkRatio,
+        status,
+        isExempt: exemptMemberSet.has(memberId),
+      })
+    }
+  }
+
+  return cells
 }
 
 /**

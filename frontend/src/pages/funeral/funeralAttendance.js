@@ -22,7 +22,9 @@ import Layout from "../../components/layout"
 
 import FuneralAttChart from "../../components/common/FuneralAttChart"
 import FuneralAttendanceJsonImporter from "../../components/funeral/FuneralAttendanceJsonImporter"
+import TwoColumnCameraScannerModal from "../../components/common/TwoColumnCameraScannerModal"
 import PlaylistAddCheckIcon from "@mui/icons-material/PlaylistAddCheck"
+import PhotoCameraIcon from "@mui/icons-material/PhotoCamera"
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
@@ -68,12 +70,21 @@ export default function FuneralAttendance() {
   const [fineExemptInput, setFineExemptInput] = useState("")
   const [originalFineExemptAbsents, setOriginalFineExemptAbsents] = useState([])
   const [importerOpen, setImporterOpen] = useState(false)
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false)
   const [chartMeta, setChartMeta] = useState({
     memberIds: [],
     membersWithStatus: [],
     columnRanges: [],
   })
   const [importedAttendance, setImportedAttendance] = useState(null)
+
+  const funeralExemptIds = useMemo(
+    () =>
+      (chartMeta.membersWithStatus || [])
+        .filter((m) => m.isExempt || m.showStatus)
+        .map((m) => Number(m.member_id)),
+    [chartMeta.membersWithStatus]
+  )
 
   // Fine settings
   const [fineSettings, setFineSettings] = useState({
@@ -595,7 +606,15 @@ export default function FuneralAttendance() {
         {selectedFuneralId && currentFuneral && (
           <>
             {roles.includes("vice-secretary") && (
-              <Box sx={{ display: "flex", justifyContent: "center", mb: 2 }}>
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "center",
+                  flexWrap: "wrap",
+                  gap: 1.5,
+                  mb: 2,
+                }}
+              >
                 <Button
                   variant="contained"
                   color="secondary"
@@ -604,6 +623,15 @@ export default function FuneralAttendance() {
                   disabled={chartMeta.memberIds.length === 0 || loading}
                 >
                   Import Attendance from JSON (NotebookLM)
+                </Button>
+                <Button
+                  variant="contained"
+                  color="primary"
+                  startIcon={<PhotoCameraIcon />}
+                  onClick={() => setCameraScannerOpen(true)}
+                  disabled={chartMeta.memberIds.length === 0 || loading}
+                >
+                  Scan Sheet with Camera (Offline)
                 </Button>
               </Box>
             )}
@@ -624,17 +652,30 @@ export default function FuneralAttendance() {
             />
 
             {isViceSecretary && (
-              <FuneralAttendanceJsonImporter
-                open={importerOpen}
-                onClose={() => setImporterOpen(false)}
-                funeralLabel={`${formatDate(currentFuneral.date)} - ${getDeceasedName(currentFuneral)}`}
-                memberIds={chartMeta.memberIds}
-                membersWithStatus={chartMeta.membersWithStatus}
-                columnRanges={chartMeta.columnRanges}
-                onApplyAttendance={(res) =>
-                  setImportedAttendance({ ...res, timestamp: Date.now() })
-                }
-              />
+              <>
+                <FuneralAttendanceJsonImporter
+                  open={importerOpen}
+                  onClose={() => setImporterOpen(false)}
+                  funeralLabel={`${formatDate(currentFuneral.date)} - ${getDeceasedName(currentFuneral)}`}
+                  memberIds={chartMeta.memberIds}
+                  membersWithStatus={chartMeta.membersWithStatus}
+                  columnRanges={chartMeta.columnRanges}
+                  onApplyAttendance={(res) =>
+                    setImportedAttendance({ ...res, timestamp: Date.now() })
+                  }
+                />
+                <TwoColumnCameraScannerModal
+                  open={cameraScannerOpen}
+                  onClose={() => setCameraScannerOpen(false)}
+                  title="Scan Funeral Attendance Sheet (Offline)"
+                  sheetLabel={`${formatDate(currentFuneral.date)} - ${getDeceasedName(currentFuneral)}`}
+                  activeMemberIds={chartMeta.memberIds}
+                  exemptMemberIds={funeralExemptIds}
+                  onApplyAttendance={(res) =>
+                    setImportedAttendance({ ...res, timestamp: Date.now() })
+                  }
+                />
+              </>
             )}
           </>
         )}
