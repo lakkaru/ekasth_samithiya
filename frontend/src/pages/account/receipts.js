@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from "react"
 import Layout from "../../components/layout"
 import StickyHeadTable from "../../components/StickyHeadTable"
+import ConfirmDialog from "../../components/common/ConfirmDialog"
 import {
   Alert,
   Box,
@@ -58,6 +59,13 @@ export default function Receipts() {
   const [membershipPayment, setMembershipPayment] = useState("")
   const [finePayment, setFinePayment] = useState("")
   const [paymentDate, setPaymentDate] = useState(dayjs())
+  const [deleteDialog, setDeleteDialog] = useState({
+    open: false,
+    date: "",
+    memberId: null,
+    memberLabel: "",
+    totalAmount: "",
+  })
   const [savingData, setSavingData] = useState(false)
   const [payments, setPayments] = useState([])
   const [loadingPayments, setLoadingPayments] = useState(false)
@@ -300,6 +308,18 @@ export default function Receipts() {
     }
   }
 
+  const handleConfirmDelete = async () => {
+    if (!deleteDialog.date || !deleteDialog.memberId) return
+    await handleDelete(deleteDialog.date, deleteDialog.memberId)
+    setDeleteDialog({
+      open: false,
+      date: "",
+      memberId: null,
+      memberLabel: "",
+      totalAmount: "",
+    })
+  }
+
   const searchTerm = searchMemberId.trim()
   const filteredPayments = useMemo(() => {
     if (!searchTerm) return payments
@@ -349,10 +369,18 @@ export default function Receipts() {
           variant="contained"
           color="error"
           disabled={loadingPayments || savingData || deletingId === `${payment.date}|${payment.member_Id}`}
-          onClick={() => handleDelete(
-            payment.date,
-            payment.member_Id
-          )}
+          onClick={() =>
+            setDeleteDialog({
+              open: true,
+              date: payment.date,
+              memberId: payment.member_Id,
+              memberLabel: `#${payment.memberId ?? payment.member_Id}${payment.name ? ` - ${payment.name}` : ""}`,
+              totalAmount: (
+                parseFloat(payment.finePayment || 0) +
+                parseFloat(payment.memPayment || 0)
+              ).toFixed(2),
+            })
+          }
         >
           {deletingId === `${payment.date}|${payment.member_Id}` ? "Deleting..." : "Delete"}
         </Button>
@@ -402,7 +430,15 @@ export default function Receipts() {
                 variant="contained"
                 color="error"
                 disabled={loadingMemberSearch || savingData || deletingId === delKey}
-                onClick={() => handleDelete(r.dateKey, r.member_Id)}
+                onClick={() =>
+                  setDeleteDialog({
+                    open: true,
+                    date: r.dateKey,
+                    memberId: r.member_Id,
+                    memberLabel: `#${r.member_Id}${memberSearchResult?.member?.name ? ` - ${memberSearchResult.member.name}` : ""}`,
+                    totalAmount: parseFloat(r.totPayment || 0).toFixed(2),
+                  })
+                }
               >
                 {deletingId === delKey ? "Deleting..." : "Delete"}
               </Button>
@@ -807,6 +843,23 @@ export default function Receipts() {
           </>
         )}
       </section>
+      <ConfirmDialog
+        open={deleteDialog.open}
+        title="ගෙවීම් රිසිට්පත ඉවත් කිරීම"
+        message={`${deleteDialog.memberLabel} සඳහා ${String(deleteDialog.date || "").replace(/-/g, "/")} දින ගෙවූ රු. ${deleteDialog.totalAmount} රිසිට්පත ඉවත් කරන්නද?`}
+        details="මෙම ගෙවීම් සටහන ඉවත් කළ පසු නැවත ප්‍රතිවර්තනය කළ නොහැක."
+        loading={Boolean(deletingId)}
+        onClose={() =>
+          setDeleteDialog({
+            open: false,
+            date: "",
+            memberId: null,
+            memberLabel: "",
+            totalAmount: "",
+          })
+        }
+        onConfirm={handleConfirmDelete}
+      />
     </Layout>
   )
 }

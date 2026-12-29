@@ -33,6 +33,7 @@ import {
   SupervisorAccount as SupervisorIcon
 } from "@mui/icons-material"
 import Layout from "../../components/layout"
+import ConfirmDialog from "../../components/common/ConfirmDialog"
 import { navigate } from "gatsby"
 import api from "../../utils/api"
 import loadable from "@loadable/component"
@@ -47,6 +48,8 @@ const AdminDashboard = () => {
   const [selectedOfficer, setSelectedOfficer] = useState(null)
   const [showPassword, setShowPassword] = useState(false)
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' })
+  const [deactivateTarget, setDeactivateTarget] = useState(null)
+  const [deactivating, setDeactivating] = useState(false)
 
   const [formData, setFormData] = useState({
     member_id: '',
@@ -173,6 +176,17 @@ const AdminDashboard = () => {
         message: 'Error: ' + (error.response?.data?.message || error.message),
         severity: 'error'
       })
+    }
+  }
+
+  const handleConfirmDeactivate = async () => {
+    if (!deactivateTarget?._id) return
+    setDeactivating(true)
+    try {
+      await handleDeactivate(deactivateTarget._id)
+    } finally {
+      setDeactivating(false)
+      setDeactivateTarget(null)
     }
   }
 
@@ -364,7 +378,7 @@ const AdminDashboard = () => {
                                   size="small"
                                   variant="outlined"
                                   color="warning"
-                                  onClick={() => handleDeactivate(officer._id)}
+                                  onClick={() => setDeactivateTarget(officer)}
                                 >
                                   Deactivate
                                 </Button>
@@ -533,6 +547,17 @@ const AdminDashboard = () => {
               {snackbar.message}
             </Alert>
           </Snackbar>
+          <ConfirmDialog
+            open={Boolean(deactivateTarget)}
+            title="Deactivate Officer"
+            message={`Are you sure you want to deactivate ${deactivateTarget?.name || ""}${deactivateTarget?.role ? ` (${deactivateTarget.role})` : ""}?`}
+            confirmLabel="Deactivate"
+            cancelLabel="Cancel"
+            confirmColor="warning"
+            loading={deactivating}
+            onClose={() => setDeactivateTarget(null)}
+            onConfirm={handleConfirmDeactivate}
+          />
         </Container>
       </Layout>
     </AuthComponent>

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react"
 
 import Layout from "../../components/layout"
 import BasicDatePicker from "../../components/common/basicDatePicker"
+import ConfirmDialog from "../../components/common/ConfirmDialog"
 import {
   Box,
   Button,
@@ -116,6 +117,12 @@ export default function Assignment() {
   const [hasExistingAssignments, setHasExistingAssignments] = useState(false)
   const [initialAssignmentsSnapshot, setInitialAssignmentsSnapshot] = useState("")
   const [savingDuties, setSavingDuties] = useState(false)
+  const [removeMemberDialog, setRemoveMemberDialog] = useState({
+    open: false,
+    type: null,
+    index: null,
+    member: null,
+  })
   // If auto-populated and members list is available, try to resolve numeric member_id from fetched members
   useEffect(() => {
     if (autoPopulated && member && member._id && allMembers && allMembers.length > 0) {
@@ -857,6 +864,17 @@ export default function Assignment() {
     return null // All members are already assigned or removed
   }
 
+  const requestRemoveMember = (type, index) => {
+    const list = type === "cemetery" ? cemeteryAssignments : funeralAssignments
+    const target = list[index] || null
+    setRemoveMemberDialog({
+      open: true,
+      type,
+      index,
+      member: target,
+    })
+  }
+
   const handleRemoveMember = (type, index) => {
     if (type === "cemetery") {
       const updatedDiggers = [...cemeteryAssignments]
@@ -935,7 +953,7 @@ export default function Assignment() {
           variant="outlined"
           color="inherit"
           sx={{ width: "20px", height: "20px" }}
-          onClick={() => handleRemoveMember(type, index)}
+          onClick={() => requestRemoveMember(type, index)}
         ></Button>
       ),
     },
@@ -950,7 +968,7 @@ export default function Assignment() {
           variant="outlined"
           color="inherit"
           sx={{ height: "30px" }}
-          onClick={() => handleRemoveMember(type, index)}
+          onClick={() => requestRemoveMember(type, index)}
         ></Button>
       ),
     }))
@@ -1722,6 +1740,21 @@ export default function Assignment() {
           </Box>
         )}
       </section>
+      <ConfirmDialog
+        open={removeMemberDialog.open}
+        title="පැවරීමෙන් සාමාජිකයා ඉවත් කිරීම"
+        message={`#${removeMemberDialog.member?.member_id || ""} ${removeMemberDialog.member?.name || ""} සාමාජිකයා ${removeMemberDialog.type === "cemetery" ? "සුසාන භූමි කටයුතු" : "දේහය ගෙනයාම"} පැවරීමෙන් ඉවත් කරන්නද?`}
+        details="මෙම සාමාජිකයා ඉවත් කර ඊළඟ සුදුසු සාමාජිකයා ස්වයංක්‍රීයව ආදේශ කෙරේ."
+        onClose={() =>
+          setRemoveMemberDialog({ open: false, type: null, index: null, member: null })
+        }
+        onConfirm={() => {
+          if (removeMemberDialog.type !== null && removeMemberDialog.index !== null) {
+            handleRemoveMember(removeMemberDialog.type, removeMemberDialog.index)
+          }
+          setRemoveMemberDialog({ open: false, type: null, index: null, member: null })
+        }}
+      />
     </Layout>
   )
 }

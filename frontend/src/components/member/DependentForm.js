@@ -3,6 +3,7 @@ import { Box, Button, TextField, MenuItem, Grid, Typography, Chip } from "@mui/m
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers"
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
 import dayjs from "dayjs"
+import ConfirmDialog from "../common/ConfirmDialog"
 
 const relationshipOptions = [
   "පියා", "මව", "බිරිඳ", "සැමියා", "දුව", "පුතා", "සහෝදරයා", "සහෝදරිය", "කලත්‍රයාගේ පියා", "කලත්‍රයාගේ මව", "වෙනත්"
@@ -10,6 +11,7 @@ const relationshipOptions = [
 
 export default function DependentForm({ dependent, onChange, onRemove, showRemove, showDateOfDeath = false }) {
   const isDeceased = Boolean(dependent.dateOfDeath)
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   return (
     <Box
@@ -107,12 +109,26 @@ export default function DependentForm({ dependent, onChange, onRemove, showRemov
         )}
         {showRemove && !isDeceased && (
           <Grid item xs={12}>
-            <Button color="error" variant="outlined" onClick={onRemove} sx={{ mt: 1 }}>
+            <Button color="error" variant="outlined" onClick={() => setConfirmOpen(true)} sx={{ mt: 1 }}>
               ඉවත් කරන්න
             </Button>
           </Grid>
         )}
       </Grid>
+      <ConfirmDialog
+        open={confirmOpen}
+        title="යැපෙන්නා ඉවත් කිරීම"
+        message={
+          dependent.name
+            ? `"${dependent.name}"${dependent.relationship ? ` (${dependent.relationship})` : ""} යැපෙන්නා ලැයිස්තුවෙන් ඉවත් කරන්නද?`
+            : "මෙම යැපෙන්නා ලැයිස්තුවෙන් ඉවත් කරන්නද?"
+        }
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={() => {
+          setConfirmOpen(false)
+          if (onRemove) onRemove()
+        }}
+      />
     </Box>
   )
 }

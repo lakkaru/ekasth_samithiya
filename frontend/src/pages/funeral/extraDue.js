@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from "react"
 import Layout from "../../components/layout"
 import StickyHeadTable from "../../components/StickyHeadTable"
+import ConfirmDialog from "../../components/common/ConfirmDialog"
 import { groupByYear } from "../../utils/groupByYear"
 import {
   Grid2,
@@ -51,6 +52,14 @@ export default function ExtraDue() {
   const [deceasedOptions, setDeceasedOptions] = useState([])
   const [availableFunerals, setAvailableFunerals] = useState([])
   const [selectedFuneralId, setSelectedFuneralId] = useState("")
+  const [deleteDialog, setDeleteDialog] = useState({
+    open: false,
+    fineId: null,
+    memberId: null,
+    memberName: "",
+    amount: "",
+  })
+  const [deletingFine, setDeletingFine] = useState(false)
   const groupedFunerals = useMemo(() => groupByYear(availableFunerals), [availableFunerals])
 
   // Fetch available funerals on mount so the treasurer can pick without searching
@@ -204,6 +213,7 @@ export default function ExtraDue() {
     console.log("member_id: ", member_id)
 
     const fineData = { member_id, fine_id }
+    setDeletingFine(true)
 
     try {
       const res = await api.post(`${baseUrl}/member/deleteFine`, fineData)
@@ -213,7 +223,21 @@ export default function ExtraDue() {
     } catch (err) {
       console.error("Error deleting fine:", err)
       setError("දඩ මුදල් ඉවත් කිරීමේදී දෝෂයක් ඇති විය")
+    } finally {
+      setDeletingFine(false)
+      setDeleteDialog({
+        open: false,
+        fineId: null,
+        memberId: null,
+        memberName: "",
+        amount: "",
+      })
     }
+  }
+
+  const handleConfirmDelete = async () => {
+    if (!deleteDialog.fineId || !deleteDialog.memberId) return
+    await handleDelete(deleteDialog.fineId, deleteDialog.memberId)
   }
 
   const resetForm = () => {
@@ -335,7 +359,15 @@ export default function ExtraDue() {
                 color="error"
                 size="small"
                 startIcon={<DeleteIcon />}
-                onClick={() => handleDelete(addedDue.id, addedDue.memberId)}
+                onClick={() =>
+                  setDeleteDialog({
+                    open: true,
+                    fineId: addedDue.id,
+                    memberId: addedDue.memberId,
+                    memberName: addedDue.name || "",
+                    amount: addedDue.fineAmount ?? addedDue.amount ?? "",
+                  })
+                }
                 sx={{
                   textTransform: "none",
                   borderRadius: "6px",
@@ -781,6 +813,23 @@ export default function ExtraDue() {
           </Box>
         )}
       </Container>
+      <ConfirmDialog
+        open={deleteDialog.open}
+        title="අතිරේක ආධාර හිඟ සටහන ඉවත් කිරීම"
+        message={`සාමාජික #${deleteDialog.memberId}${deleteDialog.memberName ? ` (${deleteDialog.memberName})` : ""} ගේ${deleteDialog.amount !== "" ? ` රු. ${Number(deleteDialog.amount).toLocaleString()}` : ""} අතිරේක ආධාර හිඟ සටහන ඉවත් කරන්නද?`}
+        details="මෙම සටහන ඉවත් කිරීමට අවශ්‍ය බව තහවුරු කරන්න."
+        loading={deletingFine}
+        onClose={() =>
+          setDeleteDialog({
+            open: false,
+            fineId: null,
+            memberId: null,
+            memberName: "",
+            amount: "",
+          })
+        }
+        onConfirm={handleConfirmDelete}
+      />
     </Layout>
   )
 }

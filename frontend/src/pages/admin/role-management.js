@@ -32,6 +32,7 @@ import {
 } from "@mui/icons-material"
 import Layout from "../../components/layout"
 import AuthComponent from "../../components/common/AuthComponent"
+import ConfirmDialog from "../../components/common/ConfirmDialog"
 import api from "../../utils/api"
 
 const RoleManagement = () => {
@@ -54,6 +55,14 @@ const RoleManagement = () => {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
+  const [removeConfirm, setRemoveConfirm] = useState({
+    open: false,
+    type: null,
+    member: null,
+    roleValue: "",
+    roleLabel: "",
+    areaOfficer: null,
+  })
 
   const baseUrl = process.env.GATSBY_API_BASE_URL
 
@@ -255,6 +264,25 @@ const RoleManagement = () => {
       setError("Failed to remove area role: " + (error.response?.data?.error || error.message))
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleConfirmRemove = async () => {
+    try {
+      if (removeConfirm.type === "officer" && removeConfirm.member) {
+        await handleRemoveRole(removeConfirm.member, removeConfirm.roleValue)
+      } else if (removeConfirm.type === "area" && removeConfirm.areaOfficer) {
+        await handleRemoveAreaRole(removeConfirm.areaOfficer)
+      }
+    } finally {
+      setRemoveConfirm({
+        open: false,
+        type: null,
+        member: null,
+        roleValue: "",
+        roleLabel: "",
+        areaOfficer: null,
+      })
     }
   }
 
@@ -491,7 +519,16 @@ const RoleManagement = () => {
                             </IconButton>
                             <IconButton 
                               size="small" 
-                              onClick={() => handleRemoveRole(officer, role.value)}
+                              onClick={() =>
+                                setRemoveConfirm({
+                                  open: true,
+                                  type: "officer",
+                                  member: officer,
+                                  roleValue: role.value,
+                                  roleLabel: role.label,
+                                  areaOfficer: null,
+                                })
+                              }
                               color="error"
                             >
                               <DeleteIcon fontSize="small" />
@@ -579,7 +616,16 @@ const RoleManagement = () => {
                                 </IconButton>
                                 <IconButton 
                                   size="small" 
-                                  onClick={() => handleRemoveAreaRole(officer)}
+                                  onClick={() =>
+                                    setRemoveConfirm({
+                                      open: true,
+                                      type: "area",
+                                      member: null,
+                                      roleValue: role.value,
+                                      roleLabel: role.label,
+                                      areaOfficer: officer,
+                                    })
+                                  }
                                   color="error"
                                 >
                                   <DeleteIcon fontSize="small" />
@@ -815,6 +861,27 @@ const RoleManagement = () => {
           </DialogActions>
         </Dialog>
       </Container>
+      <ConfirmDialog
+        open={removeConfirm.open}
+        title="තනතුර ඉවත් කිරීම තහවුරු කරන්න"
+        message={
+          removeConfirm.type === "area"
+            ? `${selectedYear} වසර සඳහා ${removeConfirm.areaOfficer?.area || ""} ප්‍රදේශයේ ${removeConfirm.roleLabel || removeConfirm.areaOfficer?.role || ""} තනතුරින් ${removeConfirm.areaOfficer?.name || ""} ඉවත් කරන්නද?`
+            : `${selectedYear} වසර සඳහා ${removeConfirm.member?.name || ""} ගෙන් ${removeConfirm.roleLabel || removeConfirm.roleValue || ""} තනතුර ඉවත් කරන්නද?`
+        }
+        loading={loading}
+        onClose={() =>
+          setRemoveConfirm({
+            open: false,
+            type: null,
+            member: null,
+            roleValue: "",
+            roleLabel: "",
+            areaOfficer: null,
+          })
+        }
+        onConfirm={handleConfirmRemove}
+      />
     </AuthComponent>
     </Layout>
   )

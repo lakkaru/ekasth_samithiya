@@ -10,6 +10,7 @@ import {
 } from "@mui/material"
 import AddIcon from "@mui/icons-material/Add"
 import DeleteIcon from "@mui/icons-material/Delete"
+import ConfirmDialog from "../common/ConfirmDialog"
 
 /**
  * Editable list of paid-free coverage years for a member.
@@ -21,6 +22,7 @@ export default function PaidFreeYearsSection({
 }) {
   const [newYear, setNewYear] = useState(String(new Date().getFullYear()))
   const [newAmount, setNewAmount] = useState(String(paidFreeAnnualFee))
+  const [yearToRemove, setYearToRemove] = useState(null)
 
   useEffect(() => {
     setNewAmount(String(paidFreeAnnualFee))
@@ -122,7 +124,7 @@ export default function PaidFreeYearsSection({
                 size="small"
                 color="error"
                 aria-label={`${entry.year} ඉවත් කරන්න`}
-                onClick={() => handleRemoveYear(entry.year)}
+                onClick={() => setYearToRemove(entry.year)}
               >
                 <DeleteIcon fontSize="small" />
               </IconButton>
@@ -166,6 +168,16 @@ export default function PaidFreeYearsSection({
           </Button>
         </Grid2>
       </Grid2>
+      <ConfirmDialog
+        open={yearToRemove !== null}
+        title="නිදහස් වසර ඉවත් කිරීම"
+        message={`${yearToRemove} වසර මුදල් ගෙවා නිදහස් වූ වසර ලැයිස්තුවෙන් ඉවත් කරන්නද?`}
+        onClose={() => setYearToRemove(null)}
+        onConfirm={() => {
+          handleRemoveYear(yearToRemove)
+          setYearToRemove(null)
+        }}
+      />
     </Paper>
   )
 }

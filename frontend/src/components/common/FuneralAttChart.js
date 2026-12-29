@@ -23,6 +23,7 @@ import Axios from "axios"
 
 import { navigate } from "gatsby"
 import api from "../../utils/api"
+import ConfirmDialog from "./ConfirmDialog"
 import loadable from "@loadable/component"
 const AuthComponent = loadable(() =>
   import("../../components/common/AuthComponent")
@@ -80,6 +81,7 @@ export default function FuneralAttChart({
   const [isRangeDialogOpen, setIsRangeDialogOpen] = useState(false)
   const [editingRanges, setEditingRanges] = useState([])
   const [rangeError, setRangeError] = useState("")
+  const [rangeDeleteIdx, setRangeDeleteIdx] = useState(null)
 
   const openRangeDialog = () => {
     setEditingRanges(JSON.parse(JSON.stringify(customRanges)))
@@ -789,7 +791,7 @@ export default function FuneralAttChart({
                   <IconButton
                     size="small"
                     color="error"
-                    onClick={() => handleDeleteRangeRow(idx)}
+                    onClick={() => setRangeDeleteIdx(idx)}
                     title="Delete column range"
                   >
                     <DeleteIcon fontSize="small" />
@@ -818,6 +820,22 @@ export default function FuneralAttChart({
           </Button>
         </DialogActions>
       </Dialog>
+      <ConfirmDialog
+        open={rangeDeleteIdx !== null}
+        title="තීරු සීමාව ඉවත් කිරීම"
+        message={
+          rangeDeleteIdx !== null && editingRanges[rangeDeleteIdx]
+            ? `තීරුව ${rangeDeleteIdx + 1} (${editingRanges[rangeDeleteIdx].startId}–${editingRanges[rangeDeleteIdx].endId}) ඉවත් කරන්නද?`
+            : "මෙම තීරු සීමාව ඉවත් කරන්නද?"
+        }
+        onClose={() => setRangeDeleteIdx(null)}
+        onConfirm={() => {
+          if (rangeDeleteIdx !== null) {
+            handleDeleteRangeRow(rangeDeleteIdx)
+          }
+          setRangeDeleteIdx(null)
+        }}
+      />
     </Box>
   )
 }

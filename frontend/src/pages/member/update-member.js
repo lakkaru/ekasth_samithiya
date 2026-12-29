@@ -25,6 +25,7 @@ import {
 import DependentForm from "../../components/member/DependentForm"
 import PaidFreeYearsSection from "../../components/member/PaidFreeYearsSection"
 import { MEMBERSHIP_EVENT_META } from "../../components/member/MemberHistorySection"
+import ConfirmDialog from "../../components/common/ConfirmDialog"
 import Layout from "../../components/layout"
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers"
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
@@ -195,6 +196,12 @@ export default function UpdateMember() {
   const [searchLoading, setSearchLoading] = useState(false)
   const [memberFound, setMemberFound] = useState(false)
   const [initialSnapshot, setInitialSnapshot] = useState("")
+  const [confirmDelete, setConfirmDelete] = useState({
+    open: false,
+    title: "",
+    message: "",
+    onConfirm: null,
+  })
 
   // Search state
   const [searchMemberId, setSearchMemberId] = useState("")
@@ -1306,16 +1313,23 @@ export default function UpdateMember() {
                               aria-label="Delete status entry"
                               onClick={() => {
                                 if (statusHistory.length <= 1) return
-                                const remaining = statusHistory.filter((_, i) => i !== idx)
-                                const normalized = sortAndDedupeStatusHistory(remaining)
-                                setStatusHistory(normalized)
-                                setStatusHistoryModified(true)
-                                setEditingStatusIdx(null)
-                                if (memberData.status !== "paid-free" && normalized.length > 0) {
-                                  const latest = normalized[normalized.length - 1].status
-                                  setMemberData((prev) => ({ ...prev, status: latest }))
-                                  setStatusEffectiveMonth("")
-                                }
+                                setConfirmDelete({
+                                  open: true,
+                                  title: "තත්ත්ව ඉතිහාස සටහන ඉවත් කිරීම",
+                                  message: `${ymStr} (${labelText}) තත්ත්ව ඉතිහාස සටහන ඉවත් කරන්නද?`,
+                                  onConfirm: () => {
+                                    const remaining = statusHistory.filter((_, i) => i !== idx)
+                                    const normalized = sortAndDedupeStatusHistory(remaining)
+                                    setStatusHistory(normalized)
+                                    setStatusHistoryModified(true)
+                                    setEditingStatusIdx(null)
+                                    if (memberData.status !== "paid-free" && normalized.length > 0) {
+                                      const latest = normalized[normalized.length - 1].status
+                                      setMemberData((prev) => ({ ...prev, status: latest }))
+                                      setStatusEffectiveMonth("")
+                                    }
+                                  },
+                                })
                               }}
                             >
                               <DeleteIcon fontSize="small" />
@@ -1577,9 +1591,16 @@ export default function UpdateMember() {
                                 color="error"
                                 aria-label="Delete membership history"
                                 onClick={() => {
-                                  setMembershipHistory((prev) => prev.filter((_, i) => i !== idx))
-                                  setMembershipHistoryModified(true)
-                                  if (editingMemHistIdx === idx) setEditingMemHistIdx(null)
+                                  setConfirmDelete({
+                                    open: true,
+                                    title: "සාමාජිකත්ව ඉතිහාස සටහන ඉවත් කිරීම",
+                                    message: `${dateText} — ${meta.label}${namesText ? ` (${namesText})` : ""} සටහන ඉවත් කරන්නද?`,
+                                    onConfirm: () => {
+                                      setMembershipHistory((prev) => prev.filter((_, i) => i !== idx))
+                                      setMembershipHistoryModified(true)
+                                      if (editingMemHistIdx === idx) setEditingMemHistIdx(null)
+                                    },
+                                  })
                                 }}
                               >
                                 <DeleteIcon fontSize="small" />
@@ -2203,9 +2224,16 @@ export default function UpdateMember() {
                                       color="error"
                                       aria-label="Delete dependent history"
                                       onClick={() => {
-                                        setDependentHistory((prev) => prev.filter((_, i) => i !== idx))
-                                        setDependentHistoryModified(true)
-                                        if (editingDepHistIdx === idx) setEditingDepHistIdx(null)
+                                        setConfirmDelete({
+                                          open: true,
+                                          title: "යැපෙන්නන්ගේ ඉතිහාස සටහන ඉවත් කිරීම",
+                                          message: `${entry.dependentName || ""} (${meta.label}) — ${dateText} සටහන ඉවත් කරන්නද?`,
+                                          onConfirm: () => {
+                                            setDependentHistory((prev) => prev.filter((_, i) => i !== idx))
+                                            setDependentHistoryModified(true)
+                                            if (editingDepHistIdx === idx) setEditingDepHistIdx(null)
+                                          },
+                                        })
                                       }}
                                     >
                                       <DeleteIcon fontSize="small" />
@@ -2249,6 +2277,19 @@ export default function UpdateMember() {
           )}
         </Box>
       </section>
+      <ConfirmDialog
+        open={confirmDelete.open}
+        title={confirmDelete.title}
+        message={confirmDelete.message}
+        onClose={() =>
+          setConfirmDelete({ open: false, title: "", message: "", onConfirm: null })
+        }
+        onConfirm={() => {
+          const fn = confirmDelete.onConfirm
+          setConfirmDelete({ open: false, title: "", message: "", onConfirm: null })
+          if (fn) fn()
+        }}
+      />
     </Layout>
   )
 }
