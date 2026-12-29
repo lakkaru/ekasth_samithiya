@@ -19,18 +19,17 @@ const InformationMenu = ({ isAuthenticated }) => {
   return (
     <>
       <Button
-        variant="outlined"
         color="inherit"
         onClick={handleMenuOpen}
         startIcon={<InfoIcon sx={{ fontSize: "1rem" }} />}
         sx={{
           textTransform: "none",
-          borderColor: "rgba(255,255,255,0.3)",
           backgroundColor: "rgba(255,255,255,0.1)",
           "&:hover": {
-            borderColor: "rgba(255,255,255,0.5)",
             backgroundColor: "rgba(255,255,255,0.2)",
           },
+          borderRadius: 3,
+          px: 2,
         }}
       >
         තොරතුරු

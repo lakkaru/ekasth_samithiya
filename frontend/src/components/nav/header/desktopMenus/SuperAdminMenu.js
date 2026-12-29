@@ -41,9 +41,8 @@ export default function SuperAdminMenu({ isSuperAdmin, handleLogout }) {
         onClick={handleMenuOpen}
         sx={{
           textTransform: "none",
-          borderRadius: 2,
+          borderRadius: 3,
           px: 2,
-          py: 1,
           backgroundColor: "rgba(255, 255, 255, 0.1)",
           "&:hover": {
             backgroundColor: "rgba(255, 255, 255, 0.2)",

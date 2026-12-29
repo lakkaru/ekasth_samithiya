@@ -41,6 +41,7 @@ export default function DesktopButtons({
         "& .MuiButton-root": {
           whiteSpace: "nowrap",
           flexShrink: 0,
+          borderRadius: 3,
           px: { lg: 1.25, xl: 1.75 },
           py: 0.6,
           fontSize: { lg: "0.85rem", xl: "0.9rem" },

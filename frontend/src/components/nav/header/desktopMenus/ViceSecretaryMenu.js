@@ -9,6 +9,16 @@ import {
 } from "@mui/material"
 import { Groups as GroupsIcon } from "@mui/icons-material"
 
+const menuButtonSx = {
+  textTransform: "none",
+  backgroundColor: "rgba(255,255,255,0.1)",
+  "&:hover": {
+    backgroundColor: "rgba(255,255,255,0.2)",
+  },
+  borderRadius: 3,
+  px: 2,
+}
+
 const ViceSecretaryMenu = ({ isViceSecretary }) => {
   const [attendanceAnchorEl, setAttendanceAnchorEl] = useState(null)
   const [membershipAnchorEl, setMemberShipAnchorEl] = useState(null)
@@ -29,18 +39,9 @@ const ViceSecretaryMenu = ({ isViceSecretary }) => {
   return (
     <>
       <Button
-        variant="outlined"
         color="inherit"
         onClick={handleAttendanceMenuOpen}
-        sx={{
-          textTransform: "none",
-          borderColor: "rgba(255,255,255,0.3)",
-          backgroundColor: "rgba(255,255,255,0.1)",
-          "&:hover": {
-            borderColor: "rgba(255,255,255,0.5)",
-            backgroundColor: "rgba(255,255,255,0.2)",
-          },
-        }}
+        sx={menuButtonSx}
       >
         පැමිණීම
       </Button>
@@ -187,17 +188,8 @@ const ViceSecretaryMenu = ({ isViceSecretary }) => {
 
       <Button
         color="inherit"
-        variant="outlined"
         onClick={handleMembershipMenuOpen}
-        sx={{
-          textTransform: "none",
-          borderColor: "rgba(255,255,255,0.3)",
-          backgroundColor: "rgba(255,255,255,0.1)",
-          "&:hover": {
-            borderColor: "rgba(255,255,255,0.5)",
-            backgroundColor: "rgba(255,255,255,0.2)",
-          },
-        }}
+        sx={menuButtonSx}
       >
         අවමංගල්‍ය
       </Button>
@@ -251,17 +243,8 @@ const ViceSecretaryMenu = ({ isViceSecretary }) => {
 
       <Button
         color="inherit"
-        variant="outlined"
         onClick={handleMemberInfoMenuOpen}
-        sx={{
-          textTransform: "none",
-          borderColor: "rgba(255,255,255,0.3)",
-          backgroundColor: "rgba(255,255,255,0.1)",
-          "&:hover": {
-            borderColor: "rgba(255,255,255,0.5)",
-            backgroundColor: "rgba(255,255,255,0.2)",
-          },
-        }}
+        sx={menuButtonSx}
       >
         මුල්‍ය තොරතුරු
       </Button>
@@ -309,17 +292,8 @@ const ViceSecretaryMenu = ({ isViceSecretary }) => {
 
       <Button
         color="inherit"
-        variant="outlined"
         onClick={handleMembershipViceSecMenuOpen}
-        sx={{
-          textTransform: "none",
-          borderColor: "rgba(255,255,255,0.3)",
-          backgroundColor: "rgba(255,255,255,0.1)",
-          "&:hover": {
-            borderColor: "rgba(255,255,255,0.5)",
-            backgroundColor: "rgba(255,255,255,0.2)",
-          },
-        }}
+        sx={menuButtonSx}
       >
         සාමාජිකත්වය
       </Button>

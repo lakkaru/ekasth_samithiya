@@ -45,6 +45,8 @@ const TreasurerMenu = ({ isTreasurer }) => {
           "&:hover": {
             backgroundColor: "rgba(255,255,255,0.2)",
           },
+          borderRadius: 3,
+          px: 2,
         }}
       >
         මුදල්
@@ -233,6 +235,8 @@ const TreasurerMenu = ({ isTreasurer }) => {
           "&:hover": {
             backgroundColor: "rgba(255,255,255,0.2)",
           },
+          borderRadius: 3,
+          px: 2,
         }}
       >
         අවමංගල්‍ය
@@ -279,6 +283,8 @@ const TreasurerMenu = ({ isTreasurer }) => {
           "&:hover": {
             backgroundColor: "rgba(255,255,255,0.2)",
           },
+          borderRadius: 3,
+          px: 2,
         }}
       >
         පැමිණීම
@@ -342,6 +348,8 @@ const TreasurerMenu = ({ isTreasurer }) => {
           "&:hover": {
             backgroundColor: "rgba(255,255,255,0.2)",
           },
+          borderRadius: 3,
+          px: 2,
         }}
       >
         මුල්‍ය තොරතුරු

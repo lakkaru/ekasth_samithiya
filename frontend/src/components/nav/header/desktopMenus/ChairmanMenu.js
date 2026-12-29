@@ -46,12 +46,12 @@ const CHAIRMAN_MENU_CATEGORIES = [
 
 const buttonSx = {
   textTransform: "none",
-  borderColor: "rgba(255,255,255,0.3)",
   backgroundColor: "rgba(255,255,255,0.1)",
   "&:hover": {
-    borderColor: "rgba(255,255,255,0.5)",
     backgroundColor: "rgba(255,255,255,0.2)",
   },
+  borderRadius: 3,
+  px: 2,
 }
 
 const menuPaperSx = {
@@ -97,7 +97,6 @@ export default function ChairmanMenu({ isChairman }) {
         <React.Fragment key={category.key}>
           <Button
             color="inherit"
-            variant="outlined"
             onClick={(event) => handleOpen(category.key, event)}
             sx={buttonSx}
           >

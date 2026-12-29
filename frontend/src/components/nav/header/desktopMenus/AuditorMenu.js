@@ -8,6 +8,16 @@ import {
 } from "@mui/material"
 // Icons removed from startIcon props to simplify menu buttons
 
+const menuButtonSx = {
+  textTransform: "none",
+  backgroundColor: "rgba(255,255,255,0.1)",
+  "&:hover": {
+    backgroundColor: "rgba(255,255,255,0.2)",
+  },
+  borderRadius: 3,
+  px: 2,
+}
+
 const AuditorMenu = ({ isAuditor }) => {
   const [accountAnchorEl, setAccountAnchorEl] = useState(null)
   const [loanAnchorEl, setLoanAnchorEl] = useState(null)
@@ -26,34 +36,16 @@ const AuditorMenu = ({ isAuditor }) => {
     <>
       <Button
         color="inherit"
-        variant="outlined"
         onClick={() => navigate("/member/fullDetails")}
-        sx={{
-          textTransform: "none",
-          borderColor: "rgba(255,255,255,0.3)",
-          backgroundColor: "rgba(255,255,255,0.1)",
-          "&:hover": {
-            borderColor: "rgba(255,255,255,0.5)",
-            backgroundColor: "rgba(255,255,255,0.2)",
-          },
-        }}
+        sx={menuButtonSx}
       >
         මුල්‍ය තොරතුරු
       </Button>
 
       <Button
-        variant="outlined"
         color="inherit"
         onClick={handleLoanMenuOpen}
-        sx={{
-          textTransform: "none",
-          borderColor: "rgba(255,255,255,0.3)",
-          backgroundColor: "rgba(255,255,255,0.1)",
-          "&:hover": {
-            borderColor: "rgba(255,255,255,0.5)",
-            backgroundColor: "rgba(255,255,255,0.2)",
-          },
-        }}
+        sx={menuButtonSx}
       >
         ණය
       </Button>
@@ -99,17 +91,8 @@ const AuditorMenu = ({ isAuditor }) => {
 
       <Button
         color="inherit"
-        variant="outlined"
         onClick={handleAccountMenuOpen}
-        sx={{
-          textTransform: "none",
-          borderColor: "rgba(255,255,255,0.3)",
-          backgroundColor: "rgba(255,255,255,0.1)",
-          "&:hover": {
-            borderColor: "rgba(255,255,255,0.5)",
-            backgroundColor: "rgba(255,255,255,0.2)",
-          },
-        }}
+        sx={menuButtonSx}
       >
         ගිණුම්
       </Button>
@@ -172,18 +155,9 @@ const AuditorMenu = ({ isAuditor }) => {
       </Menu>
 
       <Button
-        variant="outlined"
         color="inherit"
         onClick={handleFuneralMenuOpen}
-        sx={{
-          textTransform: "none",
-          borderColor: "rgba(255,255,255,0.3)",
-          backgroundColor: "rgba(255,255,255,0.1)",
-          "&:hover": {
-            borderColor: "rgba(255,255,255,0.5)",
-            backgroundColor: "rgba(255,255,255,0.2)",
-          },
-        }}
+        sx={menuButtonSx}
       >
         අවමංගල්‍ය
       </Button>
