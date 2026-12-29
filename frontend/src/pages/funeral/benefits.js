@@ -1021,8 +1021,10 @@ export default function FuneralBenefitsPage() {
                               variant="outlined"
                               startIcon={<AutoFixIcon />}
                               onClick={handleApplyExtraCoconutSuggestion}
+                              disabled={(detail.extraDonationSummary?.recordedAreasCount || 0) === 0}
+                              sx={{ whiteSpace: "nowrap" }}
                             >
-                              යෝජනාව යොදන්න
+                              එකතු කළ අගයන් පුරවන්න
                             </Button>
                           )
                         }
