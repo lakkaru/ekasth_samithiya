@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react"
+import React, { useState, useEffect, useCallback, useMemo } from "react"
 import { navigate } from "gatsby"
 import {
   Alert,
@@ -9,6 +9,7 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
@@ -28,6 +29,8 @@ import {
   TableHead,
   TableRow,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from "@mui/material"
@@ -37,8 +40,12 @@ import {
   CalendarMonth as CalendarIcon,
   Delete as DeleteIcon,
   Edit as EditIcon,
+  FormatListBulleted as ListIcon,
+  KeyboardArrowDown as ExpandMoreIcon,
+  KeyboardArrowUp as ExpandLessIcon,
   ReceiptLong as ReceiptIcon,
   Search as SearchIcon,
+  Summarize as SummarizeIcon,
   TrendingUp as TrendingUpIcon,
   Visibility as ViewIcon,
 } from "@mui/icons-material"
@@ -97,6 +104,33 @@ const subheaderSx = {
   fontSize: "0.78rem",
 }
 
+const getCategoryGroup = (category) => {
+  const memberIncomeCategories = ["සාමාජික ගාස්තු", "දඩ මුදල්"]
+  const serviceIncomeCategories = [
+    "කූඩාරම් කුලිය",
+    "පිඟන් කුලිය",
+    "පුටු කුලිය",
+    "බුෆේ සෙට් කුලිය",
+    "ශබ්ද විකාශන කුලිය",
+  ]
+  const financialIncomeCategories = [
+    "බැංකු පොලී ආදායම",
+    "බැංකු මුදල් ආපසු ගැනීම",
+    "අවමංගල්‍යයක් සඳහා අතිරේක ආධාර",
+  ]
+  const donationCategories = [
+    "වෙනත් සංවිධානවලින් පරිත්‍යාග",
+    "පුද්ගලික පරිත්‍යාග",
+    "රජයේ ආධාර",
+  ]
+
+  if (memberIncomeCategories.includes(category)) return "සාමාජික ආදායම්"
+  if (serviceIncomeCategories.includes(category)) return "සේවා ආදායම්"
+  if (financialIncomeCategories.includes(category)) return "මූල්‍ය ආදායම්"
+  if (donationCategories.includes(category)) return "පරිත්‍යාග"
+  return "අනෙකුත් ආදායම්"
+}
+
 export default function ViewIncome() {
   const [roles, setRoles] = useState([])
   const [isAuthenticated, setIsAuthenticated] = useState(false)
@@ -110,6 +144,8 @@ export default function ViewIncome() {
   })
   const [totalAmount, setTotalAmount] = useState(0)
   const [categoryFilter, setCategoryFilter] = useState("all")
+  const [viewMode, setViewMode] = useState("summary")
+  const [expandedCategories, setExpandedCategories] = useState({})
 
   // Date range filters
   const [startDate, setStartDate] = useState(
@@ -187,6 +223,7 @@ export default function ViewIncome() {
         if (response.data.success) {
           setIncomes(response.data.incomes || [])
           setTotalAmount(response.data.totalAmount || 0)
+          setExpandedCategories({})
           setLastFetchedQuery({
             startKey,
             endKey,
@@ -237,6 +274,7 @@ export default function ViewIncome() {
     setEndDate(nextEnd)
     setIncomes([])
     setTotalAmount(0)
+    setExpandedCategories({})
     fetchIncomes(nextStart, nextEnd, categoryFilter)
   }
 
@@ -254,6 +292,57 @@ export default function ViewIncome() {
     setter(value)
     setIncomes([])
     setTotalAmount(0)
+    setExpandedCategories({})
+  }
+
+  const categorySummary = useMemo(() => {
+    const grouped = new Map()
+    incomes.forEach((income) => {
+      const cat = income.category || "වෙනත් ආදායම්"
+      if (!grouped.has(cat)) {
+        grouped.set(cat, {
+          category: cat,
+          group: getCategoryGroup(cat),
+          count: 0,
+          total: 0,
+          items: [],
+        })
+      }
+      const entry = grouped.get(cat)
+      entry.count += 1
+      entry.total += Number(income.amount || 0)
+      entry.items.push(income)
+    })
+
+    return Array.from(grouped.values())
+      .map((entry) => ({
+        ...entry,
+        percentage: totalAmount > 0 ? (entry.total / totalAmount) * 100 : 0,
+      }))
+      .sort((a, b) => b.total - a.total || b.count - a.count)
+  }, [incomes, totalAmount])
+
+  const allCategoriesExpanded =
+    categorySummary.length > 0 &&
+    categorySummary.every((row) => Boolean(expandedCategories[row.category]))
+
+  const toggleCategory = (category) => {
+    setExpandedCategories((prev) => ({
+      ...prev,
+      [category]: !prev[category],
+    }))
+  }
+
+  const expandAllCategories = () => {
+    const next = {}
+    categorySummary.forEach((row) => {
+      next[row.category] = true
+    })
+    setExpandedCategories(next)
+  }
+
+  const collapseAllCategories = () => {
+    setExpandedCategories({})
   }
 
   const handleConfirmDelete = async () => {
@@ -266,7 +355,12 @@ export default function ViewIncome() {
       if (response.data.success) {
         const deletedIncome = incomes.find((income) => income._id === incomeId)
         setIncomes((prev) => prev.filter((income) => income._id !== incomeId))
-        setTotalAmount((prev) => prev - (deletedIncome?.amount || 0))
+        setTotalAmount((prev) =>
+          Math.max(
+            0,
+            Number((prev - Number(deletedIncome?.amount || 0)).toFixed(2))
+          )
+        )
         setDeleteDialog({ open: false, income: null })
         showAlert("ආදායම සාර්ථකව මකා දමන ලදී", "success")
       }
@@ -774,176 +868,628 @@ export default function ViewIncome() {
           </Grid2>
         </Grid2>
 
-        {/* Incomes Table */}
+        {/* Incomes View Toolbar & Table */}
         {incomes.length > 0 ? (
-          <Paper
-            elevation={0}
-            sx={{
-              borderRadius: 3,
-              border: "1px solid #e2e8f0",
-              overflow: "hidden",
-            }}
-          >
-            <TableContainer sx={{ maxHeight: "65vh" }}>
-              <Table size="small" stickyHeader sx={{ minWidth: 720 }}>
-                <TableHead>
-                  <TableRow>
-                    <TableCell
-                      sx={{ fontWeight: 700, py: 1.5, width: 120, bgcolor: "#f1f5f9" }}
-                    >
-                      දිනය
-                    </TableCell>
-                    <TableCell
-                      sx={{ fontWeight: 700, py: 1.5, width: 220, bgcolor: "#f1f5f9" }}
-                    >
-                      වර්ගය
-                    </TableCell>
-                    <TableCell sx={{ fontWeight: 700, py: 1.5, bgcolor: "#f1f5f9" }}>
-                      විස්තර
-                    </TableCell>
-                    <TableCell
-                      align="right"
-                      sx={{ fontWeight: 700, py: 1.5, width: 160, bgcolor: "#f1f5f9" }}
-                    >
-                      මුදල (රු.)
-                    </TableCell>
-                    <TableCell
-                      align="right"
-                      sx={{ fontWeight: 700, py: 1.5, width: 140, bgcolor: "#f1f5f9" }}
-                    >
-                      ක්‍රියා
-                    </TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {incomes.map((income) => {
-                    const isEditable =
-                      isTreasurer &&
-                      income.category !== "සාමාජික ගාස්තු" &&
-                      income.category !== "දඩ මුදල්" &&
-                      income.type !== "membership-summary" &&
-                      income.type !== "fine-summary"
+          <>
+            <Box
+              sx={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 1.5,
+                mb: 2,
+              }}
+            >
+              <ToggleButtonGroup
+                size="small"
+                color="success"
+                exclusive
+                value={viewMode}
+                onChange={(_, next) => {
+                  if (next) setViewMode(next)
+                }}
+              >
+                <ToggleButton
+                  value="summary"
+                  sx={{ textTransform: "none", fontWeight: 600, px: 1.75 }}
+                >
+                  <SummarizeIcon fontSize="small" sx={{ mr: 0.75 }} />
+                  වර්ගය අනුව සාරාංශය
+                </ToggleButton>
+                <ToggleButton
+                  value="detailed"
+                  sx={{ textTransform: "none", fontWeight: 600, px: 1.75 }}
+                >
+                  <ListIcon fontSize="small" sx={{ mr: 0.75 }} />
+                  විස්තරාත්මක ලැයිස්තුව
+                </ToggleButton>
+              </ToggleButtonGroup>
 
-                    return (
-                      <TableRow key={income._id} hover>
-                        <TableCell sx={{ whiteSpace: "nowrap", fontWeight: 500 }}>
-                          {formatDate(income.date)}
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1,
+                  flexWrap: "wrap",
+                }}
+              >
+                <Chip
+                  label={`වර්ග ${categorySummary.length} • වාර්තා ${incomes.length}`}
+                  size="small"
+                  variant="outlined"
+                  sx={{ fontWeight: 600 }}
+                />
+                {viewMode === "summary" && categorySummary.length > 0 && (
+                  <Button
+                    size="small"
+                    variant="text"
+                    color="success"
+                    onClick={
+                      allCategoriesExpanded
+                        ? collapseAllCategories
+                        : expandAllCategories
+                    }
+                    sx={{ textTransform: "none", fontWeight: 600 }}
+                  >
+                    {allCategoriesExpanded
+                      ? "සියල්ල හකුළන්න"
+                      : "සියල්ල විවෘත කරන්න"}
+                  </Button>
+                )}
+              </Box>
+            </Box>
+
+            {viewMode === "summary" ? (
+              <Paper
+                elevation={0}
+                sx={{
+                  borderRadius: 3,
+                  border: "1px solid #e2e8f0",
+                  overflow: "hidden",
+                }}
+              >
+                <TableContainer sx={{ maxHeight: "65vh" }}>
+                  <Table size="small" stickyHeader sx={{ minWidth: 640 }}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell
+                          sx={{
+                            width: 48,
+                            py: 1.5,
+                            bgcolor: "#f1f5f9",
+                          }}
+                        />
+                        <TableCell
+                          sx={{
+                            fontWeight: 700,
+                            py: 1.5,
+                            bgcolor: "#f1f5f9",
+                          }}
+                        >
+                          ආදායම් වර්ගය
                         </TableCell>
-                        <TableCell>
-                          <Chip
-                            label={income.category}
-                            color={getCategoryChipColor(income.category)}
-                            size="small"
-                            sx={{ fontWeight: 600 }}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          {income.source && (
-                            <Typography variant="body2" sx={{ mb: 0.25 }}>
-                              <strong>ප්‍රභවය:</strong> {income.source}
-                            </Typography>
-                          )}
-                          {income.description && (
-                            <Typography variant="body2">
-                              <strong>විස්තරය:</strong> {income.description}
-                            </Typography>
-                          )}
-                          {!income.source && !income.description && "-"}
+                        <TableCell
+                          align="center"
+                          sx={{
+                            fontWeight: 700,
+                            py: 1.5,
+                            width: 130,
+                            bgcolor: "#f1f5f9",
+                          }}
+                        >
+                          වාර්තා ගණන
                         </TableCell>
                         <TableCell
                           align="right"
                           sx={{
                             fontWeight: 700,
-                            color: "#15803d",
+                            py: 1.5,
+                            width: 110,
+                            bgcolor: "#f1f5f9",
+                          }}
+                        >
+                          ප්‍රතිශතය
+                        </TableCell>
+                        <TableCell
+                          align="right"
+                          sx={{
+                            fontWeight: 700,
+                            py: 1.5,
+                            width: 170,
+                            bgcolor: "#f1f5f9",
+                          }}
+                        >
+                          මුළු මුදල (රු.)
+                        </TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {categorySummary.map((row) => {
+                        const isExpanded = Boolean(
+                          expandedCategories[row.category]
+                        )
+                        return (
+                          <React.Fragment key={row.category}>
+                            <TableRow
+                              hover
+                              onClick={() => toggleCategory(row.category)}
+                              sx={{
+                                cursor: "pointer",
+                                bgcolor: isExpanded ? "#ecfdf5" : "inherit",
+                              }}
+                            >
+                              <TableCell sx={{ width: 48, pr: 0 }}>
+                                <IconButton
+                                  size="small"
+                                  aria-label={
+                                    isExpanded ? "හකුළන්න" : "විවෘත කරන්න"
+                                  }
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    toggleCategory(row.category)
+                                  }}
+                                >
+                                  {isExpanded ? (
+                                    <ExpandLessIcon fontSize="small" />
+                                  ) : (
+                                    <ExpandMoreIcon fontSize="small" />
+                                  )}
+                                </IconButton>
+                              </TableCell>
+                              <TableCell>
+                                <Box
+                                  sx={{
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    alignItems: "flex-start",
+                                    gap: 0.35,
+                                  }}
+                                >
+                                  <Chip
+                                    label={row.category}
+                                    color={getCategoryChipColor(row.category)}
+                                    size="small"
+                                    sx={{ fontWeight: 600 }}
+                                  />
+                                  <Typography
+                                    variant="caption"
+                                    color="text.secondary"
+                                    sx={{ lineHeight: 1.2 }}
+                                  >
+                                    {row.group}
+                                  </Typography>
+                                </Box>
+                              </TableCell>
+                              <TableCell align="center">
+                                <Chip
+                                  label={row.count}
+                                  size="small"
+                                  variant="outlined"
+                                  sx={{ fontWeight: 700, minWidth: 36 }}
+                                />
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{
+                                  color: "text.secondary",
+                                  fontWeight: 600,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {row.percentage.toFixed(1)}%
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{
+                                  fontWeight: 700,
+                                  color: "#15803d",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {formatAmount(row.total)}
+                              </TableCell>
+                            </TableRow>
+                            <TableRow>
+                              <TableCell
+                                colSpan={5}
+                                sx={{
+                                  p: 0,
+                                  borderBottom: isExpanded ? undefined : 0,
+                                }}
+                              >
+                                <Collapse
+                                  in={isExpanded}
+                                  timeout="auto"
+                                  unmountOnExit
+                                >
+                                  <Box
+                                    sx={{
+                                      px: { xs: 1.5, sm: 3 },
+                                      py: 1.5,
+                                      bgcolor: "#f8fafc",
+                                      borderBottom: "1px solid #e2e8f0",
+                                    }}
+                                  >
+                                    <Table size="small">
+                                      <TableHead>
+                                        <TableRow>
+                                          <TableCell
+                                            sx={{
+                                              fontWeight: 700,
+                                              width: 115,
+                                              color: "#475569",
+                                            }}
+                                          >
+                                            දිනය
+                                          </TableCell>
+                                          <TableCell
+                                            sx={{
+                                              fontWeight: 700,
+                                              color: "#475569",
+                                            }}
+                                          >
+                                            විස්තර
+                                          </TableCell>
+                                          <TableCell
+                                            align="right"
+                                            sx={{
+                                              fontWeight: 700,
+                                              width: 150,
+                                              color: "#475569",
+                                            }}
+                                          >
+                                            මුදල (රු.)
+                                          </TableCell>
+                                          <TableCell
+                                            align="right"
+                                            sx={{
+                                              fontWeight: 700,
+                                              width: 130,
+                                              color: "#475569",
+                                            }}
+                                          >
+                                            ක්‍රියා
+                                          </TableCell>
+                                        </TableRow>
+                                      </TableHead>
+                                      <TableBody>
+                                        {row.items.map((item) => {
+                                          const isEditable =
+                                            isTreasurer &&
+                                            item.category !== "සාමාජික ගාස්තු" &&
+                                            item.category !== "දඩ මුදල්" &&
+                                            item.type !== "membership-summary" &&
+                                            item.type !== "fine-summary"
+
+                                          return (
+                                            <TableRow key={item._id} hover>
+                                              <TableCell
+                                                sx={{
+                                                  whiteSpace: "nowrap",
+                                                  fontWeight: 500,
+                                                }}
+                                              >
+                                                {formatDate(item.date)}
+                                              </TableCell>
+                                              <TableCell>
+                                                {item.source && (
+                                                  <Typography
+                                                    variant="body2"
+                                                    sx={{ mb: 0.25 }}
+                                                  >
+                                                    <strong>ප්‍රභවය:</strong>{" "}
+                                                    {item.source}
+                                                  </Typography>
+                                                )}
+                                                {item.description && (
+                                                  <Typography variant="body2">
+                                                    <strong>විස්තරය:</strong>{" "}
+                                                    {item.description}
+                                                  </Typography>
+                                                )}
+                                                {!item.source &&
+                                                  !item.description &&
+                                                  "-"}
+                                              </TableCell>
+                                              <TableCell
+                                                align="right"
+                                                sx={{
+                                                  fontWeight: 700,
+                                                  color: "#15803d",
+                                                  whiteSpace: "nowrap",
+                                                }}
+                                              >
+                                                {formatAmount(item.amount)}
+                                              </TableCell>
+                                              <TableCell align="right">
+                                                <Box
+                                                  sx={{
+                                                    display: "inline-flex",
+                                                    alignItems: "center",
+                                                    gap: 0.5,
+                                                    flexWrap: "nowrap",
+                                                  }}
+                                                >
+                                                  <Tooltip title="විස්තර බලන්න">
+                                                    <IconButton
+                                                      onClick={() =>
+                                                        setViewDialog({
+                                                          open: true,
+                                                          income: item,
+                                                        })
+                                                      }
+                                                      color="primary"
+                                                      size="small"
+                                                    >
+                                                      <ViewIcon fontSize="small" />
+                                                    </IconButton>
+                                                  </Tooltip>
+                                                  {isEditable && (
+                                                    <>
+                                                      <Tooltip title="සංස්කරණය">
+                                                        <IconButton
+                                                          onClick={() =>
+                                                            navigate(
+                                                              `/account/edit-income?id=${item._id}`
+                                                            )
+                                                          }
+                                                          color="warning"
+                                                          size="small"
+                                                        >
+                                                          <EditIcon fontSize="small" />
+                                                        </IconButton>
+                                                      </Tooltip>
+                                                      <Tooltip title="ඉවත් කරන්න">
+                                                        <IconButton
+                                                          onClick={() =>
+                                                            setDeleteDialog({
+                                                              open: true,
+                                                              income: item,
+                                                            })
+                                                          }
+                                                          color="error"
+                                                          size="small"
+                                                        >
+                                                          <DeleteIcon fontSize="small" />
+                                                        </IconButton>
+                                                      </Tooltip>
+                                                    </>
+                                                  )}
+                                                </Box>
+                                              </TableCell>
+                                            </TableRow>
+                                          )
+                                        })}
+                                      </TableBody>
+                                    </Table>
+                                  </Box>
+                                </Collapse>
+                              </TableCell>
+                            </TableRow>
+                          </React.Fragment>
+                        )
+                      })}
+                      <TableRow
+                        sx={{
+                          bgcolor: "#ecfdf5",
+                          "& td": {
+                            position: "sticky",
+                            bottom: 0,
+                            bgcolor: "#ecfdf5",
+                            borderTop: "2px solid #86efac",
+                            zIndex: 2,
+                          },
+                        }}
+                      >
+                        <TableCell
+                          colSpan={2}
+                          sx={{ fontWeight: 700, color: "#065f46", py: 1.5 }}
+                        >
+                          මුළු ආදායම (වර්ග {categorySummary.length})
+                        </TableCell>
+                        <TableCell
+                          align="center"
+                          sx={{ fontWeight: 800, color: "#065f46" }}
+                        >
+                          {incomes.length}
+                        </TableCell>
+                        <TableCell
+                          align="right"
+                          sx={{
+                            fontWeight: 700,
+                            color: "#065f46",
                             whiteSpace: "nowrap",
                           }}
                         >
-                          {formatAmount(income.amount)}
+                          {totalAmount > 0 ? "100.0%" : "0.0%"}
                         </TableCell>
-                        <TableCell align="right">
-                          <Box
-                            sx={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 0.5,
-                              flexWrap: "nowrap",
-                            }}
-                          >
-                            <Tooltip title="විස්තර බලන්න">
-                              <IconButton
-                                onClick={() =>
-                                  setViewDialog({ open: true, income })
-                                }
-                                color="primary"
-                                size="small"
-                              >
-                                <ViewIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                            {isEditable && (
-                              <>
-                                <Tooltip title="සංස්කරණය">
-                                  <IconButton
-                                    onClick={() =>
-                                      navigate(
-                                        `/account/edit-income?id=${income._id}`
-                                      )
-                                    }
-                                    color="warning"
-                                    size="small"
-                                  >
-                                    <EditIcon fontSize="small" />
-                                  </IconButton>
-                                </Tooltip>
-                                <Tooltip title="ඉවත් කරන්න">
-                                  <IconButton
-                                    onClick={() =>
-                                      setDeleteDialog({ open: true, income })
-                                    }
-                                    color="error"
-                                    size="small"
-                                  >
-                                    <DeleteIcon fontSize="small" />
-                                  </IconButton>
-                                </Tooltip>
-                              </>
-                            )}
-                          </Box>
+                        <TableCell
+                          align="right"
+                          sx={{
+                            fontWeight: 800,
+                            color: "#065f46",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {formatAmount(totalAmount)}
                         </TableCell>
                       </TableRow>
-                    )
-                  })}
-                  <TableRow
-                    sx={{
-                      bgcolor: "#ecfdf5",
-                      "& td": {
-                        position: "sticky",
-                        bottom: 0,
-                        bgcolor: "#ecfdf5",
-                        borderTop: "2px solid #86efac",
-                        zIndex: 2,
-                      },
-                    }}
-                  >
-                    <TableCell colSpan={3} sx={{ fontWeight: 700, color: "#065f46", py: 1.5 }}>
-                      මුළු ආදායම ({incomes.length} වාර්තා)
-                    </TableCell>
-                    <TableCell
-                      align="right"
-                      sx={{
-                        fontWeight: 800,
-                        color: "#065f46",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {formatAmount(totalAmount)}
-                    </TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </Paper>
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Paper>
+            ) : (
+              <Paper
+                elevation={0}
+                sx={{
+                  borderRadius: 3,
+                  border: "1px solid #e2e8f0",
+                  overflow: "hidden",
+                }}
+              >
+                <TableContainer sx={{ maxHeight: "65vh" }}>
+                  <Table size="small" stickyHeader sx={{ minWidth: 720 }}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell
+                          sx={{ fontWeight: 700, py: 1.5, width: 120, bgcolor: "#f1f5f9" }}
+                        >
+                          දිනය
+                        </TableCell>
+                        <TableCell
+                          sx={{ fontWeight: 700, py: 1.5, width: 220, bgcolor: "#f1f5f9" }}
+                        >
+                          වර්ගය
+                        </TableCell>
+                        <TableCell sx={{ fontWeight: 700, py: 1.5, bgcolor: "#f1f5f9" }}>
+                          විස්තර
+                        </TableCell>
+                        <TableCell
+                          align="right"
+                          sx={{ fontWeight: 700, py: 1.5, width: 160, bgcolor: "#f1f5f9" }}
+                        >
+                          මුදල (රු.)
+                        </TableCell>
+                        <TableCell
+                          align="right"
+                          sx={{ fontWeight: 700, py: 1.5, width: 140, bgcolor: "#f1f5f9" }}
+                        >
+                          ක්‍රියා
+                        </TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {incomes.map((income) => {
+                        const isEditable =
+                          isTreasurer &&
+                          income.category !== "සාමාජික ගාස්තු" &&
+                          income.category !== "දඩ මුදල්" &&
+                          income.type !== "membership-summary" &&
+                          income.type !== "fine-summary"
+
+                        return (
+                          <TableRow key={income._id} hover>
+                            <TableCell sx={{ whiteSpace: "nowrap", fontWeight: 500 }}>
+                              {formatDate(income.date)}
+                            </TableCell>
+                            <TableCell>
+                              <Chip
+                                label={income.category}
+                                color={getCategoryChipColor(income.category)}
+                                size="small"
+                                sx={{ fontWeight: 600 }}
+                              />
+                            </TableCell>
+                            <TableCell>
+                              {income.source && (
+                                <Typography variant="body2" sx={{ mb: 0.25 }}>
+                                  <strong>ප්‍රභවය:</strong> {income.source}
+                                </Typography>
+                              )}
+                              {income.description && (
+                                <Typography variant="body2">
+                                  <strong>විස්තරය:</strong> {income.description}
+                                </Typography>
+                              )}
+                              {!income.source && !income.description && "-"}
+                            </TableCell>
+                            <TableCell
+                              align="right"
+                              sx={{
+                                fontWeight: 700,
+                                color: "#15803d",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {formatAmount(income.amount)}
+                            </TableCell>
+                            <TableCell align="right">
+                              <Box
+                                sx={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 0.5,
+                                  flexWrap: "nowrap",
+                                }}
+                              >
+                                <Tooltip title="විස්තර බලන්න">
+                                  <IconButton
+                                    onClick={() =>
+                                      setViewDialog({ open: true, income })
+                                    }
+                                    color="primary"
+                                    size="small"
+                                  >
+                                    <ViewIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                                {isEditable && (
+                                  <>
+                                    <Tooltip title="සංස්කරණය">
+                                      <IconButton
+                                        onClick={() =>
+                                          navigate(
+                                            `/account/edit-income?id=${income._id}`
+                                          )
+                                        }
+                                        color="warning"
+                                        size="small"
+                                      >
+                                        <EditIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
+                                    <Tooltip title="ඉවත් කරන්න">
+                                      <IconButton
+                                        onClick={() =>
+                                          setDeleteDialog({ open: true, income })
+                                        }
+                                        color="error"
+                                        size="small"
+                                      >
+                                        <DeleteIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
+                                  </>
+                                )}
+                              </Box>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
+                      <TableRow
+                        sx={{
+                          bgcolor: "#ecfdf5",
+                          "& td": {
+                            position: "sticky",
+                            bottom: 0,
+                            bgcolor: "#ecfdf5",
+                            borderTop: "2px solid #86efac",
+                            zIndex: 2,
+                          },
+                        }}
+                      >
+                        <TableCell colSpan={3} sx={{ fontWeight: 700, color: "#065f46", py: 1.5 }}>
+                          මුළු ආදායම ({incomes.length} වාර්තා)
+                        </TableCell>
+                        <TableCell
+                          align="right"
+                          sx={{
+                            fontWeight: 800,
+                            color: "#065f46",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {formatAmount(totalAmount)}
+                        </TableCell>
+                        <TableCell />
+                      </TableRow>
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Paper>
+            )}
+          </>
         ) : (
           !loading && (
             <Paper
