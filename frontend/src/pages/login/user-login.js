@@ -1,4 +1,4 @@
-import React, { useState } from "react"
+import React, { useState, useRef } from "react"
 import Layout from "../../components/layout"
 import { Box, Button, TextField, Alert, Typography } from "@mui/material"
 import DownloadIcon from '@mui/icons-material/Download';
@@ -11,20 +11,31 @@ export default function UserLogin() {
   const [error, setError] = useState("ඔබගේ තොරතුරු ඇතුල් කරන්න.") // Default message
   const [alertSeverity, setAlertSeverity] = useState("info")
   const [isLoading, setIsLoading] = useState(false) // Loading state for button
+  const [isAutofilled, setIsAutofilled] = useState(false)
+  const memberIdRef = useRef(null)
+  const passwordRef = useRef(null)
 
   // Function to handle login
   const getAuthentication = async (e) => {
     if (e) {
       e.preventDefault()
     }
+
+    const effectiveMemberId = String(
+      member_id || memberIdRef.current?.value || ""
+    ).trim()
+    const effectivePassword = password || passwordRef.current?.value || ""
     
-    if (String(member_id).trim() === "" || !password) {
+    if (effectiveMemberId === "" || !effectivePassword) {
       setError("කරුණාකර සාමාජික අංකය සහ මුරපදය ඇතුළත් කරන්න.")
       setAlertSeverity("error")
       return
     }
     
-    const credentials = { member_id, password }
+    const credentials = {
+      member_id: effectiveMemberId,
+      password: effectivePassword,
+    }
     setIsLoading(true) // Show loading indicator
     setError("") // Clear any existing errors
 
@@ -85,8 +96,19 @@ export default function UserLogin() {
     }
   }
 
-  // Disable login button until both fields are filled
-  const isFormValid = String(member_id).trim() !== "" && Boolean(password)
+  // Disable login button until both fields are filled (or browser autofill is detected)
+  const isFormValid =
+    (String(member_id).trim() !== "" && Boolean(password)) || isAutofilled
+
+  const handleAutoFill = (e) => {
+    if (e.animationName === "mui-auto-fill") {
+      setIsAutofilled(true)
+      const domMemberId = memberIdRef.current?.value
+      const domPassword = passwordRef.current?.value
+      if (domMemberId && !member_id) setMember_id(domMemberId)
+      if (domPassword && !password) setPassword(domPassword)
+    }
+  }
 
   // Clear password on focus after error and reset alert when user edits inputs
   const handleFocus = e => {
@@ -97,18 +119,12 @@ export default function UserLogin() {
 
   const handleFieldChange = (setter) => (e) => {
     setter(e.target.value)
+    setIsAutofilled(false)
     if (alertSeverity === "error") {
       setAlertSeverity("info")
       setError("ඔබගේ තොරතුරු ඇතුල් කරන්න.")
     }
   }
-
-  // Handle Enter key press
-  const handleKeyDown = (event) => {
-    if (event.key === "Enter") {
-      getAuthentication(); // Trigger login when Enter is pressed
-    }
-  };
 
   return (
     <Layout>
@@ -133,44 +149,53 @@ export default function UserLogin() {
                 </Alert>
               </Box>
             )}
-            <TextField
-              id="outlined-member-id"
-              label="සාමාජික අංකය"
-              variant="outlined"
-              type="number"
-              name="member_id"
-              value={member_id}
-              onChange={handleFieldChange(setMember_id)}
-              onFocus={handleFocus}
-              onKeyDown={handleKeyDown}
-              fullWidth
-              sx={{ mb: 2, borderRadius: 2 }}
-              InputProps={{ sx: { fontSize: '1.1em', borderRadius: 2 } }}
-            />
-            <TextField
-              id="outlined-password"
-              label="මුරපදය"
-              variant="outlined"
-              type="password"
-              name="password"
-              value={password}
-              onChange={handleFieldChange(setPassword)}
-              onFocus={handleFocus}
-              onKeyDown={handleKeyDown}
-              fullWidth
-              sx={{ mb: 3, borderRadius: 2 }}
-              InputProps={{ sx: { fontSize: '1.1em', borderRadius: 2 } }}
-            />
-            <Button
-              color="primary"
-              variant="contained"
-              onClick={getAuthentication}
-              disabled={!isFormValid || isLoading}
-              fullWidth
-              sx={{ py: 1.5, fontWeight: 'bold', fontSize: '1.1em', borderRadius: 2, boxShadow: 2, background: 'linear-gradient(135deg, #1976d2 0%, #388eea 100%)' }}
-            >
-              {isLoading ? "පිවිසෙමින්..." : "පිවිසෙන්න"}
-            </Button>
+            <Box component="form" onSubmit={getAuthentication} sx={{ width: '100%' }}>
+              <TextField
+                id="outlined-member-id"
+                label="සාමාජික අංකය"
+                variant="outlined"
+                type="number"
+                name="member_id"
+                autoComplete="username"
+                inputRef={memberIdRef}
+                value={member_id}
+                onChange={handleFieldChange(setMember_id)}
+                onFocus={handleFocus}
+                onWheel={(e) => e.target.blur()}
+                fullWidth
+                sx={{ mb: 2, borderRadius: 2 }}
+                InputLabelProps={{ shrink: true }}
+                inputProps={{ onAnimationStart: handleAutoFill }}
+                InputProps={{ sx: { fontSize: '1.1em', borderRadius: 2, overflow: 'hidden' } }}
+              />
+              <TextField
+                id="outlined-password"
+                label="මුරපදය"
+                variant="outlined"
+                type="password"
+                name="password"
+                autoComplete="current-password"
+                inputRef={passwordRef}
+                value={password}
+                onChange={handleFieldChange(setPassword)}
+                onFocus={handleFocus}
+                fullWidth
+                sx={{ mb: 3, borderRadius: 2 }}
+                InputLabelProps={{ shrink: true }}
+                inputProps={{ onAnimationStart: handleAutoFill }}
+                InputProps={{ sx: { fontSize: '1.1em', borderRadius: 2, overflow: 'hidden' } }}
+              />
+              <Button
+                type="submit"
+                color="primary"
+                variant="contained"
+                disabled={!isFormValid || isLoading}
+                fullWidth
+                sx={{ py: 1.5, fontWeight: 'bold', fontSize: '1.1em', borderRadius: 2, boxShadow: 2, background: 'linear-gradient(135deg, #1976d2 0%, #388eea 100%)' }}
+              >
+                {isLoading ? "පිවිසෙමින්..." : "පිවිසෙන්න"}
+              </Button>
+            </Box>
           </Box>
         </Box>
       </Box>
