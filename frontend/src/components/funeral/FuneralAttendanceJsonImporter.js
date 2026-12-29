@@ -40,16 +40,19 @@ import {
 
 const FUNERAL_AI_PROMPT = `Extract funeral attendance from the attached A4 attendance sheet image and return ONLY valid JSON.
 
-Each A4 page has TWO side-by-side 4-column tables:
-1) අංකය (Member ID)
-2) නම (Name)
-3) ප්‍රදේශය (Area)
-4) ✓ (Attendance mark column)
+Each A4 page has:
+- 4 solid black corner registration squares (use them to align/orient the page).
+- A metadata banner near the top: "SHEET: FUNERAL-ATT | PAGE X/Y | IDs A–B | LEFT: L1–L2 | RIGHT: R1–R2".
+- TWO side-by-side 4-column tables framed by thick black borders, with darker horizontal group dividers every 5 rows:
+  1) අංකය (Member ID)
+  2) නම (Name)
+  3) ප්‍රදේශය (Area)
+  4) ✓ (Dedicated square tick box □)
 
 Instructions:
-- Read the LEFT table top-to-bottom, then the RIGHT table top-to-bottom.
-- Include ONLY member IDs that have a handwritten tick (✓), slash, or "1" in the ✓ column (including grayed-out/exempt rows if they have a handwritten tick).
-- Ignore blank rows and pre-printed Sinhala labels ("නිදහස්", "පැ.නිදහස්", "මු.නිදහස්", "නිලධාරී") when there is no handwritten tick.
+- Read the LEFT table top-to-bottom (matching LEFT range in the banner), then the RIGHT table top-to-bottom (matching RIGHT range).
+- Include ONLY member IDs whose square box (□) has a handwritten tick (✓), slash, or mark inside it (including grayed-out exempt rows if their □ box is ticked).
+- Ignore empty boxes, blank/deactivated rows marked "—", and tiny pre-printed exempt abbreviations ("නිද.", "පැ.නි", "මු.නි", "අව.නි", "නිල.") when the □ box is empty.
 - If there is a handwritten "පැමිණීම (Count)" at the bottom of the left/right columns, include them under "column_counts" (otherwise use null).
 
 Return ONLY JSON in this exact format:

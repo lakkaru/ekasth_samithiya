@@ -289,7 +289,25 @@ const FuneralAttendanceSheet = () => {
                 display: 'block'
               }
             }}>
-              {pages.map((page, pageIndex) => (
+              {pages.map((page, pageIndex) => {
+                const mid = Math.floor(page.members.length / 2);
+                const leftMembers = page.members.slice(0, mid);
+                const rightMembers = page.members.slice(mid);
+                const leftRange = leftMembers.length
+                  ? `${leftMembers[0].member_id}–${leftMembers[leftMembers.length - 1].member_id}`
+                  : '-';
+                const rightRange = rightMembers.length
+                  ? `${rightMembers[0].member_id}–${rightMembers[rightMembers.length - 1].member_id}`
+                  : '-';
+                const cornerMarkBase = {
+                  position: 'absolute',
+                  width: '8px',
+                  height: '8px',
+                  backgroundColor: '#000',
+                  pointerEvents: 'none',
+                };
+
+                return (
                 <Paper 
                   key={pageIndex}
                   className="print-page"
@@ -297,7 +315,8 @@ const FuneralAttendanceSheet = () => {
                     width: '210mm', // A4 width
                     minHeight: '297mm', // A4 height  
                     maxHeight: '297mm', // Prevent overflow
-                    p: '10mm', // Margins
+                    p: '4mm 6mm', // Minimal top/bottom and side margins (1:1 with print)
+                    boxSizing: 'border-box',
                     mb: 3,
                     pageBreakAfter: pageIndex < pages.length - 1 ? 'always' : 'auto',
                     display: 'flex',
@@ -305,19 +324,36 @@ const FuneralAttendanceSheet = () => {
                     overflow: 'hidden', // Prevent content overflow
                     '@media print': {
                       width: '100%',
-                      height: '100vh',
-                      maxHeight: '100vh',
-                      minHeight: '100vh',
+                      height: '289mm',
+                      maxHeight: '289mm',
+                      minHeight: '289mm',
                       boxShadow: 'none',
                       m: 0,
-                      p: '10mm',
+                      p: 0,
                       pageBreakAfter: pageIndex < pages.length - 1 ? 'always' : 'auto'
                     }
                   }}
                 >
+                  <Box
+                    sx={{
+                      position: 'relative',
+                      px: '10px',
+                      py: '8px',
+                      flex: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      minHeight: 0,
+                    }}
+                  >
+                    {/* 4 corner fiducial / registration marks for photo alignment */}
+                    <Box sx={{ ...cornerMarkBase, top: 0, left: 0 }} />
+                    <Box sx={{ ...cornerMarkBase, top: 0, right: 0 }} />
+                    <Box sx={{ ...cornerMarkBase, bottom: 0, left: 0 }} />
+                    <Box sx={{ ...cornerMarkBase, bottom: 0, right: 0 }} />
+
                   {/* Page Header - Compact Single Row Layout */}
-                  <Box sx={{ mb: 0.8, borderBottom: '2px solid #333', pb: 0.6 }}>
-                    <Typography variant="h5" sx={{ fontWeight: 'bold', textAlign: 'center', mb: 0.8 }}>
+                  <Box sx={{ mb: 0.5, pb: 0.3 }}>
+                    <Typography variant="h5" sx={{ fontWeight: 'bold', textAlign: 'center', fontSize: '17px', lineHeight: 1.2, mb: 0.3 }}>
                       අවමංගල්‍ය පැමිණීම ලේඛණය
                     </Typography>
                     
@@ -326,7 +362,8 @@ const FuneralAttendanceSheet = () => {
                       display: 'grid', 
                       gridTemplateColumns: '1fr 1fr 1fr', 
                       gap: 2, 
-                      fontSize: '11px'
+                      fontSize: '11px',
+                      mb: 0.4,
                     }}>
                       <Box>
                         <Typography variant="body2" sx={{ fontSize: '11px' }}>
@@ -344,71 +381,93 @@ const FuneralAttendanceSheet = () => {
                         </Typography>
                       </Box>
                     </Box>
+
+                    {/* Machine-readable metadata banner for NotebookLM/OCR */}
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        border: '1px solid #000',
+                        bgcolor: '#f1f5f9',
+                        py: '2px',
+                        px: 1,
+                      }}
+                    >
+                      <Typography
+                        sx={{
+                          fontFamily: 'monospace',
+                          fontWeight: 700,
+                          fontSize: '0.68rem',
+                          letterSpacing: '0.4px',
+                          color: '#000',
+                        }}
+                      >
+                        {`SHEET: FUNERAL-ATT | PAGE ${pageIndex + 1}/${pages.length} | IDs ${page.range} | LEFT: ${leftRange} | RIGHT: ${rightRange}`}
+                      </Typography>
+                    </Box>
                   </Box>
 
                   {/* Two Column Layout */}
                   <Box sx={{ 
                     display: 'grid', 
                     gridTemplateColumns: '1fr 1fr', 
-                    gap: 2,
+                    gap: 1,
                     flex: 1,
                     alignItems: 'start',
                     minHeight: 0 // Allow content to shrink
                   }}>
-                    {[0, 1].map(columnIndex => {
-                      const startIndex = Math.floor(page.members.length / 2) * columnIndex;
-                      const endIndex = columnIndex === 0 ? Math.floor(page.members.length / 2) : page.members.length;
-                      const columnMembers = page.members.slice(startIndex, endIndex);
-                      
+                    {[leftMembers, rightMembers].map((columnMembers, columnIndex) => {
                       return (
-                        <Box key={columnIndex}>
+                        <Box key={columnIndex} sx={{ border: '2px solid #000' }}>
                           {/* Column Headers */}
                           <Box sx={{ 
                             display: 'grid', 
-                            gridTemplateColumns: '45px 1fr 55px 50px',
+                            gridTemplateColumns: '34px 1fr 54px 50px',
                             gap: 0,
-                            mb: 0.3
+                            bgcolor: '#e2e8f0',
+                            borderBottom: '2px solid #000',
                           }}>
                             <Box sx={{ 
                               fontWeight: 'bold', 
                               textAlign: 'center', 
-                              bgcolor: '#f0f0f0',
-                              border: '1px solid #333',
-                              p: 0.6,
-                              fontSize: '12px'
+                              borderRight: '1px solid #000',
+                              p: '2.5px 2px',
+                              fontSize: '10.5px',
+                              color: '#000',
+                              whiteSpace: 'nowrap'
                             }}>
                               අංකය
                             </Box>
                             <Box sx={{ 
                               fontWeight: 'bold', 
                               textAlign: 'center', 
-                              bgcolor: '#f0f0f0',
-                              border: '1px solid #333',
-                              borderLeft: 'none',
-                              p: 0.6,
-                              fontSize: '12px'
+                              borderRight: '1px solid #000',
+                              p: '2.5px 2px',
+                              fontSize: '10.5px',
+                              color: '#000',
+                              whiteSpace: 'nowrap'
                             }}>
                               නම
                             </Box>
                             <Box sx={{ 
                               fontWeight: 'bold', 
                               textAlign: 'left', 
-                              bgcolor: '#f0f0f0',
-                              border: '1px solid #333',
-                              borderLeft: 'none',
-                              p: 0.6,
-                              fontSize: '12px'
+                              borderRight: '1px solid #000',
+                              p: '2.5px 2px',
+                              fontSize: '10.5px',
+                              color: '#000',
+                              whiteSpace: 'nowrap'
                             }}>
                               ප්‍රදේශය
                             </Box>
                             <Box sx={{ 
                               fontWeight: 'bold', 
                               textAlign: 'center', 
-                              bgcolor: '#f0f0f0',
-                              border: '1px solid #333',
-                              borderLeft: 'none',
-                              p: 0.6,
-                              fontSize: '12px'
+                              p: '2.5px 2px',
+                              fontSize: '10.5px',
+                              color: '#000',
+                              whiteSpace: 'nowrap'
                             }}>
                               ✓
                             </Box>
@@ -417,7 +476,7 @@ const FuneralAttendanceSheet = () => {
                           {/* Column Data */}
                           <Box sx={{ 
                             display: 'grid', 
-                            gridTemplateColumns: '45px 1fr 55px 50px',
+                            gridTemplateColumns: '34px 1fr 54px 50px',
                             gap: 0
                           }}>
                             {columnMembers.map((member, memberIndex) => {
@@ -428,43 +487,60 @@ const FuneralAttendanceSheet = () => {
                               
                               // Determine if row should be blank (deactivated/deceased members)
                               const isBlankRow = member.isDeactivated || member.isDeceased;
-                              
-                              const rowStyle = isGrayedOut ? { 
-                                bgcolor: '#e8e8e8', 
-                                color: '#666',
-                                fontStyle: 'italic'
-                              } : {};
                               const isLastRow = memberIndex === columnMembers.length - 1;
+                              const isGroupEnd = (memberIndex + 1) % 5 === 0 && !isLastRow;
+                              const rowBg = isBlankRow
+                                ? '#fafafa'
+                                : isGrayedOut
+                                ? '#e5e7eb'
+                                : memberIndex % 2 === 1
+                                ? '#f8fafc'
+                                : '#ffffff';
+                              const bottomBorder = isLastRow
+                                ? 'none'
+                                : isGroupEnd
+                                ? '2px solid #111'
+                                : '1px solid #555';
+                              const exemptShortLabel = isGrayedOut
+                                ? (funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'free' ? 'නිද.' :
+                                   funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'attendance-free' ? 'පැ.නි' :
+                                   funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'paid-free' ? 'මු.නි' :
+                                   funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'funeral-free' ? 'අව.නි' :
+                                   (member.isFuneralAttendanceOfficer || member.isOfficer) ? 'නිල.' : '')
+                                : '';
+
+                              const commonCellStyle = {
+                                bgcolor: rowBg,
+                                borderBottom: bottomBorder,
+                                py: '1px',
+                                lineHeight: 1.15,
+                                minHeight: '22px',
+                                display: 'flex',
+                                alignItems: 'center',
+                              };
 
                               return (
                                 <React.Fragment key={member.member_id}>
                                   <Box sx={{ 
-                                    textAlign: 'center', 
-                                    border: '1px solid #333',
-                                    borderTop: memberIndex === 0 ? '1px solid #333' : 'none',
-                                    borderBottom: isLastRow ? '1px solid #333' : '1px solid #ccc',
-                                    p: 0.3,
-                                    fontSize: '11px',
-                                    minHeight: '20px',
-                                    display: 'flex',
-                                    alignItems: 'center',
+                                    ...commonCellStyle,
                                     justifyContent: 'center',
-                                    ...rowStyle 
+                                    textAlign: 'center',
+                                    borderRight: '1px solid #000',
+                                    px: '2px',
+                                    fontSize: '11.5px',
+                                    fontWeight: isGrayedOut ? 600 : 700,
+                                    color: isBlankRow ? 'rgba(0,0,0,0.35)' : isGrayedOut ? '#444' : '#000',
                                   }}>
                                     {member.member_id}
                                   </Box>
                                   <Box sx={{ 
-                                    pl: 0.8,
-                                    border: '1px solid #333',
-                                    borderLeft: 'none',
-                                    borderTop: memberIndex === 0 ? '1px solid #333' : 'none',
-                                    borderBottom: isLastRow ? '1px solid #333' : '1px solid #ccc',
-                                    p: 0.3,
-                                    fontSize: '10px',
-                                    minHeight: '20px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    ...rowStyle,
+                                    ...commonCellStyle,
+                                    borderRight: '1px solid #000',
+                                    px: '4px',
+                                    fontSize: '13px',
+                                    fontWeight: 500,
+                                    fontStyle: isGrayedOut ? 'italic' : 'normal',
+                                    color: isGrayedOut ? '#444' : '#000',
                                     overflow: 'hidden',
                                     textOverflow: 'ellipsis',
                                     whiteSpace: 'nowrap'
@@ -472,17 +548,13 @@ const FuneralAttendanceSheet = () => {
                                     {isBlankRow ? '' : member.name}
                                   </Box>
                                   <Box sx={{ 
+                                    ...commonCellStyle,
                                     textAlign: 'left',
-                                    border: '1px solid #333',
-                                    borderLeft: 'none',
-                                    borderTop: memberIndex === 0 ? '1px solid #333' : 'none',
-                                    borderBottom: isLastRow ? '1px solid #333' : '1px solid #ccc',
-                                    p: 0.3,
-                                    fontSize: '9px',
-                                    minHeight: '20px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    ...rowStyle,
+                                    borderRight: '1px solid #000',
+                                    px: '3px',
+                                    fontSize: '9.5px',
+                                    fontStyle: isGrayedOut ? 'italic' : 'normal',
+                                    color: isGrayedOut ? '#444' : '#000',
                                     overflow: 'hidden',
                                     textOverflow: 'ellipsis',
                                     whiteSpace: 'nowrap'
@@ -490,55 +562,53 @@ const FuneralAttendanceSheet = () => {
                                     {isBlankRow ? '' : member.area}
                                   </Box>
                                   <Box sx={{ 
-                                    textAlign: 'center',
-                                    border: '1px solid #333',
-                                    borderLeft: 'none',
-                                    borderTop: memberIndex === 0 ? '1px solid #333' : 'none',
-                                    borderBottom: isLastRow ? '1px solid #333' : '1px solid #ccc',
-                                    p: 0.3,
-                                    minHeight: '20px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    ...rowStyle
+                                    ...commonCellStyle,
+                                    justifyContent: isBlankRow ? 'center' : 'flex-start',
+                                    pl: isBlankRow ? '2px' : '5px',
+                                    pr: '2px',
+                                    gap: '3px',
                                   }}>
-                                    {!isBlankRow && isGrayedOut ? (
-                                      <Typography variant="caption" sx={{ color: '#888', fontSize: '8px', fontWeight: 'bold' }}>
-                                        {funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'free' ? 'නිදහස්' : 
-                                         funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'attendance-free' ? 'පැ.නිදහස්' :
-                                         funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'paid-free' ? 'මු.නිදහස්' :
-                                         funeralAttendanceExemptStatuses.includes(member.status) && member.status === 'funeral-free' ? 'අව.නිදහස්' :
-                                         (member.isFuneralAttendanceOfficer || member.isOfficer) ? 'නිලධාරී' : ''}
-                                      </Typography>
-                                    ) : null}
+                                    {isBlankRow ? (
+                                      <Box component="span" sx={{ color: 'rgba(0,0,0,0.3)', fontSize: '11px' }}>—</Box>
+                                    ) : (
+                                      <>
+                                        <Box sx={{ width: '16px', height: '16px', border: '1.5px solid #000', bgcolor: '#fff', flexShrink: 0 }} />
+                                        {isGrayedOut && (
+                                          <Typography variant="caption" sx={{ color: '#555', fontSize: '7.5px', fontWeight: 700, lineHeight: 1, whiteSpace: 'nowrap' }}>
+                                            {exemptShortLabel}
+                                          </Typography>
+                                        )}
+                                      </>
+                                    )}
                                   </Box>
                                 </React.Fragment>
                               );
                             })}
-                            {/* Attendance count summary box at bottom of each 50-member printing column */}
+                            {/* Attendance count summary box at bottom of each column */}
                             <React.Fragment key="col-count-summary">
                               <Box sx={{
                                 gridColumn: '1 / span 3',
                                 textAlign: 'right',
-                                border: '1px solid #333',
-                                borderTop: '2px solid #333',
-                                p: 0.4,
-                                pr: 1,
+                                borderTop: '2px solid #000',
+                                borderRight: '1px solid #000',
+                                py: '2.5px',
+                                px: 1,
                                 fontSize: '11px',
                                 fontWeight: 'bold',
-                                bgcolor: '#f5f5f5'
+                                bgcolor: '#e2e8f0',
+                                color: '#000',
                               }}>
                                 පැමිණීම (Count):
                               </Box>
                               <Box sx={{
                                 textAlign: 'center',
-                                border: '1px solid #333',
-                                borderLeft: 'none',
-                                borderTop: '2px solid #333',
-                                p: 0.4,
+                                borderTop: '2px solid #000',
+                                py: '2.5px',
+                                px: '2px',
                                 fontSize: '11px',
                                 fontWeight: 'bold',
-                                bgcolor: '#f5f5f5'
+                                bgcolor: '#e2e8f0',
+                                color: '#000',
                               }}>
                                 ..........
                               </Box>
@@ -548,8 +618,15 @@ const FuneralAttendanceSheet = () => {
                       );
                     })}
                   </Box>
+
+                  {/* Compact bottom legend for human markers and AI */}
+                  <Typography sx={{ fontSize: '8.5px', color: '#444', mt: 0.4, lineHeight: 1.2 }}>
+                    * අළු පැහැති පේළි: පැමිණීමෙන් නිදහස් සාමාජිකයන් (නිද./පැ.නි/මු.නි/නිල.) | කොටුව (□) තුළ පමණක් ✓ සලකුණු කරන්න.
+                  </Typography>
+                  </Box>
                 </Paper>
-              ))}
+                );
+              })}
             </Box>
           )}
 
@@ -559,6 +636,11 @@ const FuneralAttendanceSheet = () => {
             body {
               margin: 0 !important;
               padding: 0 !important;
+            }
+            
+            * {
+              print-color-adjust: exact !important;
+              -webkit-print-color-adjust: exact !important;
             }
             
             /* Hide navigation bar and other non-print elements */
@@ -589,15 +671,15 @@ const FuneralAttendanceSheet = () => {
             /* Ensure each page fits properly */
             @page {
               size: A4 portrait;
-              margin: 8mm;
+              margin: 4mm 6mm;
             }
             
             /* Page break settings */
             .print-page {
               page-break-after: always;
               page-break-inside: avoid;
-              height: calc(100vh - 16mm);
-              max-height: calc(100vh - 16mm);
+              height: 289mm;
+              max-height: 289mm;
               display: flex;
               flex-direction: column;
               overflow: hidden;
