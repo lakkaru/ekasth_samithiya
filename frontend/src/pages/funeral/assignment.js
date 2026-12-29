@@ -15,6 +15,8 @@ import {
   Alert,
   Chip,
 } from "@mui/material"
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore"
+import ExpandLessIcon from "@mui/icons-material/ExpandLess"
 import StickyHeadTable from "../../components/StickyHeadTable" // Import the StickyHeadTable component
 import dayjs from "dayjs"
 
@@ -68,6 +70,30 @@ export default function Assignment() {
   const [availableFunerals, setAvailableFunerals] = useState([])
   const [selectedFuneralId, setSelectedFuneralId] = useState("")
   const groupedFunerals = useMemo(() => groupByYear(availableFunerals), [availableFunerals])
+  const [expandedYears, setExpandedYears] = useState(
+    () => new Set([String(new Date().getFullYear())])
+  )
+
+  useEffect(() => {
+    if (groupedFunerals.length === 0) return
+    const hasMatch = groupedFunerals.some(([yr]) => expandedYears.has(String(yr)))
+    if (!hasMatch) {
+      setExpandedYears(new Set([String(groupedFunerals[0][0])]))
+    }
+  }, [groupedFunerals])
+
+  const toggleYear = (year) => {
+    const yearKey = String(year)
+    setExpandedYears((prev) => {
+      const next = new Set(prev)
+      if (next.has(yearKey)) {
+        next.delete(yearKey)
+      } else {
+        next.add(yearKey)
+      }
+      return next
+    })
+  }
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [useExistingFuneral, setUseExistingFuneral] = useState(false)
@@ -1288,29 +1314,72 @@ export default function Assignment() {
                 <MenuItem value="" disabled>
                   <em>කරුණාකර අවමංගල්‍යක් තෝරන්න</em>
                 </MenuItem>
-                {groupedFunerals.flatMap(([year, funerals]) => [
-                  <ListSubheader
-                    key={`year-${year}`}
-                    sx={{
-                      fontWeight: "bold",
-                      lineHeight: "34px",
-                      bgcolor: "#f5f5f5",
-                      color: "primary.main",
-                    }}
-                  >
-                    {year}
-                  </ListSubheader>,
-                  ...funerals.map((funeral) => {
-                    const memberName = funeral.member_id?.name || "නොදන්නා"
-                    const memberId = funeral.member_id?.member_id || "N/A"
-                    const date = funeral.date ? dayjs(funeral.date).format("YYYY/MM/DD") : "දිනය නැත"
-                    return (
-                      <MenuItem key={funeral._id} value={funeral._id} sx={{ pl: 3 }}>
-                        {`${date} - සාමාජික ${memberId} (${memberName})`}
-                      </MenuItem>
-                    )
-                  }),
-                ])}
+                {groupedFunerals.flatMap(([year, funerals]) => {
+                  const yearKey = String(year)
+                  const isExpanded = expandedYears.has(yearKey)
+                  return [
+                    <ListSubheader
+                      key={`year-${yearKey}`}
+                      sx={{
+                        p: 0,
+                        lineHeight: "normal",
+                        bgcolor: "#f1f5f9",
+                        borderBottom: "1px solid #e2e8f0",
+                      }}
+                    >
+                      <Box
+                        role="button"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          toggleYear(yearKey)
+                        }}
+                        sx={{
+                          px: 2,
+                          py: 1,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          fontWeight: "bold",
+                          cursor: "pointer",
+                          userSelect: "none",
+                          color: "primary.main",
+                          "&:hover": { bgcolor: "#e2e8f0" },
+                        }}
+                      >
+                        <span>{`${yearKey} (${funerals.length})`}</span>
+                        {isExpanded ? (
+                          <ExpandLessIcon fontSize="small" />
+                        ) : (
+                          <ExpandMoreIcon fontSize="small" />
+                        )}
+                      </Box>
+                    </ListSubheader>,
+                    ...(isExpanded
+                      ? funerals.map((funeral) => {
+                          const memberName = funeral.member_id?.name || "නොදන්නා"
+                          const memberId = funeral.member_id?.member_id || "N/A"
+                          const date = funeral.date ? dayjs(funeral.date).format("YYYY/MM/DD") : "දිනය නැත"
+                          return (
+                            <MenuItem key={funeral._id} value={funeral._id} sx={{ pl: 3 }}>
+                              {`${date} - සාමාජික ${memberId} (${memberName})`}
+                            </MenuItem>
+                          )
+                        })
+                      : funerals
+                          .filter((funeral) => funeral._id === selectedFuneralId)
+                          .map((funeral) => {
+                            const memberName = funeral.member_id?.name || "නොදන්නා"
+                            const memberId = funeral.member_id?.member_id || "N/A"
+                            const date = funeral.date ? dayjs(funeral.date).format("YYYY/MM/DD") : "දිනය නැත"
+                            return (
+                              <MenuItem key={funeral._id} value={funeral._id} sx={{ display: "none" }}>
+                                {`${date} - සාමාජික ${memberId} (${memberName})`}
+                              </MenuItem>
+                            )
+                          })),
+                  ]
+                })}
               </Select>
             </FormControl>
             <Typography variant="caption" color="text.secondary">
