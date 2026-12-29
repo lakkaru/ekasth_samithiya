@@ -298,7 +298,7 @@ export default function TreasurerMobileMenu({ isTreasurer, onMenuItemClick }) {
               color: '#555'
             }}
           >
-            • ද්‍රව්‍ය ආධාර හිඟ
+            • ද්‍රව්‍ය ආධාර
           </Button>
         </AccordionDetails>
       </Accordion>

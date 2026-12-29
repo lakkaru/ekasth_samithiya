@@ -58,7 +58,7 @@ const CHAIRMAN_MOBILE_CATEGORIES = [
     items: [
       { label: "මහා සභා පැමිණීම්", path: "/reports/meetingAttendance", icon: <GroupsIcon /> },
       { label: "සාමූහික වැඩ", path: "/commonworks", icon: <BuildIcon /> },
-      { label: "අවමංගල්‍ය අමතර ආධාර හිඟ", path: "/funeral/extraDue", icon: <WarningIcon /> },
+      { label: "ද්‍රව්‍ය ආධාර", path: "/funeral/extraDue", icon: <WarningIcon /> },
     ],
   },
 ]

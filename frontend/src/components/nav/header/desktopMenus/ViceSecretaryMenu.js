@@ -237,7 +237,7 @@ const ViceSecretaryMenu = ({ isViceSecretary }) => {
             handleMembershipMenuClose()
           }}
         >
-          ද්‍රව්‍ය ආධාර හිඟ
+          ද්‍රව්‍ය ආධාර
         </MenuItem> */}
       </Menu>
 

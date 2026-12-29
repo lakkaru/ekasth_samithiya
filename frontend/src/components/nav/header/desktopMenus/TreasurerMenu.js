@@ -270,7 +270,7 @@ const TreasurerMenu = ({ isTreasurer }) => {
             handleFuneralMenuClose()
           }}
         >
-          ද්‍රව්‍ය ආධාර හිඟ
+          ද්‍රව්‍ය ආධාර
         </MenuItem>
       </Menu>
 
