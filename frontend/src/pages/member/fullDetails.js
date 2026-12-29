@@ -2,10 +2,12 @@ import React, { useState, useEffect, useRef, useCallback } from "react"
 import Layout from "../../components/layout"
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   Chip,
   CircularProgress,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
@@ -13,12 +15,19 @@ import {
   Divider,
   Grid,
   IconButton,
+  InputAdornment,
   LinearProgress,
   Paper,
   TextField,
   Typography,
 } from "@mui/material"
 import AccountCircleIcon from '@mui/icons-material/AccountCircle';
+import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
+import CloseIcon from '@mui/icons-material/Close';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import LocationOnIcon from '@mui/icons-material/LocationOn';
+import SearchIcon from '@mui/icons-material/Search';
 import SummarizeIcon from '@mui/icons-material/Summarize';
 import GroupIcon from '@mui/icons-material/Group';
 import GavelIcon from '@mui/icons-material/Gavel';
@@ -73,6 +82,17 @@ export default function FullDetails() {
   const [editOpeningDialogOpen, setEditOpeningDialogOpen] = useState(false)
   const [openingBalanceInput, setOpeningBalanceInput] = useState("")
   const [savingOpeningBalance, setSavingOpeningBalance] = useState(false)
+  const [collapsedYears, setCollapsedYears] = useState(() => new Set())
+
+  const toggleLedgerYear = (year) => {
+    const key = String(year)
+    setCollapsedYears((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
   const [openingBalanceError, setOpeningBalanceError] = useState("")
   const activeAbortRef = useRef(null)
   const isTreasurer = roles.includes("treasurer")
@@ -508,73 +528,235 @@ export default function FullDetails() {
     { id: "actions", label: "", minWidth: 50 },
   ]
   //   console.log("dependentsDataArray:", dependentsDataArray)
+  const getBalanceCardStyle = (amount, { emphasized = false, isFine = false } = {}) => {
+    const num = Number(amount || 0)
+    if (num < 0) {
+      return {
+        bgcolor: "#ecfdf5",
+        borderColor: emphasized ? "#16a34a" : "#bbf7d0",
+        labelColor: "#047857",
+        valueColor: "#064e3b",
+      }
+    }
+    if (num > 0) {
+      if (isFine) {
+        return {
+          bgcolor: "#fef2f2",
+          borderColor: emphasized ? "#ef4444" : "#fecaca",
+          labelColor: "#b91c1c",
+          valueColor: "#7f1d1d",
+        }
+      }
+      return {
+        bgcolor: "#fff7ed",
+        borderColor: emphasized ? "#ea580c" : "#fed7aa",
+        labelColor: "#c2410c",
+        valueColor: "#7c2d12",
+      }
+    }
+    return {
+      bgcolor: "#f8fafc",
+      borderColor: emphasized ? "#94a3b8" : "#e2e8f0",
+      labelColor: "#475569",
+      valueColor: "#1e293b",
+    }
+  }
+
+  const hasInstallment = Boolean(member.loanInfo?.calculatedInterest?.installment > 0)
+  const memStyle = getBalanceCardStyle(member.currentMembershipDue)
+  const fineStyle = getBalanceCardStyle(member.currentFineDue, { isFine: true })
+  const totalStyle = getBalanceCardStyle(member.totalDue, {
+    emphasized: true,
+    isFine: Number(member.totalDue || 0) > 0,
+  })
+
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
-      {/* Back Button */}
-      <Box sx={{ mb: 2, mt: 2 }}>
-        <Button 
-          variant="outlined" 
-          startIcon={<ArrowBackIcon />}
-          onClick={() => navigate(-1)}
+      {/* Hero Header Banner */}
+      <Paper
+        elevation={0}
+        sx={{
+          borderRadius: 3,
+          p: { xs: 2.5, sm: 3.25 },
+          mb: 3,
+          background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+          color: "white",
+          boxShadow: "0 6px 24px rgba(102, 126, 234, 0.28)",
+        }}
+      >
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 2,
+          }}
         >
-          ආපසු යන්න
-        </Button>
-      </Box>
-      {/* Member Search */}
-      <Paper elevation={3} sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
-        <Grid container spacing={2} alignItems="center">
-          <Grid item xs={12} sm={2} sx={{ display: 'flex', alignItems: 'center' }}>
-            <AccountCircleIcon color="primary" sx={{ mr: 1 }} />
-            <Typography>සාමාජික අංකය</Typography>
-          </Grid>
-          <Grid item xs={12} sm={6}>
-            <TextField
-              id="outlined-basic"
-              label="සාමාජික අංකය"
-              variant="outlined"
-              type="number"
-              value={memberId}
-              onChange={e => {
-                const v = e.target.value
-                setMemberId(v)
-                if (activeAbortRef.current) activeAbortRef.current.abort()
-                setHasSearched(false)
-                setMember({})
-                setIsSearching(false)
-                setFetchError("")
-                setEditOpeningDialogOpen(false)
+          <Box sx={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>
+            <Avatar
+              sx={{
+                bgcolor: "rgba(255,255,255,0.95)",
+                color: "#667eea",
+                width: { xs: 44, sm: 52 },
+                height: { xs: 44, sm: 52 },
+                flexShrink: 0,
+                boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
               }}
-              onKeyDown={e => {
-                if (e.key === "Enter" && memberId && !isSearching) {
-                  e.target.blur()
-                  getMemberById()
-                }
-              }}
-              onWheel={e => e.target.blur()}
-              inputProps={{ onWheel: e => e.currentTarget.blur() }}
-              fullWidth
-            />
-          </Grid>
-          <Grid item xs={12} sm={4}>
-            <Button
-              variant="contained"
-              onClick={getMemberById}
-              disabled={!memberId || isSearching}
-              startIcon={isSearching ? <CircularProgress size={18} color="inherit" /> : null}
-              fullWidth
             >
-              {isSearching ? "සොයමින්..." : "සොයන්න"}
-            </Button>
-          </Grid>
-        </Grid>
-        {isSearching && <LinearProgress sx={{ mt: 2 }} />}
+              <AccountCircleIcon sx={{ fontSize: { xs: 26, sm: 30 } }} />
+            </Avatar>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography
+                variant="h5"
+                component="h1"
+                sx={{
+                  fontWeight: 700,
+                  fontSize: { xs: "1.25rem", sm: "1.6rem" },
+                  lineHeight: 1.25,
+                  textShadow: "0 1px 2px rgba(0,0,0,0.15)",
+                }}
+              >
+                සාමාජික මුල්‍ය තොරතුරු
+              </Typography>
+              <Typography
+                variant="body2"
+                sx={{ opacity: 0.9, mt: 0.5, fontSize: { xs: "0.82rem", sm: "0.9rem" } }}
+              >
+                සාමාජික ගිණුම් ශේෂය, වාර්ෂික අයවීම් / ගෙවීම්, යැපෙන්නන් සහ ණය තොරතුරු
+              </Typography>
+            </Box>
+          </Box>
+          <Button
+            variant="outlined"
+            startIcon={<ArrowBackIcon />}
+            onClick={() => navigate(-1)}
+            sx={{
+              color: "#fff",
+              borderColor: "rgba(255,255,255,0.65)",
+              bgcolor: "rgba(255,255,255,0.14)",
+              fontWeight: 600,
+              borderRadius: 2,
+              textTransform: "none",
+              "&:hover": {
+                borderColor: "#fff",
+                bgcolor: "rgba(255,255,255,0.24)",
+              },
+            }}
+          >
+            ආපසු යන්න
+          </Button>
+        </Box>
+      </Paper>
+
+      {/* Member Search */}
+      <Paper
+        elevation={0}
+        sx={{
+          p: { xs: 2, sm: 2.5 },
+          mb: 3,
+          borderRadius: 3,
+          border: "1px solid #e2e8f0",
+          bgcolor: "#fff",
+        }}
+      >
+        <Box
+          sx={{
+            display: "flex",
+            flexDirection: { xs: "column", sm: "row" },
+            gap: 1.5,
+            alignItems: { xs: "stretch", sm: "center" },
+          }}
+        >
+          <TextField
+            id="outlined-basic"
+            size="small"
+            label="සාමාජික අංකය"
+            placeholder="සාමාජික අංකය ඇතුළත් කර Enter ඔබන්න..."
+            variant="outlined"
+            type="number"
+            value={memberId}
+            onChange={e => {
+              const v = e.target.value
+              setMemberId(v)
+              if (activeAbortRef.current) activeAbortRef.current.abort()
+              setHasSearched(false)
+              setMember({})
+              setIsSearching(false)
+              setFetchError("")
+              setEditOpeningDialogOpen(false)
+              setCollapsedYears(new Set())
+            }}
+            onKeyDown={e => {
+              if (e.key === "Enter" && memberId && !isSearching) {
+                e.preventDefault()
+                e.target.blur()
+                getMemberById()
+              }
+            }}
+            onWheel={e => e.target.blur()}
+            inputProps={{ onWheel: e => e.currentTarget.blur() }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" color="action" />
+                </InputAdornment>
+              ),
+              endAdornment: memberId ? (
+                <InputAdornment position="end">
+                  <IconButton
+                    size="small"
+                    aria-label="Clear member ID"
+                    onClick={() => {
+                      setMemberId("")
+                      if (activeAbortRef.current) activeAbortRef.current.abort()
+                      setHasSearched(false)
+                      setMember({})
+                      setIsSearching(false)
+                      setFetchError("")
+                      setEditOpeningDialogOpen(false)
+                      setCollapsedYears(new Set())
+                    }}
+                  >
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : null,
+            }}
+            fullWidth
+          />
+          <Button
+            variant="contained"
+            onClick={getMemberById}
+            disabled={!memberId || isSearching}
+            startIcon={
+              isSearching ? (
+                <CircularProgress size={18} color="inherit" />
+              ) : (
+                <SearchIcon />
+              )
+            }
+            sx={{
+              flexShrink: 0,
+              height: 40,
+              px: 3,
+              borderRadius: 2,
+              textTransform: "none",
+              fontWeight: 700,
+              minWidth: { xs: "100%", sm: 140 },
+            }}
+          >
+            {isSearching ? "සොයමින්..." : "සොයන්න"}
+          </Button>
+        </Box>
+        {isSearching && <LinearProgress sx={{ mt: 1.5, borderRadius: 1 }} />}
       </Paper>
 
       {fetchError && (
         <Alert
           severity="error"
-          sx={{ mb: 2 }}
+          sx={{ mb: 2.5, borderRadius: 2 }}
           action={
             <Button color="inherit" size="small" onClick={getMemberById}>
               නැවත උත්සාහ කරන්න
@@ -586,8 +768,17 @@ export default function FullDetails() {
       )}
 
       {isSearching ? (
-        <Paper elevation={2} sx={{ p: 5, mb: 3, textAlign: "center" }}>
-          <CircularProgress size={42} sx={{ mb: 2 }} />
+        <Paper
+          elevation={0}
+          sx={{
+            p: 5,
+            mb: 3,
+            textAlign: "center",
+            borderRadius: 3,
+            border: "1px solid #e2e8f0",
+          }}
+        >
+          <CircularProgress size={38} sx={{ mb: 2 }} />
           <Typography variant="h6" color="text.secondary">
             සාමාජික තොරතුරු පූරණය වෙමින් පවතී...
           </Typography>
@@ -595,119 +786,204 @@ export default function FullDetails() {
             කරුණාකර මදක් රැඳී සිටින්න
           </Typography>
         </Paper>
+      ) : !member.memberDetails ? (
+        hasSearched && !fetchError ? (
+          <Alert severity="warning" sx={{ mb: 3, borderRadius: 2 }}>
+            සාමාජික අංක <strong>{memberId}</strong> සඳහා සාමාජිකයෙකු හමු නොවීය.
+          </Alert>
+        ) : !fetchError ? (
+          <Paper
+            elevation={0}
+            sx={{
+              p: { xs: 4, sm: 5 },
+              mb: 3,
+              borderRadius: 3,
+              border: "1px dashed #cbd5e1",
+              bgcolor: "#f8fafc",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              textAlign: "center",
+              gap: 1.25,
+            }}
+          >
+            <Avatar sx={{ bgcolor: "#eef2ff", color: "#4f46e5", width: 52, height: 52 }}>
+              <AccountCircleIcon fontSize="large" />
+            </Avatar>
+            <Typography variant="subtitle1" align="center" sx={{ fontWeight: 700, color: "#1e293b" }}>
+              සාමාජික තොරතුරු බැලීමට ඉහත සාමාජික අංකය ඇතුළත් කර සොයන්න
+            </Typography>
+          </Paper>
+        ) : null
       ) : (
         <>
-      {/* Member Basic Info */}
-      <Paper elevation={2} sx={{ p: { xs: 2, sm: 3 }, mb: 2, bgcolor: memberWarningBg }}>
-          <Grid container spacing={2} alignItems="center">
-          {/* Show not-found when a search was performed but no member data returned */}
-          {!member.memberDetails && hasSearched && !isSearching && (
-            <Grid item xs={12}>
-              <Box sx={{ mb: 1 }}>
-                <Typography color="error" fontWeight={700}>
-                  Member not available for ID: {memberId}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  No member found for the entered number.
-                </Typography>
-              </Box>
-            </Grid>
-          )}
-          <Grid item xs={12} sm={3} sx={{ display: 'flex', alignItems: 'center' }}>
-            <SummarizeIcon color="primary" sx={{ mr: 1 }} />
-            <Typography fontWeight={700}>{member.memberDetails?.name}</Typography>
-          </Grid>
-          <Grid item xs={12} sm={3}>
-            <Typography>{member.memberDetails?.area}</Typography>
-          </Grid>
-          {member.memberDetails ? (
-            <Grid item xs={12} sm={3}>
-              {(() => {
-                const deact = getDeactivatedInfo(member)
-                const STATUS_LABELS = {
-                  regular: "සාමාන්‍ය",
-                  "funeral-free": "අවමංගල්‍ය වැඩවලින් නිදහස්",
-                  "attendance-free": "පැමිණීමෙන් නිදහස්",
-                  "paid-free": "මුදල් ගෙවීම මගින් නිදහස් වූ",
-                  free: "නිදහස්",
-                  suspended: "තාවකාලිකව අත්හිටුවන ලද",
-                  canceled: "අවලංගු කරන ලද",
-                }
-                const rawStatus = member.activeStatus || member.memberDetails?.status
-                const statusLabel = deact.isDeactivated
-                  ? "අක්‍රීය"
-                  : STATUS_LABELS[rawStatus] || rawStatus || "-"
+          {/* Member Basic Info Profile Card */}
+          <Paper
+            elevation={0}
+            sx={{
+              p: { xs: 2, sm: 3 },
+              mb: 2.5,
+              borderRadius: 3,
+              border: "1px solid #e2e8f0",
+              bgcolor: memberWarningBg || "#fff",
+            }}
+          >
+            {(() => {
+              const deact = getDeactivatedInfo(member)
+              const STATUS_LABELS = {
+                regular: "සාමාන්‍ය",
+                "funeral-free": "අවමංගල්‍ය වැඩවලින් නිදහස්",
+                "attendance-free": "පැමිණීමෙන් නිදහස්",
+                "paid-free": "මුදල් ගෙවීම මගින් නිදහස් වූ",
+                free: "නිදහස්",
+                suspended: "තාවකාලිකව අත්හිටුවන ලද",
+                canceled: "අවලංගු කරන ලද",
+              }
+              const rawStatus = member.activeStatus || member.memberDetails?.status
+              const statusLabel = deact.isDeactivated
+                ? "අක්‍රීය"
+                : STATUS_LABELS[rawStatus] || rawStatus || "-"
+              const statusColor =
+                deact.isDeactivated || rawStatus === "canceled"
+                  ? "error"
+                  : rawStatus === "suspended"
+                  ? "warning"
+                  : rawStatus === "regular"
+                  ? "success"
+                  : "info"
 
-                return (
-                  <>
-                    <Typography>{statusLabel}</Typography>
-                    {member.memberDetails?.dateOfDeath && !deact.isDeactivated && (
-                      <Typography variant="caption" color="error" display="block" sx={{ fontWeight: 700 }}>
-                        {`මියගොස් ඇත: ${formatLoanDate(member.memberDetails.dateOfDeath)}`}
+              return (
+                <>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "flex-start",
+                      flexWrap: "wrap",
+                      gap: 2,
+                    }}
+                  >
+                    <Box sx={{ minWidth: 0 }}>
+                      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
+                        <Chip
+                          size="small"
+                          label={`#${member.memberDetails?.member_id ?? memberId}`}
+                          sx={{
+                            bgcolor: "#eef2ff",
+                            color: "#3730a3",
+                            fontWeight: 800,
+                            fontSize: "0.82rem",
+                          }}
+                        />
+                        <Typography variant="h6" sx={{ fontWeight: 700, color: "#0f172a" }}>
+                          {member.memberDetails?.name}
+                        </Typography>
+                        <Chip size="small" color={statusColor} label={statusLabel} sx={{ fontWeight: 600 }} />
+                        {member.memberDetails?.dateOfDeath && !deact.isDeactivated && (
+                          <Chip
+                            size="small"
+                            color="error"
+                            variant="outlined"
+                            label={`මියගොස් ඇත: ${formatLoanDate(member.memberDetails.dateOfDeath)}`}
+                            sx={{ fontWeight: 700 }}
+                          />
+                        )}
+                      </Box>
+
+                      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 1 }}>
+                        {member.memberDetails?.nominalMember?.name && !deact.isDeactivated && (
+                          <Chip
+                            size="small"
+                            color="info"
+                            variant="outlined"
+                            label={`නාමික සාමාජිකයා: ${member.memberDetails.nominalMember.name}${member.memberDetails.nominalMember.relationship ? ` (${member.memberDetails.nominalMember.relationship})` : ""}`}
+                            sx={{ fontWeight: 600 }}
+                          />
+                        )}
+                        {member.scheduledStatusChange && !deact.isDeactivated && (
+                          <Chip
+                            size="small"
+                            color="info"
+                            variant="outlined"
+                            label={`${member.scheduledStatusChange.effectiveYear}-${String(member.scheduledStatusChange.effectiveMonth).padStart(2, "0")} සිට: ${STATUS_LABELS[member.scheduledStatusChange.status] || member.scheduledStatusChange.status}`}
+                          />
+                        )}
+                        {Array.isArray(member.memberDetails?.paidFreeYears) &&
+                          member.memberDetails.paidFreeYears.length > 0 && (
+                            <Chip
+                              size="small"
+                              color="info"
+                              variant="outlined"
+                              label={`නිදහස් වසර: ${member.memberDetails.paidFreeYears.map((e) => e.year).join(", ")}`}
+                            />
+                          )}
+                      </Box>
+                    </Box>
+
+                    <Box
+                      sx={{
+                        px: 2,
+                        py: 1,
+                        borderRadius: 2,
+                        bgcolor: "#f8fafc",
+                        border: "1px solid #e2e8f0",
+                        textAlign: { xs: "left", sm: "right" },
+                      }}
+                    >
+                      <Typography variant="caption" sx={{ color: "#64748b", fontWeight: 600, display: "block" }}>
+                        මාසික සාමාජික මුදල
                       </Typography>
-                    )}
-                    {member.memberDetails?.nominalMember?.name && !deact.isDeactivated && (
-                      <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 700 }}>
-                        {`නාමික සාමාජිකයා: ${member.memberDetails.nominalMember.name}${member.memberDetails.nominalMember.relationship ? ` (${member.memberDetails.nominalMember.relationship})` : ""}`}
+                      <Typography variant="subtitle1" sx={{ fontWeight: 800, color: "#0f172a", lineHeight: 1.2 }}>
+                        රු. {member.membershipRate ?? "-"}
                       </Typography>
-                    )}
-                    {member.scheduledStatusChange && !deact.isDeactivated && (
-                      <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600 }}>
-                        {`${member.scheduledStatusChange.effectiveYear}-${String(member.scheduledStatusChange.effectiveMonth).padStart(2, "0")} සිට: ${STATUS_LABELS[member.scheduledStatusChange.status] || member.scheduledStatusChange.status}`}
-                      </Typography>
-                    )}
-                    {Array.isArray(member.memberDetails?.paidFreeYears) &&
-                      member.memberDetails.paidFreeYears.length > 0 && (
+                      {member.scheduledSiblingsChange && (
                         <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600 }}>
-                          නිදහස් වසර: {member.memberDetails.paidFreeYears.map((e) => e.year).join(", ")}
+                          {`${member.scheduledSiblingsChange.effectiveYear}-${String(member.scheduledSiblingsChange.effectiveMonth).padStart(2, "0")} සිට: රු. ${member.scheduledSiblingsChange.monthlyRate}`}
                         </Typography>
                       )}
-                    <Typography variant="body2" color="text.secondary">
-                      {deact.isDeactivated
-                        ? `Deactivated: ${deact.dateText ?? "(invalid date)"}`
-                        : ""}
-                    </Typography>
-                  </>
-                )
-              })()}
-            </Grid>
-          ) : null}
-          <Grid item xs={12} sm={3}>
-            <Typography>මාසික සාමාජික මුදල: {member.membershipRate}</Typography>
-            {member.scheduledSiblingsChange && (
-              <Typography variant="caption" color="info.main" display="block" sx={{ fontWeight: 600 }}>
-                {`${member.scheduledSiblingsChange.effectiveYear}-${String(member.scheduledSiblingsChange.effectiveMonth).padStart(2, "0")} සිට: රු. ${member.scheduledSiblingsChange.monthlyRate}`}
-              </Typography>
-            )}
-          </Grid>
-        </Grid>
-        {member.memberDetails && (
-          <>
-            <Divider sx={{ my: 1.5 }} />
-            <Grid container spacing={2} alignItems="center">
-              <Grid item xs={12} sm={6} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <PhoneIcon color="primary" fontSize="small" />
-                <Typography variant="body2">
-                  <strong>ජංගම දුරකථනය:</strong>{" "}
-                  {member.memberDetails.mobile ? (
-                    <a
-                      href={`tel:${String(member.memberDetails.mobile).replace(/[\s-]/g, "")}`}
-                      style={{ color: "inherit", textDecoration: "none", letterSpacing: "0.02em" }}
-                    >
-                      {formatPhoneNumber(member.memberDetails.mobile)}
-                    </a>
-                  ) : (
-                    "-"
-                  )}
-                </Typography>
-              </Grid>
-              <Grid item xs={12} sm={6} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <WhatsAppIcon fontSize="small" sx={{ color: "#25D366" }} />
-                <Typography variant="body2" sx={{ letterSpacing: "0.02em" }}>
-                  <strong>WhatsApp:</strong> {formatPhoneNumber(member.memberDetails.whatsApp)}
-                </Typography>
-              </Grid>
-            </Grid>
+                    </Box>
+                  </Box>
+
+                  <Divider sx={{ my: 1.75 }} />
+
+                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: { xs: 1.5, sm: 3 }, alignItems: "center" }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                      <LocationOnIcon sx={{ fontSize: 18, color: "#667eea" }} />
+                      <Typography variant="body2">
+                        <strong>ප්‍රදේශය:</strong> {member.memberDetails?.area || "-"}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                      <PhoneIcon sx={{ fontSize: 18, color: "#667eea" }} />
+                      <Typography variant="body2">
+                        <strong>ජංගම දුරකථනය:</strong>{" "}
+                        {member.memberDetails.mobile ? (
+                          <a
+                            href={`tel:${String(member.memberDetails.mobile).replace(/[\s-]/g, "")}`}
+                            style={{ color: "inherit", textDecoration: "none", letterSpacing: "0.02em" }}
+                          >
+                            {formatPhoneNumber(member.memberDetails.mobile)}
+                          </a>
+                        ) : (
+                          "-"
+                        )}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                      <WhatsAppIcon sx={{ fontSize: 18, color: "#25D366" }} />
+                      <Typography variant="body2" sx={{ letterSpacing: "0.02em" }}>
+                        <strong>WhatsApp:</strong> {formatPhoneNumber(member.memberDetails.whatsApp)}
+                      </Typography>
+                    </Box>
+                    {deact.isDeactivated && (
+                      <Typography variant="body2" color="error" sx={{ fontWeight: 600 }}>
+                        අක්‍රීය කළ දිනය: {deact.dateText ?? "(වලංගු නොවන දිනය)"}
+                      </Typography>
+                    )}
+                  </Box>
+                </>
+              )
+            })()}
             <MemberHistorySection
               mode="status"
               statusHistory={member.memberDetails.statusHistory}
@@ -729,242 +1005,431 @@ export default function FullDetails() {
               officerHistory={member.memberDetails.officerHistory}
               compact
             />
-          </>
-        )}
-      </Paper>
-      {member.membershipStanding &&
-        member.membershipStanding.standing !== "active" &&
-        !member.memberDetails?.deactivated_at &&
-        !member.memberDetails?.dateOfDeath &&
-        member.memberDetails?.status !== "canceled" &&
-        member.memberDetails?.activeStatus !== "canceled" && (
-        <Alert
-          severity={member.membershipStanding.isTerminated ? "error" : "warning"}
-          sx={{
-            mb: 2.5,
-            border: "1px solid",
-            borderColor: member.membershipStanding.isTerminated ? "#ef5350" : "#ff9800",
-          }}
-        >
-          <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
-            {member.membershipStanding.isTerminated
-              ? "සාමාජිකත්වය අහෝසි වීමේ කොන්දේසි සපුරා ඇත"
-              : "සාමාජිකත්වය තාවකාලිකව අත්හිටුවීමේ කොන්දේසි සපුරා ඇත"}
-          </Typography>
-          <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
-            {(member.membershipStanding.reasons || []).map((r, idx) => (
-              <li key={idx}>
-                <Typography variant="body2">
-                  {member.membershipStanding.isTerminated && r.severity === "suspended"
-                    ? `[අත්හිටුවීම් කොන්දේසිය] ${r.text}`
-                    : r.text}
+          </Paper>
+
+          {member.membershipStanding &&
+            member.membershipStanding.standing !== "active" &&
+            !member.memberDetails?.deactivated_at &&
+            !member.memberDetails?.dateOfDeath &&
+            member.memberDetails?.status !== "canceled" &&
+            member.memberDetails?.activeStatus !== "canceled" && (
+              <Alert
+                severity={member.membershipStanding.isTerminated ? "error" : "warning"}
+                sx={{
+                  mb: 2.5,
+                  borderRadius: 2,
+                  border: "1px solid",
+                  borderColor: member.membershipStanding.isTerminated ? "#ef5350" : "#ff9800",
+                }}
+              >
+                <Typography variant="subtitle1" fontWeight="bold" gutterBottom>
+                  {member.membershipStanding.isTerminated
+                    ? "සාමාජිකත්වය අහෝසි වීමේ කොන්දේසි සපුරා ඇත"
+                    : "සාමාජිකත්වය තාවකාලිකව අත්හිටුවීමේ කොන්දේසි සපුරා ඇත"}
                 </Typography>
-              </li>
-            ))}
-          </Box>
-          <Typography variant="caption" display="block" sx={{ mt: 1, fontWeight: 600 }}>
-            {member.membershipStanding.isTerminated
-              ? "ව්‍යවස්ථාව අනුව: සාමාජිකත්වය අහෝසි වූ පසු සමිතිය විසින් කිසිදු ගෙවීමක් සිදු කරනු නොලැබේ."
-              : (member.membershipStanding.reasons || []).some((r) => r.code === "arrears-limit")
-              ? "ව්‍යවස්ථාව අනුව: අත්හිටුවීමේ ලිපියේ සිට මාස 3ක් ඇතුළත සියලු හිඟ ගෙවා සක්‍රීය නොකළහොත් සාමාජිකත්වය අහෝසි වේ."
-              : "අදාළ ගෙවීම් හෝ පැමිණීම් සම්පූර්ණ කර සාමාජිකත්වය යළි සක්‍රීය කරගත හැක."}
-          </Typography>
-        </Alert>
-      )}
-      {/* Guarantor Info */}
-      {member.loanInfo?.asGuarantor?.length > 0 && (
-        <Paper elevation={1} sx={{ p: { xs: 2, sm: 3 }, mb: 2 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
-            <GroupIcon color="primary" sx={{ mr: 1 }} />
-            <Typography fontWeight={700}>ඇපවීම්</Typography>
-          </Box>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-            {member.loanInfo?.asGuarantor?.map((val, key) => (
-              <Typography key={key} sx={{ mr: 2 }}>
-                {val.memberId.name} - {val.loanNumber}
-              </Typography>
-            ))}
-          </Box>
-        </Paper>
-      )}
-      {/* Account Summary */}
-      <Paper elevation={2} sx={{ p: { xs: 2, sm: 3 }, mb: 3, bgcolor: '#e3f2fd' }}>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
-          <Typography sx={{ fontWeight: 800, fontSize: { xs: '.8rem', sm: '1.1rem' }, color: member.currentMembershipDue < 0 ? 'green' : 'orange' }}>
-            {member.currentMembershipDue < 0 ? `සාමාජික මුදල් ඉතිරිය රු. ${Math.abs(member.currentMembershipDue)}` : `සාමාජික මුදල් හිඟ රු. ${Math.abs(member.currentMembershipDue || 0)}`}
-          </Typography>
-          <Typography sx={{ fontWeight: 800, fontSize: { xs: '.8rem', sm: '1.1rem' }, color: (member.currentFineDue || 0) < 0 ? 'green' : 'orange' }}>
-            {(member.currentFineDue || 0) < 0 ? `දඩ මුදල් ඉතිරිය රු. ${Math.abs(member.currentFineDue)}` : `දඩ මුදල් හිඟ රු. ${Math.abs(member.currentFineDue || 0)}`}
-          </Typography>
-          {member.loanInfo?.calculatedInterest?.installment > 0 && (
-            <Typography sx={{ fontWeight: 800, fontSize: { xs: '.8rem', sm: '1.1rem' }, color: '#1976d2' }}>
-              ණය වාරිකය රු. {member.loanInfo.calculatedInterest.installment}
-            </Typography>
+                <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
+                  {(member.membershipStanding.reasons || []).map((r, idx) => (
+                    <li key={idx}>
+                      <Typography variant="body2">
+                        {member.membershipStanding.isTerminated && r.severity === "suspended"
+                          ? `[අත්හිටුවීම් කොන්දේසිය] ${r.text}`
+                          : r.text}
+                      </Typography>
+                    </li>
+                  ))}
+                </Box>
+                <Typography variant="caption" display="block" sx={{ mt: 1, fontWeight: 600 }}>
+                  {member.membershipStanding.isTerminated
+                    ? "ව්‍යවස්ථාව අනුව: සාමාජිකත්වය අහෝසි වූ පසු සමිතිය විසින් කිසිදු ගෙවීමක් සිදු කරනු නොලැබේ."
+                    : (member.membershipStanding.reasons || []).some((r) => r.code === "arrears-limit")
+                    ? "ව්‍යවස්ථාව අනුව: අත්හිටුවීමේ ලිපියේ සිට මාස 3ක් ඇතුළත සියලු හිඟ ගෙවා සක්‍රීය නොකළහොත් සාමාජිකත්වය අහෝසි වේ."
+                    : "අදාළ ගෙවීම් හෝ පැමිණීම් සම්පූර්ණ කර සාමාජිකත්වය යළි සක්‍රීය කරගත හැක."}
+                </Typography>
+              </Alert>
+            )}
+
+          {/* Account Summary KPI Cards */}
+          <Grid container spacing={1.5} sx={{ mb: 2.5 }}>
+            <Grid item xs={12} sm={6} md={hasInstallment ? 3 : 4}>
+              <Paper
+                elevation={0}
+                sx={{
+                  p: 2,
+                  borderRadius: 2.5,
+                  bgcolor: memStyle.bgcolor,
+                  border: "1px solid",
+                  borderColor: memStyle.borderColor,
+                  height: "100%",
+                }}
+              >
+                <Typography variant="caption" sx={{ color: memStyle.labelColor, fontWeight: 700 }}>
+                  {(member.currentMembershipDue || 0) < 0 ? "සාමාජික මුදල් ඉතිරිය" : "සාමාජික මුදල් හිඟ"}
+                </Typography>
+                <Typography variant="h6" sx={{ fontWeight: 800, color: memStyle.valueColor, mt: 0.25 }}>
+                  රු. {Math.abs(member.currentMembershipDue || 0).toLocaleString()}
+                </Typography>
+              </Paper>
+            </Grid>
+            <Grid item xs={12} sm={6} md={hasInstallment ? 3 : 4}>
+              <Paper
+                elevation={0}
+                sx={{
+                  p: 2,
+                  borderRadius: 2.5,
+                  bgcolor: fineStyle.bgcolor,
+                  border: "1px solid",
+                  borderColor: fineStyle.borderColor,
+                  height: "100%",
+                }}
+              >
+                <Typography variant="caption" sx={{ color: fineStyle.labelColor, fontWeight: 700 }}>
+                  {(member.currentFineDue || 0) < 0 ? "දඩ මුදල් ඉතිරිය" : "දඩ මුදල් හිඟ"}
+                </Typography>
+                <Typography variant="h6" sx={{ fontWeight: 800, color: fineStyle.valueColor, mt: 0.25 }}>
+                  රු. {Math.abs(member.currentFineDue || 0).toLocaleString()}
+                </Typography>
+              </Paper>
+            </Grid>
+            {hasInstallment && (
+              <Grid item xs={12} sm={6} md={3}>
+                <Paper
+                  elevation={0}
+                  sx={{
+                    p: 2,
+                    borderRadius: 2.5,
+                    bgcolor: "#eef2ff",
+                    border: "1px solid #c7d2fe",
+                    height: "100%",
+                  }}
+                >
+                  <Typography variant="caption" sx={{ color: "#3730a3", fontWeight: 700 }}>
+                    ණය වාරිකය
+                  </Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 800, color: "#1e1b4b", mt: 0.25 }}>
+                    රු. {Number(member.loanInfo.calculatedInterest.installment).toLocaleString()}
+                  </Typography>
+                </Paper>
+              </Grid>
+            )}
+            <Grid item xs={12} sm={6} md={hasInstallment ? 3 : 4}>
+              <Paper
+                elevation={0}
+                sx={{
+                  p: 2,
+                  borderRadius: 2.5,
+                  bgcolor: totalStyle.bgcolor,
+                  border: "1.5px solid",
+                  borderColor: totalStyle.borderColor,
+                  height: "100%",
+                }}
+              >
+                <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                  <AccountBalanceWalletIcon sx={{ fontSize: 16, color: totalStyle.labelColor }} />
+                  <Typography variant="caption" sx={{ color: totalStyle.labelColor, fontWeight: 700 }}>
+                    {(member.totalDue || 0) < 0 ? "මුළු ඉතිරි මුදල" : "මුළු හිඟ එකතුව"}
+                  </Typography>
+                </Box>
+                <Typography variant="h5" sx={{ fontWeight: 800, color: totalStyle.valueColor, mt: 0.25 }}>
+                  රු. {Math.abs(member.totalDue || 0).toLocaleString()}
+                </Typography>
+              </Paper>
+            </Grid>
+          </Grid>
+
+          {/* Guarantor Info */}
+          {member.loanInfo?.asGuarantor?.length > 0 && (
+            <Paper
+              elevation={0}
+              sx={{
+                p: { xs: 2, sm: 2.5 },
+                mb: 2.5,
+                borderRadius: 3,
+                border: "1px solid #e2e8f0",
+                bgcolor: "#fff",
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1.25 }}>
+                <GavelIcon color="primary" fontSize="small" />
+                <Typography variant="subtitle1" fontWeight={700}>
+                  ඇපවීම් ({member.loanInfo.asGuarantor.length})
+                </Typography>
+              </Box>
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+                {member.loanInfo.asGuarantor.map((val, key) => (
+                  <Chip
+                    key={key}
+                    variant="outlined"
+                    color="primary"
+                    label={`${val.memberId.name} — ණය #${val.loanNumber}`}
+                    sx={{ fontWeight: 600 }}
+                  />
+                ))}
+              </Box>
+            </Paper>
           )}
-          <Typography sx={{ fontWeight: 800, fontSize: { xs: '.8rem', sm: '1.1rem' }, color: member.totalDue < 0 ? 'green' : 'orange' }}>
-            {member.totalDue < 0 ? `ඉතිරි මුදල රු. ${Math.abs(member.totalDue)}` : `හිඟ එකතුව රු. ${Math.abs(member.totalDue || 0)}`}
-          </Typography>
-        </Box>
-      </Paper>
-      <Divider sx={{ mb: 3 }} />
-      {/* Dependents */}
-      <Paper elevation={3} sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
-          <GroupIcon color="primary" sx={{ mr: 1 }} />
-          <Typography variant="h6">යැපෙන්නන්</Typography>
-        </Box>
-        <StickyHeadTable
-          columnsArray={dependentsColumnsArray}
-          dataArray={dependentsDataArray}
-          totalRow={false}
-          headingAlignment={"left"}
-          dataAlignment={"left"}
-        />
-        <MemberHistorySection
-          mode="dependents"
-          dependentHistory={member.memberDetails?.dependentHistory}
-          siblingsHistory={member.memberDetails?.siblingsHistory}
-        />
-      </Paper>
-      {allLedgerYears.map(year => {
-        const { rows, footerRow, openingMem, openingFine, expectedForYear } = buildYearLedger(year)
-        const monthlyRateSegments = carryForwardMap[year]?.monthlyRateSegments || []
 
-        const yearColumns = [
-          { id: "date", label: "දිනය", minWidth: 95, align: "center" },
-          { id: "fineType", label: "කාරණය", minWidth: 160, align: "left" },
-          {
-            id: "memAmount",
-            label: renderMembershipHeader(expectedForYear, openingMem, monthlyRateSegments),
-            minWidth: 135,
-            align: "center",
-          },
-          { id: "fineCharged", label: renderFineChargedHeader(openingFine), minWidth: 115, align: "center" },
-          { id: "fineAmount", label: renderFinePaidHeader("දඩ/හිඟ ගෙවීම්", openingFine), minWidth: 120, align: "center" },
-        ]
-
-        return (
-          <Box key={`ledger-${year}`} sx={{ marginBottom: "30px" }}>
+          {/* Dependents */}
+          <Paper
+            elevation={0}
+            sx={{
+              mb: 3,
+              borderRadius: 3,
+              border: "1px solid #e2e8f0",
+              overflow: "hidden",
+              bgcolor: "#fff",
+            }}
+          >
             <Box
               sx={{
-                marginBottom: "15px",
-                color: "#1976d2",
-                backgroundColor: "#e3f2fd",
-                padding: "10px",
-                borderRadius: "8px",
+                px: { xs: 2, sm: 2.5 },
+                py: 1.5,
+                bgcolor: "#f8fafc",
+                borderBottom: "1px solid #e2e8f0",
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "center",
-                position: "relative",
-                flexWrap: "wrap",
+                justifyContent: "space-between",
                 gap: 1,
               }}
             >
-              <Typography variant="h6" align="center" sx={{ fontWeight: "bold" }}>
-                {year} - වසරේ අයවීම් හා ගෙවීම්
-              </Typography>
-              {carryForwardMap[year]?.isPaidFreeYear && (
-                <Chip
-                  size="small"
-                  color="info"
-                  label="මුදල් ගෙවීම මගින් නිදහස්"
-                  sx={{ fontWeight: 600 }}
-                />
-              )}
-              {isTreasurer && parseInt(year, 10) === 2024 && member.memberDetails && (
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<EditIcon />}
-                  onClick={handleOpenEditOpeningBalance}
-                  sx={{ textTransform: "none", bgcolor: "white" }}
-                >
-                  2024 ආරම්භක ශේෂය
-                </Button>
-              )}
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                <GroupIcon color="primary" fontSize="small" />
+                <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#0f172a" }}>
+                  යැපෙන්නන්
+                </Typography>
+              </Box>
+              <Chip
+                size="small"
+                label={`${dependentsDataArray.length}`}
+                sx={{ bgcolor: "#eef2ff", color: "#3730a3", fontWeight: 700 }}
+              />
             </Box>
-            <Paper 
-              elevation={4} 
-              sx={{ 
-                padding: "20px",
-                borderRadius: "12px",
-                border: "1px solid #e0e0e0"
-              }}
-            >
+            <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
               <StickyHeadTable
-                columnsArray={yearColumns}
-                dataArray={rows}
-                footerRow={footerRow}
+                columnsArray={dependentsColumnsArray}
+                dataArray={dependentsDataArray}
+                totalRow={false}
                 headingAlignment={"left"}
                 dataAlignment={"left"}
-                hidePagination={true}
               />
-            </Paper>
-          </Box>
-        )
-      })}
-      <hr />
-      {member.loanInfo?.loan && (
-        <>
-          <Typography variant="h6" align="center" sx={{ marginBottom: "10px" }}>
-            ණය ලබා ගැනීම්
-          </Typography>
-          <Paper elevation={3} sx={{ padding: "20px" }}>
-            <StickyHeadTable
-              columnsArray={loanColumns}
-              totalRow={false}
-              hidePagination={true}
-              dataArray={[
-                {
-                  date: formatLoanDate(member.loanInfo.loan.loanDate),
-                  id: member.loanInfo.loan.loanNumber,
-                  // amount: loan.loanAmount,
-                  remaining: member.loanInfo.loan.loanRemainingAmount || "-",
-                  interest: member.loanInfo.calculatedInterest.int || "-",
-                  penaltyInterest:
-                    member.loanInfo.calculatedInterest.penInt || "-",
-                  installment:
-                    member.loanInfo.calculatedInterest.installment || "",
-                  due:
-                    member.loanInfo.loan.loanRemainingAmount +
-                      member.loanInfo.calculatedInterest.int +
-                      member.loanInfo.calculatedInterest.penInt || "-",
-                },
-              ]}
-            />
+              <MemberHistorySection
+                mode="dependents"
+                dependentHistory={member.memberDetails?.dependentHistory}
+                siblingsHistory={member.memberDetails?.siblingsHistory}
+              />
+            </Box>
           </Paper>
-          <hr />
-          <Typography variant="h6" align="center" sx={{ marginBottom: "10px" }}>
-            ණය ගෙවීම්
-          </Typography>
-          <Paper elevation={3} sx={{ padding: "20px" }}>
-            <StickyHeadTable
-              columnsArray={loanPaymentColumns}
-              totalRow={false}
-              dataArray={member.loanInfo.groupedPayments.map(val => ({
-                date: formatLoanDate(val.date),
-                payedTotal:
-                  val.principleAmount +
-                  val.interestAmount +
-                  val.penaltyInterestAmount,
-                amount: val.principleAmount,
-                interest: val.interestAmount || "-",
-                penaltyInterest: val.penaltyInterestAmount || "-",
-                // actions: (
-                //   <Button
-                //     variant="contained"
-                //     color="error"
-                //     onClick={() => handleDeletePayment(val._id)}
-                //   >
-                //     Delete
-                //   </Button>
-                // ),
-              }))}
-            />
-          </Paper>
+
+          {/* Annual Ledger Cards */}
+          {allLedgerYears.map(year => {
+            const { rows, footerRow, openingMem, openingFine, expectedForYear } = buildYearLedger(year)
+            const monthlyRateSegments = carryForwardMap[year]?.monthlyRateSegments || []
+            const isExpanded = !collapsedYears.has(String(year))
+
+            const yearColumns = [
+              { id: "date", label: "දිනය", minWidth: 95, align: "center" },
+              { id: "fineType", label: "කාරණය", minWidth: 160, align: "left" },
+              {
+                id: "memAmount",
+                label: renderMembershipHeader(expectedForYear, openingMem, monthlyRateSegments),
+                minWidth: 135,
+                align: "center",
+              },
+              { id: "fineCharged", label: renderFineChargedHeader(openingFine), minWidth: 115, align: "center" },
+              { id: "fineAmount", label: renderFinePaidHeader("දඩ/හිඟ ගෙවීම්", openingFine), minWidth: 120, align: "center" },
+            ]
+
+            return (
+              <Paper
+                key={`ledger-${year}`}
+                elevation={0}
+                sx={{
+                  mb: 3,
+                  borderRadius: 3,
+                  border: "1px solid #e2e8f0",
+                  overflow: "hidden",
+                  bgcolor: "#fff",
+                }}
+              >
+                <Box
+                  onClick={() => toggleLedgerYear(year)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault()
+                      toggleLedgerYear(year)
+                    }
+                  }}
+                  sx={{
+                    px: { xs: 2, sm: 2.5 },
+                    py: 1.25,
+                    bgcolor: "#eef2ff",
+                    borderBottom: isExpanded ? "1px solid #e0e7ff" : "none",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 1,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
+                    <SummarizeIcon sx={{ fontSize: 20, color: "#4338ca" }} />
+                    <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#1e1b4b" }}>
+                      {year} - වසරේ අයවීම් හා ගෙවීම්
+                    </Typography>
+                    {carryForwardMap[year]?.isPaidFreeYear && (
+                      <Chip
+                        size="small"
+                        color="info"
+                        label="මුදල් ගෙවීම මගින් නිදහස්"
+                        sx={{ fontWeight: 600 }}
+                      />
+                    )}
+                  </Box>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                    {isTreasurer && parseInt(year, 10) === 2024 && member.memberDetails && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<EditIcon />}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleOpenEditOpeningBalance()
+                        }}
+                        sx={{ textTransform: "none", bgcolor: "white", borderRadius: 2 }}
+                      >
+                        2024 ආරම්භක ශේෂය
+                      </Button>
+                    )}
+                    <IconButton
+                      size="small"
+                      aria-label={isExpanded ? "Collapse year" : "Expand year"}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        toggleLedgerYear(year)
+                      }}
+                    >
+                      {isExpanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+                    </IconButton>
+                  </Box>
+                </Box>
+                <Collapse in={isExpanded}>
+                  <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
+                    <StickyHeadTable
+                      columnsArray={yearColumns}
+                      dataArray={rows}
+                      footerRow={footerRow}
+                      headingAlignment={"left"}
+                      dataAlignment={"left"}
+                      hidePagination={true}
+                    />
+                  </Box>
+                </Collapse>
+              </Paper>
+            )
+          })}
+
+          {/* Loan & Loan Payments Cards */}
+          {member.loanInfo?.loan && (
+            <>
+              <Paper
+                elevation={0}
+                sx={{
+                  mb: 3,
+                  borderRadius: 3,
+                  border: "1px solid #e2e8f0",
+                  overflow: "hidden",
+                  bgcolor: "#fff",
+                }}
+              >
+                <Box
+                  sx={{
+                    px: { xs: 2, sm: 2.5 },
+                    py: 1.5,
+                    bgcolor: "#f8fafc",
+                    borderBottom: "1px solid #e2e8f0",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                  }}
+                >
+                  <MonetizationOnIcon color="primary" fontSize="small" />
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#0f172a" }}>
+                    ණය ලබා ගැනීම්
+                  </Typography>
+                </Box>
+                <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
+                  <StickyHeadTable
+                    columnsArray={loanColumns}
+                    totalRow={false}
+                    hidePagination={true}
+                    dataArray={[
+                      {
+                        date: formatLoanDate(member.loanInfo.loan.loanDate),
+                        id: member.loanInfo.loan.loanNumber,
+                        remaining: member.loanInfo.loan.loanRemainingAmount || "-",
+                        interest: member.loanInfo.calculatedInterest.int || "-",
+                        penaltyInterest:
+                          member.loanInfo.calculatedInterest.penInt || "-",
+                        installment:
+                          member.loanInfo.calculatedInterest.installment || "",
+                        due:
+                          member.loanInfo.loan.loanRemainingAmount +
+                            member.loanInfo.calculatedInterest.int +
+                            member.loanInfo.calculatedInterest.penInt || "-",
+                      },
+                    ]}
+                  />
+                </Box>
+              </Paper>
+
+              <Paper
+                elevation={0}
+                sx={{
+                  mb: 3,
+                  borderRadius: 3,
+                  border: "1px solid #e2e8f0",
+                  overflow: "hidden",
+                  bgcolor: "#fff",
+                }}
+              >
+                <Box
+                  sx={{
+                    px: { xs: 2, sm: 2.5 },
+                    py: 1.5,
+                    bgcolor: "#f8fafc",
+                    borderBottom: "1px solid #e2e8f0",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                  }}
+                >
+                  <PaymentsIcon color="primary" fontSize="small" />
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#0f172a" }}>
+                    ණය ගෙවීම්
+                  </Typography>
+                </Box>
+                <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
+                  <StickyHeadTable
+                    columnsArray={loanPaymentColumns}
+                    totalRow={false}
+                    dataArray={member.loanInfo.groupedPayments.map(val => ({
+                      date: formatLoanDate(val.date),
+                      payedTotal:
+                        val.principleAmount +
+                        val.interestAmount +
+                        val.penaltyInterestAmount,
+                      amount: val.principleAmount,
+                      interest: val.interestAmount || "-",
+                      penaltyInterest: val.penaltyInterestAmount || "-",
+                    }))}
+                  />
+                </Box>
+              </Paper>
+            </>
+          )}
         </>
-      )}
-      </>
       )}
       {isTreasurer && member.memberDetails && !allLedgerYears.includes("2024") && !isSearching && (
         <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 2 }}>
