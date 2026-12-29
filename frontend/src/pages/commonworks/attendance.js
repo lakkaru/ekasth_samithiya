@@ -29,6 +29,7 @@ import CommonWorkAttChart from "../../components/common/CommonWorkAttChart"
 import TwoColumnCameraScannerModal from "../../components/common/TwoColumnCameraScannerModal"
 import BasicDatePicker from "../../components/common/basicDatePicker"
 import PhotoCameraIcon from "@mui/icons-material/PhotoCamera"
+import CalendarIcon from "@mui/icons-material/CalendarToday"
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline"
 import ExpandLessIcon from "@mui/icons-material/ExpandLess"
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore"
@@ -441,6 +442,7 @@ export default function CommonWorkAttendance() {
     ? [...currentWork.absents].sort((a, b) => a - b)
     : []
   const totalCommonWorkFine = absentListSorted.length * commonWorkFineAmount
+  const quickRecentWorks = useMemo(() => recentWorks.slice(0, 6), [recentWorks])
 
   return (
     <Layout>
@@ -907,22 +909,149 @@ export default function CommonWorkAttendance() {
           </>
         )}
 
-        {/* Show form validation or selection message */}
+        {/* Show form validation or selection message with quick recent work cards */}
         {!fetchingWork && (isViceSecretary ? !isFormValid : !currentWork) && (
-          <Card sx={{ mt: 3, textAlign: 'center', py: 4 }}>
-            <CardContent>
-              <Typography variant="h6" color="text.secondary" gutterBottom>
+          <Paper
+            elevation={0}
+            sx={{
+              mt: 1,
+              borderRadius: 3,
+              p: { xs: 2.5, sm: 3 },
+              border: "1px solid #e2e8f0",
+              bgcolor: "#fff",
+            }}
+          >
+            <Box
+              sx={{
+                bgcolor: "#f8fafc",
+                border: "1px dashed #cbd5e1",
+                borderRadius: 2.5,
+                p: { xs: 2.5, sm: 3 },
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                textAlign: "center",
+                gap: 1,
+              }}
+            >
+              <Avatar
+                sx={{
+                  bgcolor: "#eef2ff",
+                  color: "#4f46e5",
+                  width: 48,
+                  height: 48,
+                  mb: 0.5,
+                }}
+              >
+                <HandymanIcon />
+              </Avatar>
+              <Typography variant="h6" align="center" sx={{ fontWeight: 700, color: "#1e293b" }}>
                 {isViceSecretary
                   ? "සාමූහික වැඩ පැමිණීම සටහන් කිරීම සඳහා"
                   : "සාමූහික වැඩ පැමිණීම සහ දඩ විස්තර බැලීම සඳහා"}
               </Typography>
-              <Typography color="text.secondary">
+              <Typography variant="body2" color="text.secondary" align="center" sx={{ maxWidth: 520 }}>
                 {isViceSecretary
-                  ? "කරුණාකර වැඩ මාතෘකාව ඇතුළත් කරන්න"
-                  : "ඉහත \"පසුගිය සාමූහික වැඩ\" ලැයිස්තුවෙන් වැඩක් තෝරන්න"}
+                  ? "ඉහත වැඩ මාතෘකාව ඇතුළත් කරන්න — නැතහොත් පහත මෑතකාලීන සාමූහික වැඩවලින් එකක් තෝරන්න"
+                  : "පහත මෑතකාලීන සාමූහික වැඩවලින් හෝ ඉහත ලැයිස්තුවෙන් වැඩක් තෝරන්න"}
               </Typography>
-            </CardContent>
-          </Card>
+            </Box>
+
+            {quickRecentWorks.length > 0 && (
+              <Box sx={{ mt: 3 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#1e293b", mb: 1.5 }}>
+                  මෑතකාලීන සාමූහික වැඩ
+                </Typography>
+                <Grid container spacing={2}>
+                  {quickRecentWorks.map((w) => {
+                    const isUnmarked = w.attendanceMarked === false
+                    const rate =
+                      w.totalExpectedMembers > 0
+                        ? ((w.totalPresentMembers / w.totalExpectedMembers) * 100).toFixed(0)
+                        : "0"
+                    return (
+                      <Grid item xs={12} sm={6} md={4} key={w._id}>
+                        <Paper
+                          variant="outlined"
+                          onClick={() => {
+                            setWorkId(w._id)
+                            loadWorkById(w._id)
+                          }}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault()
+                              setWorkId(w._id)
+                              loadWorkById(w._id)
+                            }
+                          }}
+                          sx={{
+                            p: 2,
+                            height: "100%",
+                            borderRadius: 2.5,
+                            borderColor: isUnmarked ? "#fcd34d" : "#e2e8f0",
+                            bgcolor: isUnmarked ? "#fffbeb" : "#fff",
+                            cursor: "pointer",
+                            transition: "all 0.2s ease",
+                            display: "flex",
+                            flexDirection: "column",
+                            justifyContent: "space-between",
+                            gap: 1.25,
+                            "&:hover": {
+                              borderColor: "#667eea",
+                              bgcolor: "#f8faff",
+                              transform: "translateY(-2px)",
+                              boxShadow: "0 6px 18px rgba(102, 126, 234, 0.14)",
+                            },
+                          }}
+                        >
+                          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 1 }}>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "#0f172a", lineHeight: 1.35 }}>
+                              {w.title || "මාතෘකාවක් නැත"}
+                            </Typography>
+                            {isUnmarked ? (
+                              <Chip
+                                size="small"
+                                color="warning"
+                                variant="outlined"
+                                label="පැමිණීම සටහන් කර නැත"
+                                sx={{ fontSize: "0.68rem", height: 22, flexShrink: 0 }}
+                              />
+                            ) : (
+                              <Chip
+                                size="small"
+                                label={`${rate}%`}
+                                sx={{
+                                  bgcolor: Number(rate) >= 75 ? "#dcfce7" : "#eef2ff",
+                                  color: Number(rate) >= 75 ? "#166534" : "#3730a3",
+                                  fontWeight: 700,
+                                  fontSize: "0.72rem",
+                                  height: 22,
+                                  flexShrink: 0,
+                                }}
+                              />
+                            )}
+                          </Box>
+                          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, flexWrap: "wrap" }}>
+                            <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, color: "text.secondary", fontSize: "0.82rem" }}>
+                              <CalendarIcon sx={{ fontSize: 14, color: "#667eea" }} />
+                              <span>{dayjs(w.date).format("YYYY-MM-DD")}</span>
+                            </Box>
+                            {!isUnmarked && (
+                              <Typography variant="caption" sx={{ color: "#475569", fontWeight: 600 }}>
+                                පැමිණි: {w.totalPresentMembers}/{w.totalExpectedMembers}
+                              </Typography>
+                            )}
+                          </Box>
+                        </Paper>
+                      </Grid>
+                    )
+                  })}
+                </Grid>
+              </Box>
+            )}
+          </Paper>
         )}
         <Dialog
           open={deleteDialogOpen}
