@@ -539,10 +539,23 @@ const FuneralAttendanceSheet = () => {
                                     fontStyle: isGrayedOut ? 'italic' : 'normal',
                                     color: isGrayedOut ? '#444' : '#000',
                                     overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
+                                    minWidth: 0,
                                     whiteSpace: 'nowrap'
                                   }}>
-                                    {isBlankRow ? '' : member.name}
+                                    {isBlankRow ? '' : member.nominalMemberName ? (
+                                      <>
+                                        <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                                          {member.nominalMemberName}
+                                        </Box>
+                                        <Box component="span" sx={{ fontSize: '9.5px', fontWeight: 700, color: '#333', ml: '3px', flexShrink: 0 }}>
+                                          (නාමික)
+                                        </Box>
+                                      </>
+                                    ) : (
+                                      <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        {member.name}
+                                      </Box>
+                                    )}
                                   </Box>
                                   <Box sx={{ 
                                     ...commonCellStyle,

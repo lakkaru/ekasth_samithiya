@@ -4745,7 +4745,7 @@ exports.getMembersForCommonWorkDocument = async (req, res) => {
       getExemptionSettings(),
       getAdminForYear(referenceDate.getFullYear()),
       Member.find({})
-        .select("member_id name area status statusHistory paidFreeYears roles deactivated_at dateOfDeath")
+        .select("member_id name area status statusHistory paidFreeYears roles deactivated_at dateOfDeath nominalMember")
         .sort("member_id"),
     ]);
 
@@ -4773,6 +4773,7 @@ exports.getMembersForCommonWorkDocument = async (req, res) => {
           member_id: member.member_id,
           name: '', // Keep name blank
           area: '', // Keep area blank
+          nominalMemberName: null,
           status: isDeactivated ? 'deactivated' : 'deceased',
           isDeactivated: isDeactivated,
           isDeceased: isDeceased,
@@ -4813,6 +4814,7 @@ exports.getMembersForCommonWorkDocument = async (req, res) => {
         member_id: member.member_id,
         name: member.name,
         area: member.area,
+        nominalMemberName: member.nominalMember?.name ? String(member.nominalMember.name).trim() : null,
         status: effectiveStatus || 'active',
         isDeactivated: false,
         isDeceased: false,
