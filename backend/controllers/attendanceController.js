@@ -9,7 +9,9 @@ const {
   getFineSettings,
   getExemptOfficerData,
   isMemberExempt,
+  isMemberPaidFreeForYear,
 } = require("../utils/settingsHelper");
+const { getStatusForMonth } = require("../utils/statusHelper");
 
 async function getMeetingMemberSets(referenceDate = new Date()) {
   const refDate = referenceDate instanceof Date && !Number.isNaN(referenceDate.getTime())
@@ -308,16 +310,88 @@ exports.getMeetingFines = async (req, res) => {
 //getting all meeting attendance 
 exports.getAttendance = async (req, res) => {
   try {
-    const memberIds = await getActiveMemberIds(); // Array of ObjectIds or strings
-    const meetings = await Meeting.find()
-      .select("date absents")
-      .sort({ date: 1 });
+    const [{ meetingExemptStatuses }, allAdmins, meetings, allMembers] = await Promise.all([
+      getExemptionSettings(),
+      Admin.find().lean(),
+      Meeting.find().select("date absents exemptPresents").sort({ date: 1 }).lean(),
+      Member.find({
+        $or: [
+          { deactivated_at: { $exists: false } },
+          { deactivated_at: null },
+        ],
+      })
+        .populate("dependents", "dateOfDeath")
+        .select("member_id name area status statusHistory paidFreeYears roles dateOfDeath dependents")
+        .sort("member_id")
+        .lean(),
+    ]);
 
-    const attendanceRecords = meetings.map(meeting => {
-      const attendance = memberIds.map(id => ({
-        memberId: id,
-        present: !meeting.absents.includes(id.toString()), // Assuming absents is array of strings
-      }));
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth() + 1;
+
+    // Include all active members (regular + exempt); exclude deceased members with no living dependents
+    const activeMembers = allMembers.filter((m) => {
+      if (m.dateOfDeath && new Date(m.dateOfDeath) <= now) {
+        const hasLivingDependent = (m.dependents || []).some((d) => d && !d.dateOfDeath);
+        if (!hasLivingDependent) return false;
+      }
+      return true;
+    });
+
+    const memberIds = activeMembers.map((m) => m.member_id);
+
+    const officerDataByYear = new Map();
+    const getOfficerDataForYear = (year) => {
+      if (!officerDataByYear.has(year)) {
+        const adminDoc = getAdminByYearContext(allAdmins, year);
+        officerDataByYear.set(year, getExemptOfficerData(adminDoc, meetingExemptStatuses));
+      }
+      return officerDataByYear.get(year);
+    };
+
+    const currentOfficerData = getOfficerDataForYear(currentYear);
+
+    const members = activeMembers.map((m) => {
+      const effectiveStatus = getStatusForMonth(m, currentYear, currentMonth) || m.status || "regular";
+      let exemptType = null;
+      if (meetingExemptStatuses.includes("paid-free") && isMemberPaidFreeForYear(m, currentYear)) {
+        exemptType = "paid-free";
+      } else if (effectiveStatus === "free" && meetingExemptStatuses.includes("free")) {
+        exemptType = "free";
+      } else if (effectiveStatus === "attendance-free" && meetingExemptStatuses.includes("attendance-free")) {
+        exemptType = "attendance-free";
+      } else if (isMemberExempt(m, meetingExemptStatuses, currentOfficerData, now)) {
+        exemptType = meetingExemptStatuses.includes(effectiveStatus) ? effectiveStatus : "officer";
+      }
+
+      return {
+        member_id: m.member_id,
+        name: m.name || "",
+        area: m.area || "",
+        status: effectiveStatus,
+        exemptType,
+        isExempt: Boolean(exemptType),
+      };
+    });
+
+    const attendanceRecords = meetings.map((meeting) => {
+      const meetingDate = new Date(meeting.date);
+      const officerData = getOfficerDataForYear(meetingDate.getFullYear());
+      const absentsSet = new Set((meeting.absents || []).map(String));
+      const exemptPresentsSet = new Set((meeting.exemptPresents || []).map(Number));
+
+      const attendance = activeMembers.map((m) => {
+        const exempt = isMemberExempt(m, meetingExemptStatuses, officerData, meeting.date);
+        const present = exempt
+          ? exemptPresentsSet.has(Number(m.member_id))
+          : !absentsSet.has(String(m.member_id));
+        return {
+          memberId: m.member_id,
+          present,
+          exempt,
+        };
+      });
 
       return {
         date: meeting.date,
@@ -329,6 +403,7 @@ exports.getAttendance = async (req, res) => {
       message: "Attendance data fetched successfully",
       attendanceRecords,
       memberIds,
+      members,
     });
   } catch (error) {
     console.error("Error fetching attendance:", error);
