@@ -3,7 +3,8 @@ const bcrypt = require("bcrypt");
 const Funeral = require("../models/Funeral");
 const Member = require("../models/Member");
 const Dependent = require("../models/Dependent");
-const { getFineSettings, getExemptionSettings, getExemptOfficerData, isMemberExempt } = require('../utils/settingsHelper');
+const Income = require("../models/Income");
+const { getFineSettings, getExemptionSettings, getExemptOfficerData, isMemberExempt, getExtraDonationAmount } = require('../utils/settingsHelper');
 const { getAdminForYear } = require('../utils/adminHelper');
 const { Admin } = require("../models/Admin");
 
@@ -768,6 +769,555 @@ exports.getFuneralExDueMembersByDeceasedId = async (req, res) => {
   }
 };
 
+// Helper: compute normalized coconutGiven, cashPaid, dueAmount for a member collection status
+const computeExtraDonationEntry = (entry, donationAmount, coconutPrice) => {
+  const safeDonation = Math.max(0, Number(donationAmount) || 0);
+  const safeCoconut = Math.max(0, Number(coconutPrice) || 0);
+  const status = entry?.status || "coconut_and_cash";
+  switch (status) {
+    case "coconut_and_cash":
+      return { status, coconutGiven: true, cashPaid: safeDonation, dueAmount: 0 };
+    case "cash_only":
+      return { status, coconutGiven: false, cashPaid: safeDonation + safeCoconut, dueAmount: 0 };
+    case "coconut_only":
+      return { status, coconutGiven: true, cashPaid: 0, dueAmount: safeDonation };
+    case "cash_no_coconut":
+      return { status, coconutGiven: false, cashPaid: safeDonation, dueAmount: safeCoconut };
+    case "unpaid":
+      return { status, coconutGiven: false, cashPaid: 0, dueAmount: safeDonation + safeCoconut };
+    case "custom":
+      return {
+        status,
+        coconutGiven: Boolean(entry?.coconutGiven),
+        cashPaid: Math.max(0, Number(entry?.cashPaid) || 0),
+        dueAmount: Math.max(0, Number(entry?.dueAmount) || 0),
+      };
+    default:
+      return { status: "coconut_and_cash", coconutGiven: true, cashPaid: safeDonation, dueAmount: 0 };
+  }
+};
+
+// Helper: eligible members for extra donation collection in a specific area as of a funeral date
+const getEligibleMembersForExtraDonationArea = async (area, referenceDate) => {
+  const refDate = referenceDate instanceof Date && !Number.isNaN(referenceDate.getTime())
+    ? referenceDate
+    : new Date();
+  const [{ extraDonationExemptStatuses }, adminDoc, allAreaMembers] = await Promise.all([
+    getExemptionSettings(),
+    getAdminForYear(refDate.getFullYear()),
+    Member.find({
+      area,
+      $or: [{ deactivated_at: { $exists: false } }, { deactivated_at: null }],
+    })
+      .populate("dependents", "dateOfDeath")
+      .select("member_id name area status statusHistory paidFreeYears roles dateOfDeath dependents")
+      .sort({ member_id: 1 })
+      .lean(),
+  ]);
+
+  const officerData = getExemptOfficerData(adminDoc, extraDonationExemptStatuses, area);
+  return allAreaMembers
+    .filter((m) => {
+      if (m.dateOfDeath && new Date(m.dateOfDeath) <= refDate) {
+        const hasLivingDependent = (m.dependents || []).some((d) => d && !d.dateOfDeath);
+        if (!hasLivingDependent) return false;
+      }
+      return !isMemberExempt(m, extraDonationExemptStatuses, officerData, refDate);
+    })
+    .map((m) => ({
+      member_id: m.member_id,
+      name: m.name || "",
+      area: m.area || area,
+    }));
+};
+
+// Helper: build area-by-area summaries and grand totals for a funeral's extra donation collection
+const buildExtraDonationSummaries = (funeral, allAreas) => {
+  const savedAreas = funeral?.extraDonationCollection?.areas || [];
+  const savedByArea = new Map();
+  savedAreas.forEach((a) => {
+    if (a && a.area) savedByArea.set(a.area, a);
+  });
+
+  const mergedAreas = Array.from(new Set([...(allAreas || []), ...Array.from(savedByArea.keys())])).sort();
+  let totalCoconuts = 0;
+  let totalCash = 0;
+  let totalDue = 0;
+  let recordedAreasCount = 0;
+  let totalRecordedMembers = 0;
+
+  const areaSummaries = mergedAreas.map((areaName) => {
+    const saved = savedByArea.get(areaName);
+    if (!saved) {
+      return {
+        area: areaName,
+        isRecorded: false,
+        memberCount: 0,
+        coconuts: 0,
+        cashPaid: 0,
+        dueAmount: 0,
+        updatedAt: null,
+      };
+    }
+    const membersList = saved.members || [];
+    const coconuts = membersList.reduce((s, m) => s + (m.coconutGiven ? 1 : 0), 0);
+    const cashPaid = membersList.reduce((s, m) => s + (Number(m.cashPaid) || 0), 0);
+    const dueAmount = membersList.reduce((s, m) => s + (Number(m.dueAmount) || 0), 0);
+    totalCoconuts += coconuts;
+    totalCash += cashPaid;
+    totalDue += dueAmount;
+    recordedAreasCount += 1;
+    totalRecordedMembers += membersList.length;
+
+    return {
+      area: areaName,
+      isRecorded: true,
+      memberCount: membersList.length,
+      coconuts,
+      cashPaid,
+      dueAmount,
+      updatedAt: saved.updatedAt || null,
+    };
+  });
+
+  return {
+    areaSummaries,
+    grandTotals: {
+      totalCoconuts,
+      totalCash,
+      totalDue,
+      recordedAreasCount,
+      totalAreasCount: mergedAreas.length,
+      totalRecordedMembers,
+    },
+  };
+};
+
+// Helper: keep a single Income ledger entry synced with total collected extra donation cash for a funeral
+const syncFuneralExtraDonationIncome = async (funeral) => {
+  const collection = funeral.extraDonationCollection || {};
+  const areas = collection.areas || [];
+  let totalCash = 0;
+  let totalCoconuts = 0;
+  areas.forEach((a) => {
+    (a.members || []).forEach((m) => {
+      totalCash += Number(m.cashPaid) || 0;
+      if (m.coconutGiven) totalCoconuts += 1;
+    });
+  });
+
+  const existingIncomeId = collection.incomeId || null;
+
+  if (totalCash <= 0) {
+    if (existingIncomeId) {
+      await Income.findByIdAndDelete(existingIncomeId);
+      funeral.extraDonationCollection.incomeId = null;
+    }
+    return null;
+  }
+
+  let deceasedLabel = "";
+  let memberIdLabel = "";
+  if (funeral.member_id) {
+    const memberDoc = funeral.member_id.name
+      ? funeral.member_id
+      : await Member.findById(funeral.member_id).select("member_id name dependents").lean();
+    if (memberDoc) {
+      memberIdLabel = `#${memberDoc.member_id}`;
+      if (funeral.deceased_id && String(funeral.deceased_id) !== String(memberDoc._id)) {
+        const dep = (memberDoc.dependents || []).find(
+          (d) => d && String(d._id) === String(funeral.deceased_id)
+        );
+        deceasedLabel = dep?.name || memberDoc.name || "";
+      } else {
+        deceasedLabel = memberDoc.name || "";
+      }
+    }
+  }
+
+  const description = `අවමංගල්‍ය අතිරේක ආධාර — ${deceasedLabel || "සාමාජික"} ${memberIdLabel ? `(${memberIdLabel}) ` : ""}| පොල්: ${totalCoconuts}, මුදල්: රු. ${totalCash.toLocaleString()} (ප්‍රදේශ ${areas.length})`;
+
+  if (existingIncomeId) {
+    const updated = await Income.findByIdAndUpdate(
+      existingIncomeId,
+      {
+        date: funeral.date || new Date(),
+        category: "අවමංගල්‍යයක් සඳහා අතිරේක ආධාර",
+        description,
+        amount: totalCash,
+      },
+      { new: true }
+    );
+    if (updated) return updated._id;
+  }
+
+  const created = await Income.create({
+    date: funeral.date || new Date(),
+    category: "අවමංගල්‍යයක් සඳහා අතිරේක ආධාර",
+    description,
+    amount: totalCash,
+  });
+  funeral.extraDonationCollection.incomeId = created._id;
+  return created._id;
+};
+
+// GET /funeral/extraDonationCollection/:funeralId?area=...
+exports.getFuneralExtraDonationCollection = async (req, res) => {
+  try {
+    const { funeralId } = req.params;
+    const requestedArea = req.query.area ? String(req.query.area).trim() : "";
+
+    const [funeral, defaultDonationAmount, rawAreas] = await Promise.all([
+      Funeral.findById(funeralId).populate("member_id", "member_id name area dependents").lean(),
+      getExtraDonationAmount(),
+      Member.distinct("area"),
+    ]);
+
+    if (!funeral) {
+      return res.status(404).json({ success: false, message: "අවමංගල්‍ය උත්සවය සොයා ගත නොහැක." });
+    }
+
+    const allAreas = rawAreas.filter((a) => a && a.trim() !== "").sort();
+    const collection = funeral.extraDonationCollection || {};
+    const donationAmount =
+      collection.donationAmount !== null && collection.donationAmount !== undefined
+        ? Number(collection.donationAmount)
+        : defaultDonationAmount;
+    const coconutPrice = Number(collection.coconutPrice || 0);
+    const { areaSummaries, grandTotals } = buildExtraDonationSummaries(funeral, allAreas);
+
+    let activeArea = null;
+    if (requestedArea) {
+      const eligibleMembers = await getEligibleMembersForExtraDonationArea(
+        requestedArea,
+        funeral.date ? new Date(funeral.date) : new Date()
+      );
+      const savedAreaDoc = (collection.areas || []).find((a) => a && a.area === requestedArea);
+
+      // Load any existing extraDue fines for this funeral for members in this area
+      const memberIdsToCheck = Array.from(
+        new Set([
+          ...eligibleMembers.map((m) => m.member_id),
+          ...((savedAreaDoc?.members || []).map((m) => m.member_id)),
+        ])
+      );
+      const memberFineDocs = memberIdsToCheck.length > 0
+        ? await Member.find({ member_id: { $in: memberIdsToCheck } })
+            .select("member_id name fines")
+            .lean()
+        : [];
+      const existingFineByMemberId = new Map();
+      memberFineDocs.forEach((doc) => {
+        const totalForFuneral = (doc.fines || [])
+          .filter(
+            (f) =>
+              f &&
+              f.eventType === "extraDue" &&
+              f.eventId &&
+              f.eventId.toString() === funeral._id.toString()
+          )
+          .reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
+        if (totalForFuneral > 0) {
+          existingFineByMemberId.set(doc.member_id, totalForFuneral);
+        }
+      });
+
+      const savedMembersMap = new Map();
+      (savedAreaDoc?.members || []).forEach((m) => savedMembersMap.set(m.member_id, m));
+
+      const mergedMembers = eligibleMembers.map((em) => {
+        const saved = savedMembersMap.get(em.member_id);
+        if (saved) {
+          savedMembersMap.delete(em.member_id);
+          return {
+            member_id: em.member_id,
+            name: em.name || saved.name || "",
+            status: saved.status || "coconut_and_cash",
+            coconutGiven: Boolean(saved.coconutGiven),
+            cashPaid: Number(saved.cashPaid) || 0,
+            dueAmount: Number(saved.dueAmount) || 0,
+            remarks: saved.remarks || "",
+            hasExistingFine: existingFineByMemberId.has(em.member_id),
+          };
+        }
+
+        // Preserve existing extraDue fines on unrecorded areas without discarding them
+        const existingFine = existingFineByMemberId.get(em.member_id) || 0;
+        if (existingFine > 0) {
+          if (coconutPrice > 0 && existingFine === donationAmount + coconutPrice) {
+            return {
+              member_id: em.member_id,
+              name: em.name,
+              status: "unpaid",
+              coconutGiven: false,
+              cashPaid: 0,
+              dueAmount: existingFine,
+              remarks: "",
+              hasExistingFine: true,
+            };
+          }
+          if (existingFine === donationAmount) {
+            return {
+              member_id: em.member_id,
+              name: em.name,
+              status: "coconut_only",
+              coconutGiven: true,
+              cashPaid: 0,
+              dueAmount: existingFine,
+              remarks: "",
+              hasExistingFine: true,
+            };
+          }
+          if (coconutPrice > 0 && existingFine === coconutPrice) {
+            return {
+              member_id: em.member_id,
+              name: em.name,
+              status: "cash_no_coconut",
+              coconutGiven: false,
+              cashPaid: donationAmount,
+              dueAmount: existingFine,
+              remarks: "",
+              hasExistingFine: true,
+            };
+          }
+          return {
+            member_id: em.member_id,
+            name: em.name,
+            status: "custom",
+            coconutGiven: false,
+            cashPaid: 0,
+            dueAmount: existingFine,
+            remarks: "",
+            hasExistingFine: true,
+          };
+        }
+
+        return {
+          member_id: em.member_id,
+          name: em.name,
+          status: "coconut_and_cash",
+          coconutGiven: true,
+          cashPaid: donationAmount,
+          dueAmount: 0,
+          remarks: "",
+          hasExistingFine: false,
+        };
+      });
+
+      // Keep any previously saved members that may have later changed area/status
+      savedMembersMap.forEach((saved) => {
+        mergedMembers.push({
+          member_id: saved.member_id,
+          name: saved.name || "",
+          status: saved.status || "coconut_and_cash",
+          coconutGiven: Boolean(saved.coconutGiven),
+          cashPaid: Number(saved.cashPaid) || 0,
+          dueAmount: Number(saved.dueAmount) || 0,
+          remarks: saved.remarks || "",
+          hasExistingFine: existingFineByMemberId.has(saved.member_id),
+        });
+      });
+
+      mergedMembers.sort((a, b) => a.member_id - b.member_id);
+
+      activeArea = {
+        area: requestedArea,
+        isRecorded: Boolean(savedAreaDoc),
+        updatedAt: savedAreaDoc?.updatedAt || null,
+        members: mergedMembers,
+      };
+    }
+
+    return res.status(200).json({
+      success: true,
+      funeralId: funeral._id,
+      donationAmount,
+      defaultDonationAmount,
+      coconutPrice,
+      incomeId: collection.incomeId || null,
+      allAreas,
+      areaSummaries,
+      grandTotals,
+      activeArea,
+    });
+  } catch (error) {
+    console.error("Error fetching funeral extra donation collection:", error);
+    return res.status(500).json({
+      success: false,
+      message: "අතිරේක ආධාර එකතු කිරීම් තොරතුරු ලබා ගැනීමේදී දෝෂයක් ඇති විය.",
+    });
+  }
+};
+
+// PUT /funeral/extraDonationCollection/:funeralId/area
+exports.saveAreaExtraDonationCollection = async (req, res) => {
+  try {
+    const { funeralId } = req.params;
+    const { area, donationAmount, coconutPrice, members } = req.body || {};
+
+    const cleanArea = String(area || "").trim();
+    const safeDonation = Number(donationAmount);
+    const safeCoconut = Number(coconutPrice);
+
+    if (!cleanArea) {
+      return res.status(400).json({ success: false, message: "කරුණාකර ප්‍රදේශය තෝරන්න." });
+    }
+    if (!Number.isFinite(safeDonation) || safeDonation < 0) {
+      return res.status(400).json({ success: false, message: "වලංගු අතිරේක ආධාර මුදලක් ඇතුළත් කරන්න." });
+    }
+    if (!Number.isFinite(safeCoconut) || safeCoconut < 0) {
+      return res.status(400).json({ success: false, message: "වලංගු පොල් මිලක් ඇතුළත් කරන්න." });
+    }
+    if (!Array.isArray(members)) {
+      return res.status(400).json({ success: false, message: "වලංගු සාමාජික ලැයිස්තුවක් අවශ්‍ය වේ." });
+    }
+
+    const funeral = await Funeral.findById(funeralId).populate("member_id", "member_id name area dependents");
+    if (!funeral) {
+      return res.status(404).json({ success: false, message: "අවමංගල්‍ය උත්සවය සොයා ගත නොහැක." });
+    }
+
+    const normalizedMembers = members
+      .map((m) => {
+        const memberIdNum = Number(m.member_id);
+        if (!Number.isInteger(memberIdNum) || memberIdNum <= 0) return null;
+        const computed = computeExtraDonationEntry(m, safeDonation, safeCoconut);
+        return {
+          member_id: memberIdNum,
+          name: String(m.name || "").trim(),
+          status: computed.status,
+          coconutGiven: computed.coconutGiven,
+          cashPaid: computed.cashPaid,
+          dueAmount: computed.dueAmount,
+          remarks: String(m.remarks || "").trim(),
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.member_id - b.member_id);
+
+    if (!funeral.extraDonationCollection) {
+      funeral.extraDonationCollection = {
+        donationAmount: safeDonation,
+        coconutPrice: safeCoconut,
+        incomeId: null,
+        areas: [],
+      };
+    }
+
+    funeral.extraDonationCollection.donationAmount = safeDonation;
+    funeral.extraDonationCollection.coconutPrice = safeCoconut;
+
+    const existingAreas = funeral.extraDonationCollection.areas || [];
+    const areaIdx = existingAreas.findIndex((a) => a && a.area === cleanArea);
+    const updatedAreaPayload = {
+      area: cleanArea,
+      collectedDate: new Date(),
+      updatedAt: new Date(),
+      members: normalizedMembers,
+    };
+
+    if (areaIdx !== -1) {
+      existingAreas[areaIdx] = updatedAreaPayload;
+    } else {
+      existingAreas.push(updatedAreaPayload);
+    }
+    funeral.extraDonationCollection.areas = existingAreas;
+    funeral.markModified("extraDonationCollection");
+
+    // Area-scoped sync with Member.fines (extraDue) and Funeral.extraDueMembers
+    const areaMemberIds = normalizedMembers.map((m) => m.member_id);
+    const memberDocs = areaMemberIds.length > 0
+      ? await Member.find({ member_id: { $in: areaMemberIds } })
+      : [];
+    const memberDocMap = new Map();
+    memberDocs.forEach((doc) => memberDocMap.set(doc.member_id, doc));
+
+    const dueIdsSet = new Set(
+      (funeral.extraDueMembers || []).map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0)
+    );
+
+    const fineDate = funeral.date || new Date();
+    const savePromises = [];
+
+    normalizedMembers.forEach((entry) => {
+      const mDoc = memberDocMap.get(entry.member_id);
+      if (!mDoc) return;
+
+      const matchingFineIndices = [];
+      (mDoc.fines || []).forEach((f, idx) => {
+        if (
+          f &&
+          f.eventType === "extraDue" &&
+          f.eventId &&
+          f.eventId.toString() === funeral._id.toString()
+        ) {
+          matchingFineIndices.push(idx);
+        }
+      });
+
+      if (entry.dueAmount > 0) {
+        if (matchingFineIndices.length > 0) {
+          // Update first matching fine; remove duplicates if any
+          mDoc.fines[matchingFineIndices[0]].amount = entry.dueAmount;
+          mDoc.fines[matchingFineIndices[0]].date = mDoc.fines[matchingFineIndices[0]].date || fineDate;
+          if (matchingFineIndices.length > 1) {
+            const idsToRemove = matchingFineIndices
+              .slice(1)
+              .map((i) => mDoc.fines[i]._id)
+              .filter(Boolean);
+            idsToRemove.forEach((fid) => mDoc.fines.pull({ _id: fid }));
+          }
+        } else {
+          mDoc.fines.push({
+            eventId: funeral._id,
+            eventType: "extraDue",
+            amount: entry.dueAmount,
+            date: fineDate,
+          });
+        }
+        dueIdsSet.add(entry.member_id);
+        mDoc.markModified("fines");
+        savePromises.push(mDoc.save());
+      } else if (matchingFineIndices.length > 0) {
+        const idsToRemove = matchingFineIndices
+          .map((i) => mDoc.fines[i]._id)
+          .filter(Boolean);
+        idsToRemove.forEach((fid) => mDoc.fines.pull({ _id: fid }));
+        dueIdsSet.delete(entry.member_id);
+        mDoc.markModified("fines");
+        savePromises.push(mDoc.save());
+      }
+    });
+
+    await Promise.all(savePromises);
+    funeral.extraDueMembers = Array.from(dueIdsSet).sort((a, b) => a - b);
+
+    // Sync single Income ledger record for collected cash
+    const incomeId = await syncFuneralExtraDonationIncome(funeral);
+    await funeral.save();
+
+    const rawAreas = await Member.distinct("area");
+    const allAreas = rawAreas.filter((a) => a && a.trim() !== "").sort();
+    const { areaSummaries, grandTotals } = buildExtraDonationSummaries(funeral.toObject(), allAreas);
+
+    return res.status(200).json({
+      success: true,
+      message: `${cleanArea} ප්‍රදේශයේ අතිරේක ආධාර එකතු කිරීම සාර්ථකව සුරකින ලදී.`,
+      incomeId: incomeId || null,
+      donationAmount: safeDonation,
+      coconutPrice: safeCoconut,
+      areaSummaries,
+      grandTotals,
+    });
+  } catch (error) {
+    console.error("Error saving area extra donation collection:", error);
+    return res.status(500).json({
+      success: false,
+      message: "අතිරේක ආධාර එකතු කිරීම සුරැකීමේදී දෝෂයක් ඇති විය.",
+    });
+  }
+};
+
 // Get available funerals for work attendance
 exports.getAvailableFunerals = async (req, res) => {
   try {
@@ -1167,6 +1717,9 @@ async function getFuneralDeleteBlockers(funeral, memberDoc = null, hasFineOverri
     }
     if ((funeral.extraDueMembers?.length || 0) > 0) {
       blockers.push("අතිරේක ආධාර හිඟ තොරතුරු ඇතුළත් කර ඇත");
+    }
+    if ((funeral.extraDonationCollection?.areas?.length || 0) > 0) {
+      blockers.push("අතිරේක ආධාර එකතු කිරීමේ තොරතුරු ඇතුළත් කර ඇත");
     }
 
     const hasFines =

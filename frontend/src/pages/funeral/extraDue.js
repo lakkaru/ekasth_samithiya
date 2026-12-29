@@ -2,6 +2,11 @@ import React, { useState, useRef, useEffect, useMemo } from "react"
 import Layout from "../../components/layout"
 import StickyHeadTable from "../../components/StickyHeadTable"
 import ConfirmDialog from "../../components/common/ConfirmDialog"
+import {
+  ExtraDonationAreaPanel,
+  ExtraDonationSummaryPanel,
+  computeRowAmounts,
+} from "../../components/funeral/ExtraDonationCollectionSection"
 import { groupByYear } from "../../utils/groupByYear"
 import {
   Alert,
@@ -26,6 +31,8 @@ import {
   MenuItem,
   Paper,
   Select,
+  Tab,
+  Tabs,
   TextField,
   Typography,
 } from "@mui/material"
@@ -92,6 +99,29 @@ export default function ExtraDue() {
   })
   const [savingEdit, setSavingEdit] = useState(false)
   const [editError, setEditError] = useState("")
+
+  // Tabs & Area-wise Extra Donation Collection states
+  const [activeTab, setActiveTab] = useState(0) // 0: Area Collection, 1: Summary, 2: Existing Extra Dues
+  const [allAreas, setAllAreas] = useState([])
+  const [areaSummaries, setAreaSummaries] = useState([])
+  const [grandTotals, setGrandTotals] = useState({
+    totalCoconuts: 0,
+    totalCash: 0,
+    totalDue: 0,
+    recordedAreasCount: 0,
+    totalAreasCount: 0,
+    totalRecordedMembers: 0,
+  })
+  const [incomeId, setIncomeId] = useState(null)
+  const [donationAmount, setDonationAmount] = useState("")
+  const [defaultDonationAmount, setDefaultDonationAmount] = useState(200)
+  const [coconutPrice, setCoconutPrice] = useState("")
+  const [selectedArea, setSelectedArea] = useState("")
+  const [areaRows, setAreaRows] = useState([])
+  const [isAreaRecorded, setIsAreaRecorded] = useState(false)
+  const [loadingCollection, setLoadingCollection] = useState(false)
+  const [savingArea, setSavingArea] = useState(false)
+  const [initialAreaSnapshot, setInitialAreaSnapshot] = useState("")
 
   const inputRef = useRef(null)
   const tableWrapperRef = useRef(null)
@@ -329,6 +359,21 @@ export default function ExtraDue() {
     setSearchMemberId("")
     setLockedTableHeight(0)
     setDataArray([])
+    setSelectedArea("")
+    setAreaRows([])
+    setIsAreaRecorded(false)
+    setInitialAreaSnapshot("")
+    setAreaSummaries([])
+    setGrandTotals({
+      totalCoconuts: 0,
+      totalCash: 0,
+      totalDue: 0,
+      recordedAreasCount: 0,
+      totalAreasCount: 0,
+      totalRecordedMembers: 0,
+    })
+    setIncomeId(null)
+    setActiveTab(0)
     setError("")
     setSuccess("")
   }
@@ -385,7 +430,167 @@ export default function ExtraDue() {
   useEffect(() => {
     setSearchMemberId("")
     setLockedTableHeight(0)
+    setSelectedArea("")
+    setAreaRows([])
+    setIsAreaRecorded(false)
+    setInitialAreaSnapshot("")
   }, [selectedFuneralId])
+
+  const serializeAreaSnapshot = (donAmt, cocPrice, rows) =>
+    JSON.stringify({
+      donationAmount: Number(donAmt) || 0,
+      coconutPrice: Number(cocPrice) || 0,
+      rows: (rows || []).map((r) => ({
+        member_id: r.member_id,
+        status: r.status,
+        coconutGiven: Boolean(r.coconutGiven),
+        cashPaid: Number(r.cashPaid) || 0,
+        dueAmount: Number(r.dueAmount) || 0,
+      })),
+    })
+
+  // Load collection overview (and optional active area checklist) for the selected funeral
+  const fetchCollectionData = async (funeralId, areaName = "") => {
+    if (!funeralId) return
+    setLoadingCollection(true)
+    try {
+      const qs = areaName ? `?area=${encodeURIComponent(areaName)}` : ""
+      const res = await api.get(`${baseUrl}/funeral/extraDonationCollection/${funeralId}${qs}`)
+      if (res.data?.success) {
+        const dAmt = res.data.donationAmount ?? 200
+        const cPrice = res.data.coconutPrice ?? 0
+        setDonationAmount(String(dAmt))
+        setDefaultDonationAmount(res.data.defaultDonationAmount ?? 200)
+        setCoconutPrice(String(cPrice))
+        setIncomeId(res.data.incomeId || null)
+        setAllAreas(res.data.allAreas || [])
+        setAreaSummaries(res.data.areaSummaries || [])
+        setGrandTotals(
+          res.data.grandTotals || {
+            totalCoconuts: 0,
+            totalCash: 0,
+            totalDue: 0,
+            recordedAreasCount: 0,
+            totalAreasCount: 0,
+            totalRecordedMembers: 0,
+          }
+        )
+        if (res.data.activeArea) {
+          const rows = (res.data.activeArea.members || []).map((m) => ({ ...m }))
+          setAreaRows(rows)
+          setIsAreaRecorded(Boolean(res.data.activeArea.isRecorded))
+          setInitialAreaSnapshot(serializeAreaSnapshot(dAmt, cPrice, rows))
+        }
+      }
+    } catch (err) {
+      console.error("Error loading extra donation collection:", err)
+      setError(
+        err?.response?.data?.message ||
+          "අතිරේක ආධාර එකතු කිරීම් තොරතුරු ලබා ගැනීමේදී දෝෂයක් ඇති විය"
+      )
+    } finally {
+      setLoadingCollection(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!selectedFuneralId || !isAuthenticated) return
+    fetchCollectionData(selectedFuneralId, "")
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedFuneralId, isAuthenticated])
+
+  const handleSelectArea = (areaName) => {
+    setSelectedArea(areaName)
+    setError("")
+    setSuccess("")
+    if (!areaName) {
+      setAreaRows([])
+      setIsAreaRecorded(false)
+      setInitialAreaSnapshot("")
+      return
+    }
+    fetchCollectionData(selectedFuneralId, areaName)
+  }
+
+  const handleRatesChange = (field, rawVal) => {
+    const nextDonation = field === "donationAmount" ? rawVal : donationAmount
+    const nextCoconut = field === "coconutPrice" ? rawVal : coconutPrice
+    if (field === "donationAmount") setDonationAmount(rawVal)
+    else setCoconutPrice(rawVal)
+
+    setAreaRows((prev) =>
+      prev.map((row) =>
+        row.status === "custom"
+          ? row
+          : computeRowAmounts(row, nextDonation, nextCoconut)
+      )
+    )
+  }
+
+  const handleRowChange = (memberId, patch) => {
+    setAreaRows((prev) =>
+      prev.map((row) => {
+        if (row.member_id !== memberId) return row
+        const merged = { ...row, ...patch }
+        return computeRowAmounts(merged, donationAmount, coconutPrice)
+      })
+    )
+  }
+
+  const handleMarkAllDefault = () => {
+    setAreaRows((prev) =>
+      prev.map((row) =>
+        computeRowAmounts({ ...row, status: "coconut_and_cash" }, donationAmount, coconutPrice)
+      )
+    )
+  }
+
+  const handleSaveArea = async () => {
+    if (!selectedFuneralId || !selectedArea) return
+    setSavingArea(true)
+    setError("")
+    setSuccess("")
+    try {
+      const payload = {
+        area: selectedArea,
+        donationAmount: Math.max(0, Number(donationAmount) || 0),
+        coconutPrice: Math.max(0, Number(coconutPrice) || 0),
+        members: areaRows.map((r) => ({
+          member_id: r.member_id,
+          name: r.name,
+          status: r.status,
+          coconutGiven: Boolean(r.coconutGiven),
+          cashPaid: Math.max(0, Number(r.cashPaid) || 0),
+          dueAmount: Math.max(0, Number(r.dueAmount) || 0),
+          remarks: r.remarks || "",
+        })),
+      }
+      const res = await api.put(
+        `${baseUrl}/funeral/extraDonationCollection/${selectedFuneralId}/area`,
+        payload
+      )
+      if (res.data?.success) {
+        setIncomeId(res.data.incomeId || null)
+        setAreaSummaries(res.data.areaSummaries || [])
+        if (res.data.grandTotals) setGrandTotals(res.data.grandTotals)
+        setIsAreaRecorded(true)
+        setInitialAreaSnapshot(serializeAreaSnapshot(donationAmount, coconutPrice, areaRows))
+        setSuccess(res.data.message || `${selectedArea} ප්‍රදේශයේ එකතු කිරීම සුරකින ලදී`)
+        setUpdateTrigger((prev) => !prev)
+      }
+    } catch (err) {
+      setError(
+        err?.response?.data?.message ||
+          "අතිරේක ආධාර එකතු කිරීම සුරැකීමේදී දෝෂයක් ඇති විය"
+      )
+    } finally {
+      setSavingArea(false)
+    }
+  }
+
+  const hasAreaChanges =
+    Boolean(initialAreaSnapshot) &&
+    serializeAreaSnapshot(donationAmount, coconutPrice, areaRows) !== initialAreaSnapshot
 
   useEffect(() => {
     if (!selectedFuneralId) {
@@ -907,7 +1112,27 @@ export default function ExtraDue() {
               <Divider sx={{ my: 2 }} />
 
               <Grid2 container spacing={1.5}>
-                <Grid2 size={{ xs: 6, sm: 4 }}>
+                <Grid2 size={{ xs: 6, sm: 3 }}>
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#f0fdf4", border: "1px solid #bbf7d0" }}>
+                    <Typography variant="caption" sx={{ color: "#166534", fontWeight: 600 }}>
+                      එකතු කළ පොල්
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: "#14532d", lineHeight: 1.2 }}>
+                      {Number(grandTotals.totalCoconuts || 0).toLocaleString()}
+                    </Typography>
+                  </Box>
+                </Grid2>
+                <Grid2 size={{ xs: 6, sm: 3 }}>
+                  <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#eff6ff", border: "1px solid #bfdbfe" }}>
+                    <Typography variant="caption" sx={{ color: "#1d4ed8", fontWeight: 600 }}>
+                      එකතු කළ මුදල
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: "#1e3a8a", lineHeight: 1.2 }}>
+                      රු. {Number(grandTotals.totalCash || 0).toLocaleString()}
+                    </Typography>
+                  </Box>
+                </Grid2>
+                <Grid2 size={{ xs: 6, sm: 3 }}>
                   <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#f8fafc", border: "1px solid #e2e8f0" }}>
                     <Typography variant="caption" sx={{ color: "#475569", fontWeight: 600 }}>
                       හිඟ සාමාජිකයන් ගණන
@@ -917,7 +1142,7 @@ export default function ExtraDue() {
                     </Typography>
                   </Box>
                 </Grid2>
-                <Grid2 size={{ xs: 6, sm: 4 }}>
+                <Grid2 size={{ xs: 6, sm: 3 }}>
                   <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "#fff7ed", border: "1px solid #fed7aa" }}>
                     <Typography variant="caption" sx={{ color: "#c2410c", fontWeight: 600 }}>
                       මුළු හිඟ මුදල
@@ -932,8 +1157,82 @@ export default function ExtraDue() {
           </Card>
         )}
 
+        {/* Section Tabs */}
+        {selectedFuneral && (
+          <Paper
+            elevation={0}
+            sx={{ mb: 2.5, borderRadius: 3, border: "1px solid #e2e8f0", overflow: "hidden" }}
+          >
+            <Tabs
+              value={activeTab}
+              onChange={(_, v) => {
+                setActiveTab(v)
+                setError("")
+                setSuccess("")
+              }}
+              variant="scrollable"
+              scrollButtons="auto"
+              allowScrollButtonsMobile
+            >
+              <Tab
+                value={0}
+                label={`ප්‍රදේශ අනුව එකතු කිරීම (${grandTotals.recordedAreasCount || 0}/${grandTotals.totalAreasCount || allAreas.length})`}
+                sx={{ fontWeight: 700, textTransform: "none" }}
+              />
+              <Tab
+                value={1}
+                label="සාරාංශය"
+                sx={{ fontWeight: 700, textTransform: "none" }}
+              />
+              <Tab
+                value={2}
+                label={`අතිරේක ආධාර හිඟ (${dataArray.length})`}
+                sx={{ fontWeight: 700, textTransform: "none" }}
+              />
+            </Tabs>
+          </Paper>
+        )}
+
+        {/* TAB 0: Area-wise Collection Checklist */}
+        {selectedFuneral && activeTab === 0 && (
+          <ExtraDonationAreaPanel
+            canEdit={canEditExtraDue}
+            allAreas={allAreas}
+            areaSummaries={areaSummaries}
+            selectedArea={selectedArea}
+            onSelectArea={handleSelectArea}
+            donationAmount={donationAmount}
+            defaultDonationAmount={defaultDonationAmount}
+            coconutPrice={coconutPrice}
+            onRatesChange={handleRatesChange}
+            areaRows={areaRows}
+            isAreaRecorded={isAreaRecorded}
+            loadingCollection={loadingCollection}
+            savingArea={savingArea}
+            hasAreaChanges={hasAreaChanges}
+            onRowChange={handleRowChange}
+            onMarkAllDefault={handleMarkAllDefault}
+            onSaveArea={handleSaveArea}
+          />
+        )}
+
+        {/* TAB 1: Funeral Collection Summary */}
+        {selectedFuneral && activeTab === 1 && (
+          <ExtraDonationSummaryPanel
+            areaSummaries={areaSummaries}
+            grandTotals={grandTotals}
+            incomeId={incomeId}
+            canEdit={canEditExtraDue}
+            onJumpToArea={(areaName) => {
+              setActiveTab(0)
+              handleSelectArea(areaName)
+            }}
+          />
+        )}
+
+        {/* TAB 2: Existing Extra Dues (Preserved) */}
         {/* Add Extra Due Section */}
-        {selectedFuneralId && canEditExtraDue && (
+        {activeTab === 2 && selectedFuneralId && canEditExtraDue && (
           <Card elevation={0} sx={{ mb: 3, borderRadius: 3, border: "1px solid #e2e8f0" }}>
             <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
               <Typography
@@ -1026,7 +1325,7 @@ export default function ExtraDue() {
         )}
 
         {/* Loading Dues State */}
-        {loadingDues && (
+        {activeTab === 2 && loadingDues && (
           <Card elevation={0} sx={{ borderRadius: 3, border: "1px solid #e2e8f0" }}>
             <CardContent sx={{ display: "flex", flexDirection: "column", alignItems: "center", py: 5, gap: 2 }}>
               <CircularProgress size={32} />
@@ -1038,7 +1337,7 @@ export default function ExtraDue() {
         )}
 
         {/* Extra Due Members Table */}
-        {!loadingDues && selectedFuneralId && dataArray.length > 0 && (
+        {activeTab === 2 && !loadingDues && selectedFuneralId && dataArray.length > 0 && (
           <Paper
             elevation={0}
             sx={{
@@ -1150,7 +1449,7 @@ export default function ExtraDue() {
         )}
 
         {/* No Extra Due Records for Selected Funeral */}
-        {!loadingDues && selectedDeceased && dataArray.length === 0 && (
+        {activeTab === 2 && !loadingDues && selectedDeceased && dataArray.length === 0 && (
           <Paper
             elevation={0}
             sx={{

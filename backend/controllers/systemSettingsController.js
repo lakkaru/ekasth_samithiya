@@ -5,6 +5,7 @@ const {
   DEFAULT_EXEMPTION_SETTINGS,
   DEFAULT_JOINING_FEE_SETTINGS,
   DEFAULT_PAID_FREE_ANNUAL_FEE,
+  DEFAULT_EXTRA_DONATION_AMOUNT,
   DEFAULT_LOAN_SETTINGS,
   DEFAULT_MEMBERSHIP_RULE_SETTINGS,
   normalizeJoiningFeeConfig,
@@ -12,6 +13,7 @@ const {
   getExemptionSettings: fetchCachedExemptionSettings,
   getJoiningFeeSettings: fetchCachedJoiningFeeSettings,
   getPaidFreeAnnualFee: fetchCachedPaidFreeAnnualFee,
+  getExtraDonationAmount: fetchCachedExtraDonationAmount,
 } = require("../utils/settingsHelper");
 
 const LOAN_RATE_SETTING_NAMES = ['LOAN_MONTHLY_INTEREST_RATE', 'LOAN_PENALTY_INTEREST_RATE'];
@@ -107,10 +109,33 @@ const ensureDefaultLoanRuleSettings = async () => {
   }
 };
 
+const ensureDefaultExtraDonationSetting = async () => {
+  try {
+    const anySettingCount = await SystemSettings.countDocuments();
+    if (anySettingCount === 0) return;
+    const existing = await SystemSettings.findOne({ settingName: 'EXTRA_DONATION_AMOUNT' }).lean();
+    if (existing) return;
+    const adminUser = await AdminUser.findOne({}).select('_id').lean();
+    if (adminUser) {
+      await SystemSettings.create({
+        settingName: 'EXTRA_DONATION_AMOUNT',
+        settingValue: DEFAULT_EXTRA_DONATION_AMOUNT,
+        settingType: 'financial',
+        description: 'අවමංගල්‍ය අතිරේක ආධාර මුදල (සාමාජිකයෙකුට)',
+        updatedBy: adminUser._id,
+      });
+      clearSettingCache('EXTRA_DONATION_AMOUNT');
+    }
+  } catch (err) {
+    console.error("Error auto-seeding EXTRA_DONATION_AMOUNT:", err);
+  }
+};
+
 // Get all system settings
 exports.getAllSettings = async (req, res) => {
   try {
     await ensureDefaultLoanRuleSettings();
+    await ensureDefaultExtraDonationSetting();
     const settings = await SystemSettings.find()
       .sort({ settingType: 1, settingName: 1 });
     
@@ -330,6 +355,13 @@ exports.initializeDefaultSettings = async (req, res) => {
         settingValue: DEFAULT_PAID_FREE_ANNUAL_FEE,
         settingType: 'financial',
         description: 'මුදල් ගෙවීම මගින් වාර්ෂික නිදහස් ගාස්තුව (වසරකට)',
+        updatedBy: userId
+      },
+      {
+        settingName: 'EXTRA_DONATION_AMOUNT',
+        settingValue: DEFAULT_EXTRA_DONATION_AMOUNT,
+        settingType: 'financial',
+        description: 'අවමංගල්‍ය අතිරේක ආධාර මුදල (සාමාජිකයෙකුට)',
         updatedBy: userId
       },
       {
@@ -579,6 +611,23 @@ exports.getPaidFreeSettings = async (req, res) => {
     res.status(500).json({
       success: false,
       message: "වාර්ෂික නිදහස් ගාස්තු සැකසුම ලබා ගැනීමේදී දෝෂයක් ඇති විය",
+    });
+  }
+};
+
+// Get default extra donation amount setting (accessible to all authenticated users)
+exports.getExtraDonationSettings = async (req, res) => {
+  try {
+    const extraDonationAmount = await fetchCachedExtraDonationAmount();
+    res.status(200).json({
+      success: true,
+      extraDonationAmount,
+    });
+  } catch (error) {
+    console.error("Error getting extra donation settings:", error);
+    res.status(500).json({
+      success: false,
+      message: "අතිරේක ආධාර මුදල් සැකසුම ලබා ගැනීමේදී දෝෂයක් ඇති විය",
     });
   }
 };

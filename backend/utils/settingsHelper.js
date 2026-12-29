@@ -110,6 +110,7 @@ const JOINING_FEE_SETTING_MAP = {
 };
 
 const DEFAULT_PAID_FREE_ANNUAL_FEE = 15000;
+const DEFAULT_EXTRA_DONATION_AMOUNT = 200;
 
 const DEFAULT_LOAN_SETTINGS = {
   LOAN_MONTHLY_INTEREST_RATE: 3, // percent per month (3% -> 0.03)
@@ -323,6 +324,13 @@ const getPaidFreeAnnualFee = async () => {
   const raw = await getSettingValue('PAID_FREE_ANNUAL_FEE', null, DEFAULT_PAID_FREE_ANNUAL_FEE);
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_PAID_FREE_ANNUAL_FEE;
+};
+
+// Resolve configured default extra donation cash amount per member for a funeral
+const getExtraDonationAmount = async () => {
+  const raw = await getSettingValue('EXTRA_DONATION_AMOUNT', null, DEFAULT_EXTRA_DONATION_AMOUNT);
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_EXTRA_DONATION_AMOUNT;
 };
 
 // Check whether a member has paid-free coverage for a given calendar year
@@ -1282,6 +1290,7 @@ module.exports = {
   DEFAULT_EXEMPTION_SETTINGS,
   DEFAULT_JOINING_FEE_SETTINGS,
   DEFAULT_PAID_FREE_ANNUAL_FEE,
+  DEFAULT_EXTRA_DONATION_AMOUNT,
   DEFAULT_LOAN_SETTINGS,
   DEFAULT_MEMBERSHIP_RULE_SETTINGS,
   JOINING_FEE_SETTING_MAP,
@@ -1296,6 +1305,7 @@ module.exports = {
   isMemberExempt,
   getJoiningFeeSettings,
   getPaidFreeAnnualFee,
+  getExtraDonationAmount,
   getLoanSettings,
   getMembershipRuleSettings,
   evaluateMembershipStanding,

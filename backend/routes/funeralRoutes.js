@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 const authMiddleware = require("../middleware/authMiddleware");
 
-const {getLastAssignmentInfo, createFuneral, updateFuneralAssignments, getFuneralByDeceasedId, deleteFuneralByDeceasedId, safeRemoveDeath, updateDeathAndFuneralDate, updateFuneralAbsents, getFuneralFines, updateMemberExtraDueFines, editMemberExtraDueFine, getFuneralExDueMembersByDeceasedId, getAvailableFunerals, getFuneralById, updateWorkAttendance, getFuneralWorkFineAmounts} = require("../controllers/funeralController");
+const {getLastAssignmentInfo, createFuneral, updateFuneralAssignments, getFuneralByDeceasedId, deleteFuneralByDeceasedId, safeRemoveDeath, updateDeathAndFuneralDate, updateFuneralAbsents, getFuneralFines, updateMemberExtraDueFines, editMemberExtraDueFine, getFuneralExDueMembersByDeceasedId, getFuneralExtraDonationCollection, saveAreaExtraDonationCollection, getAvailableFunerals, getFuneralById, updateWorkAttendance, getFuneralWorkFineAmounts} = require("../controllers/funeralController");
 
 
 router.get("/getLastAssignmentInfo",  authMiddleware(['vice-secretary']), getLastAssignmentInfo);
@@ -17,6 +17,8 @@ router.get("/getFuneralFines/:funeral_id",  authMiddleware(['vice-secretary', 't
 router.post("/updateMemberExtraDueFines",  authMiddleware(['vice-secretary', 'treasurer']), updateMemberExtraDueFines);
 router.put("/updateExtraDueFine", authMiddleware(['vice-secretary', 'treasurer']), editMemberExtraDueFine);
 router.get("/getFuneralExDueMembersByDeceasedId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralExDueMembersByDeceasedId);
+router.get("/extraDonationCollection/:funeralId", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralExtraDonationCollection);
+router.put("/extraDonationCollection/:funeralId/area", authMiddleware(['vice-secretary', 'treasurer']), saveAreaExtraDonationCollection);
 router.get("/getAvailableFunerals",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getAvailableFunerals);
 router.get("/getFuneralById/:funeralId",  authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman']), getFuneralById);
 router.post("/updateWorkAttendance",  authMiddleware(['vice-secretary']), updateWorkAttendance);

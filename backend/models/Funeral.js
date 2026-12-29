@@ -61,6 +61,44 @@ const FuneralSchema = new mongoose.Schema(
       type: Array,
       default: []
     },
+    extraDonationCollection: {
+      donationAmount: { type: Number, default: null },
+      coconutPrice: { type: Number, default: 0 },
+      incomeId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Income",
+        default: null,
+      },
+      areas: [
+        {
+          area: { type: String, required: true },
+          collectedDate: { type: Date, default: null },
+          updatedAt: { type: Date, default: Date.now },
+          members: [
+            {
+              member_id: { type: Number, required: true },
+              name: { type: String, default: "" },
+              status: {
+                type: String,
+                enum: [
+                  "coconut_and_cash",
+                  "cash_only",
+                  "coconut_only",
+                  "cash_no_coconut",
+                  "unpaid",
+                  "custom",
+                ],
+                default: "coconut_and_cash",
+              },
+              coconutGiven: { type: Boolean, default: true },
+              cashPaid: { type: Number, default: 0, min: 0 },
+              dueAmount: { type: Number, default: 0, min: 0 },
+              remarks: { type: String, default: "" },
+            },
+          ],
+        },
+      ],
+    },
     skipAttendanceFines: {
       type: Boolean,
       default: false
