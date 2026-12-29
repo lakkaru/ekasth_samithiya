@@ -39,21 +39,29 @@ export default function WelcomeMessage({memberName = "සාමාජික", me
         elevation={2}
         sx={{
           width: "100%",
-          maxWidth: "var(--size-content)",
-          margin: "0 auto",
-          padding: "8px 16px",
           background: 'linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%)',
           borderRadius: 0,
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          minHeight: 48,
         }}
       >
+        <Box
+          sx={{
+            width: "100%",
+            maxWidth: "var(--size-content)",
+            mx: "auto",
+            px: { xs: 1.5, sm: 2, md: 3 },
+            py: 1,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 1,
+            minHeight: 48,
+          }}
+        >
         {isAuthenticated && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <Avatar sx={{ width: 28, height: 28, bgcolor: '#667eea', fontSize: '0.75rem' }}>
-              {memberName.charAt(0).toUpperCase()}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
+            <Avatar sx={{ width: 28, height: 28, bgcolor: '#667eea', fontSize: '0.75rem', flexShrink: 0 }}>
+              {(memberName || "").charAt(0).toUpperCase()}
             </Avatar>
             <Typography 
               variant="body2" 
@@ -85,6 +93,7 @@ export default function WelcomeMessage({memberName = "සාමාජික", me
             fontWeight: 'bold'
           }}
         />
+        </Box>
       </Paper>
   )
 }

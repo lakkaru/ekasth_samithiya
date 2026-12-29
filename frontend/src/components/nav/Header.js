@@ -19,17 +19,8 @@ import {
 } from "@mui/material"
 import {
   Menu as MenuIcon,
-  // Person as PersonIcon,
+  Close as CloseIcon,
   AccountBalance as AccountBalanceIcon,
-  // Groups as GroupsIcon,
-  // Payment as PaymentIcon,
-  // MonetizationOn as MonetizationOnIcon,
-  // Assessment as AssessmentIcon,
-  // Settings as SettingsIcon,
-  // Logout as LogoutIcon,
-  // Home as HomeIcon,
-  // Edit as EditIcon,
-  // ExpandMore as ExpandMoreIcon,
 } from "@mui/icons-material"
 import { navigate } from "gatsby"
 import loadable from "@loadable/component"
@@ -124,6 +115,7 @@ const Header = ({ siteTitle }) => {
     setMemberName("")
     setMemberId("")
     setHasLoan(false)
+    setMobileMenuOpen(false)
     
     // Dispatch logout event to clear cached data
     if (typeof window !== "undefined") {
@@ -181,92 +173,98 @@ const Header = ({ siteTitle }) => {
     >
       <header>
         <AuthComponent onAuthStateChange={handleAuthStateChange} />
-        <Box
+        <AppBar
+          position="static"
           sx={{
-            flexGrow: 1,
-            maxWidth: "var(--size-content)",
-            margin: "0 auto",
+            position: "relative",
             width: "100%",
+            background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+            boxShadow: "0 4px 20px rgba(102, 126, 234, 0.3)",
           }}
         >
-          <AppBar
-            position="static"
+          <Toolbar
             sx={{
-              background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
-              boxShadow: "0 4px 20px rgba(102, 126, 234, 0.3)",
+              width: "100%",
+              maxWidth: "var(--size-content)",
+              mx: "auto",
+              minHeight: { xs: 56, sm: 64 },
+              px: { xs: 1.5, sm: 2, md: 3 },
+              py: { xs: 0.5, lg: 0.75 },
+              gap: { xs: 1, lg: 1.5 },
             }}
           >
-            <Toolbar sx={{ minHeight: { xs: 56, sm: 64 } }}>
-              <Box sx={{ display: "flex", alignItems: "center", flexGrow: 1 }}>
-                <Avatar
-                  sx={{
-                    bgcolor: "white",
-                    color: "#667eea",
-                    mr: 2,
-                    width: { xs: 32, sm: 40 },
-                    height: { xs: 32, sm: 40 },
-                  }}
-                >
-                  <AccountBalanceIcon
-                    sx={{
-                      fontSize: { xs: "1.25rem", sm: "1.5rem" },
-                    }}
-                  />
-                </Avatar>
-                <Typography
-                  variant="h6"
-                  sx={{
-                    flexGrow: 1,
-                    cursor: "pointer",
-                    fontWeight: "bold",
-                    fontSize: { xs: "1rem", sm: "1.25rem" },
-                    color: "white",
-                    textShadow: "0 2px 4px rgba(0,0,0,0.2)",
-                  }}
-                  onClick={() => navigate("/")}
-                >
-                  {siteTitle}
-                </Typography>
-              </Box>
-
-              {/* Mobile Menu Button */}
-              <IconButton
-                color="inherit"
+            <Box sx={{ display: "flex", alignItems: "center", flexGrow: 1, minWidth: 0 }}>
+              <Avatar
                 sx={{
-                  display: { xs: "block", sm: "none" },
-                  bgcolor: "rgba(255,255,255,0.1)",
-                  "&:hover": { bgcolor: "rgba(255,255,255,0.2)" },
+                  bgcolor: "white",
+                  color: "#667eea",
+                  flexShrink: 0,
+                  mr: { xs: 1, sm: 1.5 },
+                  width: { xs: 32, sm: 38 },
+                  height: { xs: 32, sm: 38 },
                 }}
-                onClick={handleMobileMenuToggle}
               >
-                <MenuIcon />
-              </IconButton>
-
-              {/* Desktop Buttons */}
-              <DesktopButtons 
-                isAuthenticated={isAuthenticated}
-                roles={roles}
-                memberName={memberName}
-                memberId={memberId}
-                hasLoan={hasLoan}
-                handleLogout={handleLogout} 
-              />
-
-              {/* Mobile Menu */}
-              {mobileMenuOpen && (
-                <MobileMenuButtons 
-                  isAuthenticated={isAuthenticated}
-                  roles={roles}
-                  memberName={memberName}
-                  memberId={memberId}
-                  hasLoan={hasLoan}
-                  handleLogout={handleLogout}
-                  handleMobileNavigate={handleMobileNavigate}
+                <AccountBalanceIcon
+                  sx={{
+                    fontSize: { xs: "1.2rem", sm: "1.4rem" },
+                  }}
                 />
-              )}
-            </Toolbar>
-          </AppBar>
-        </Box>
+              </Avatar>
+              <Typography
+                variant="h6"
+                noWrap
+                sx={{
+                  cursor: "pointer",
+                  fontWeight: "bold",
+                  fontSize: { xs: "0.95rem", sm: "1.1rem", md: "1.2rem" },
+                  color: "white",
+                  textShadow: "0 2px 4px rgba(0,0,0,0.2)",
+                }}
+                onClick={() => navigate("/")}
+              >
+                {siteTitle}
+              </Typography>
+            </Box>
+
+            {/* Mobile & Tablet Menu Button */}
+            <IconButton
+              color="inherit"
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              sx={{
+                display: { xs: "inline-flex", lg: "none" },
+                flexShrink: 0,
+                bgcolor: "rgba(255,255,255,0.1)",
+                "&:hover": { bgcolor: "rgba(255,255,255,0.2)" },
+              }}
+              onClick={handleMobileMenuToggle}
+            >
+              {mobileMenuOpen ? <CloseIcon /> : <MenuIcon />}
+            </IconButton>
+
+            {/* Desktop Buttons */}
+            <DesktopButtons 
+              isAuthenticated={isAuthenticated}
+              roles={roles}
+              memberName={memberName}
+              memberId={memberId}
+              hasLoan={hasLoan}
+              handleLogout={handleLogout} 
+            />
+          </Toolbar>
+
+          {/* Mobile & Tablet Menu */}
+          {mobileMenuOpen && (
+            <MobileMenuButtons 
+              isAuthenticated={isAuthenticated}
+              roles={roles}
+              memberName={memberName}
+              memberId={memberId}
+              hasLoan={hasLoan}
+              handleLogout={handleLogout}
+              handleMobileNavigate={handleMobileNavigate}
+            />
+          )}
+        </AppBar>
         <WelcomeMessage
           memberName={memberName}
           memberId={memberId}

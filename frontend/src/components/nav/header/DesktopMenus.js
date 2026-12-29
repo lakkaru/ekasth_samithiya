@@ -30,7 +30,27 @@ export default function DesktopButtons({
   const hasLoanAccess = isLoanTreasurer || isTreasurer
 
   return (
-    <Box sx={{ display: { xs: "none", sm: "flex" }, gap: 1 }}>
+    <Box
+      sx={{
+        display: { xs: "none", lg: "flex" },
+        alignItems: "center",
+        justifyContent: "flex-end",
+        flexWrap: "wrap",
+        gap: { lg: 0.75, xl: 1 },
+        minWidth: 0,
+        "& .MuiButton-root": {
+          whiteSpace: "nowrap",
+          flexShrink: 0,
+          px: { lg: 1.25, xl: 1.75 },
+          py: 0.6,
+          fontSize: { lg: "0.85rem", xl: "0.9rem" },
+          minWidth: "auto",
+        },
+        "& .MuiDivider-vertical": {
+          mx: { lg: 0.75, xl: 1.5 },
+        },
+      }}
+    >
       {isAuthenticated && (
         <>
           {/* For Super Admin, show Information Menu before Admin Panel */}

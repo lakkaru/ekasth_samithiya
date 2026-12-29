@@ -50,7 +50,7 @@ const UserAccountMenu = ({ memberName, hasLoan, handleLogout }) => {
             mr: 1,
           }}
         >
-          {memberName.charAt(0).toUpperCase()}
+          {(memberName || "").charAt(0).toUpperCase()}
         </Avatar>
         මගේ ගිණුම
       </Button>
@@ -58,7 +58,8 @@ const UserAccountMenu = ({ memberName, hasLoan, handleLogout }) => {
         anchorEl={memberAnchorEl}
         open={Boolean(memberAnchorEl)}
         onClose={handleMemberMenuClose}
-        anchorOrigin={{ horizontal: "left", vertical: "bottom" }}
+        anchorOrigin={{ horizontal: "right", vertical: "bottom" }}
+        transformOrigin={{ horizontal: "right", vertical: "top" }}
         PaperProps={{
           sx: {
             mt: 1,

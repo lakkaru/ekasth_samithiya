@@ -61,7 +61,7 @@ export default function MobileMenuButtons({
                   background: 'linear-gradient(135deg, #ffffff 0%, #f8f9fa 100%)',
                   boxShadow: '0 8px 25px rgba(0,0,0,0.2)',
                   zIndex: 1000,
-                  display: { xs: "block", sm: "none" },
+                  display: { xs: "block", lg: "none" },
                   borderRadius: 0,
                   borderTop: '3px solid #667eea',
                   borderBottom: '1px solid rgba(0,0,0,0.1)',
@@ -70,7 +70,7 @@ export default function MobileMenuButtons({
                 }}
               >
                 {isAuthenticated && (
-                  <Box sx={{ p: 2 }}>
+                  <Box sx={{ p: 2, maxWidth: 720, mx: 'auto' }}>
                     {/* User Info Header */}
                     <Box sx={{ 
                       display: 'flex', 
@@ -83,7 +83,7 @@ export default function MobileMenuButtons({
                       color: 'white'
                     }}>
                       <Avatar sx={{ width: 32, height: 32, bgcolor: 'white', color: '#667eea', fontSize: '0.875rem' }}>
-                        {memberName.charAt(0).toUpperCase()}
+                        {(memberName || "").charAt(0).toUpperCase()}
                       </Avatar>
                       <Box>
                         <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
