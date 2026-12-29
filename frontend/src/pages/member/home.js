@@ -61,6 +61,11 @@ const MemberHomePage = () => {
   const [error, setError] = useState("")
 
   useEffect(() => {
+    if (typeof window === "undefined" || !localStorage.getItem("authToken")) {
+      navigate("/login/user-login", { replace: true })
+      return
+    }
+
     // If memberData is available in context, use it
     if (memberData) {
       setLoading(false)
@@ -134,6 +139,9 @@ const MemberHomePage = () => {
   }
 
   if (!memberData) {
+    if (typeof window !== "undefined" && !localStorage.getItem("authToken")) {
+      return null
+    }
     return (
       <Layout>
         <Container maxWidth="lg" sx={{ padding: "40px 20px", textAlign: "center" }}>

@@ -22,6 +22,7 @@ import {
   History as HistoryIcon
 } from "@mui/icons-material"
 
+import { navigate } from "gatsby"
 import api from "../../utils/api"
 import { useMember } from "../../context/MemberContext"
 const baseUrl = process.env.GATSBY_API_BASE_URL
@@ -124,6 +125,11 @@ export default function Payments() {
 
   // console.log("groupedPayments :", groupedPayments)
   useEffect(() => {
+    if (typeof window === "undefined" || !localStorage.getItem("authToken")) {
+      navigate("/login/user-login", { replace: true })
+      return
+    }
+
     // If memberData is available in context, use it and set loading to false
     if (memberData) {
       setMemberInfo(memberData)
@@ -214,6 +220,9 @@ export default function Payments() {
   }
 
   if (!memberInfo) {
+    if (typeof window !== "undefined" && !localStorage.getItem("authToken")) {
+      return null
+    }
     return (
       <Layout>
         <Container maxWidth="lg" sx={{ padding: "40px 20px", textAlign: "center" }}>

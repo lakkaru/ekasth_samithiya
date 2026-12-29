@@ -32,6 +32,8 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+let isShowingSessionExpiredNotice = false;
+
 // Add response interceptor to handle authentication errors
 api.interceptors.response.use(
   (response) => {
@@ -40,37 +42,53 @@ api.interceptors.response.use(
   (error) => {
     // Check if it's an authentication error
     if (error.response && error.response.status === 401) {
-      // 401 means token expired or invalid - logout and redirect
-      localStorage.removeItem("authToken");
-      
-      // Dispatch logout event to clear component states
-      if (typeof window !== "undefined") {
+      const hadAuthHeader = Boolean(
+        error.config?.headers?.Authorization || error.config?.headers?.authorization
+      );
+      const hasStoredToken =
+        typeof window !== "undefined" && Boolean(localStorage.getItem("authToken"));
+      const isOnLoginPage =
+        typeof window !== "undefined" && window.location.pathname.startsWith("/login");
+
+      // Only treat as an expired session if a logged-in request failed while not manually logging out
+      if (hadAuthHeader && hasStoredToken && !isOnLoginPage) {
+        // 401 means token expired or invalid - logout and redirect
+        localStorage.removeItem("authToken");
+
+        // Dispatch logout event to clear component states
         window.dispatchEvent(new CustomEvent('userLoggedOut'));
-        
-        // Show a brief message before redirecting
-        const notification = document.createElement("div");
-        notification.innerHTML = "ඔබගේ ප්‍රවේශ කාලය අවසන් වී ඇත. ප්‍රවේශ පිටුවට හරවා යමින්...";
-        notification.style.cssText = `
-          position: fixed;
-          top: 20px;
-          right: 20px;
-          background-color: #ff9800;
-          color: white;
-          padding: 16px;
-          border-radius: 8px;
-          font-family: Arial, sans-serif;
-          font-size: 14px;
-          z-index: 10000;
-          box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-          max-width: 300px;
-        `;
-        document.body.appendChild(notification);
-        
-        // Redirect after a short delay
-        setTimeout(() => {
-          document.body.removeChild(notification);
-          navigate("/login/user-login");
-        }, 2000);
+
+        if (!isShowingSessionExpiredNotice) {
+          isShowingSessionExpiredNotice = true;
+
+          // Show a brief message before redirecting
+          const notification = document.createElement("div");
+          notification.innerHTML = "ඔබගේ ප්‍රවේශ කාලය අවසන් වී ඇත. ප්‍රවේශ පිටුවට හරවා යමින්...";
+          notification.style.cssText = `
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background-color: #ff9800;
+            color: white;
+            padding: 16px;
+            border-radius: 8px;
+            font-family: Arial, sans-serif;
+            font-size: 14px;
+            z-index: 10000;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            max-width: 300px;
+          `;
+          document.body.appendChild(notification);
+
+          // Redirect after a short delay
+          setTimeout(() => {
+            if (notification.parentNode) {
+              notification.parentNode.removeChild(notification);
+            }
+            isShowingSessionExpiredNotice = false;
+            navigate("/login/user-login");
+          }, 2000);
+        }
       }
     } else if (error.response && error.response.status === 403) {
       // 403 means user is authenticated but doesn't have permission

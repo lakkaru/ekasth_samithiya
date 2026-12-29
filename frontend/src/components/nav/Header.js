@@ -120,9 +120,10 @@ const Header = ({ siteTitle }) => {
     // Dispatch logout event to clear cached data
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent('userLoggedOut'))
+      window.location.replace("/login/user-login")
+    } else {
+      navigate("/login/user-login", { replace: true })
     }
-    
-    navigate("/login/user-login")
   }
 
   const handleMobileMenuToggle = () => {
