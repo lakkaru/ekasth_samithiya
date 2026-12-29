@@ -4,6 +4,7 @@
 const jwt = require("jsonwebtoken"); // For decoding and verifying JWT tokens
 const bcrypt = require("bcrypt");
 const Member = require("../models/Member"); // Import the Member model
+const { getDisplayMemberName, isNominalDisplayMember } = require("../utils/memberNameHelper");
 const Dependant = require("../models/Dependent"); // Import the Member model
 const { Admin, AdminUser } = require("../models/Admin");
 const Loan = require("../models/Loan");
@@ -1737,7 +1738,7 @@ exports.getMemberDueById = async (req, res) => {
     const member = await Member.findOne({ member_id: member_id })
       .populate("dependents", "dateOfDeath")
       .select(
-        "_id member_id name due2023 fines siblingsCount siblingsHistory status statusHistory paidFreeYears roles joined_date deactivated_at dateOfDeath dependents"
+        "_id member_id name due2023 fines siblingsCount siblingsHistory status statusHistory paidFreeYears roles joined_date deactivated_at dateOfDeath nominalMember dependents"
       );
     if (!member) {
       return res.status(404).json({ error: "Member not found." });
@@ -1828,8 +1829,14 @@ exports.getMemberDueById = async (req, res) => {
     const membershipDue = membershipCharge - totalMembershipPayments;
 
     // Respond with member details
+    const memberObj = member.toObject ? member.toObject() : member;
     res.status(200).json({
-      member,
+      member: {
+        ...memberObj,
+        name: getDisplayMemberName(memberObj),
+        originalName: memberObj.name,
+        isNominalMember: isNominalDisplayMember(memberObj),
+      },
       totalDue,
       membershipDue,
     });
@@ -4894,7 +4901,7 @@ exports.getAllMembersDue = async (req, res) => {
         })
             .sort({ member_id: 1 })
             .populate('dependents', 'dateOfDeath')
-            .select('_id member_id name siblingsCount siblingsHistory due2023 fines status statusHistory paidFreeYears roles joined_date deactivated_at dateOfDeath dependents meetingAbsents joiningFee')
+            .select('_id member_id name siblingsCount siblingsHistory due2023 fines status statusHistory paidFreeYears roles joined_date deactivated_at dateOfDeath nominalMember dependents meetingAbsents joiningFee')
             .lean();
 
         const memberObjectIds = activeMembers.map((m) => m._id);
@@ -5145,7 +5152,9 @@ exports.getAllMembersDue = async (req, res) => {
 
             return {
                 member_id: member.member_id,
-                name: member.name,
+                name: getDisplayMemberName(member, { withSuffix: true }),
+                originalName: member.name,
+                isNominalMember: isNominalDisplayMember(member),
                 membershipDue: currentMembershipDue,
                 fineDue: currentFineDue,
                 dueWithoutLoan,

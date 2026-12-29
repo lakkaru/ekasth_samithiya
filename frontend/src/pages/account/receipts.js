@@ -523,9 +523,11 @@ export default function Receipts() {
       .filter(p => {
         const idStr = String(p.memberId ?? p.member_Id ?? "").trim()
         const nameStr = String(p.name || "").toLowerCase()
+        const origNameStr = String(p.originalName || "").toLowerCase()
         return (
           idStr.includes(searchTerm) ||
-          (Number.isNaN(Number(searchTerm)) && nameStr.includes(lower))
+          (Number.isNaN(Number(searchTerm)) &&
+            (nameStr.includes(lower) || origNameStr.includes(lower)))
         )
       })
       .sort((a, b) => {
@@ -1055,13 +1057,24 @@ export default function Receipts() {
                     gap: 1.5,
                   }}
                 >
-                  <Typography
-                    variant="body2"
-                    sx={{ fontWeight: 700, color: "#0c4a6e" }}
-                  >
-                    #{memberData.member.member_id} — {memberData.member.name}
-                    {memberData.member.area ? ` (${memberData.member.area})` : ""}
-                  </Typography>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
+                    <Typography
+                      variant="body2"
+                      sx={{ fontWeight: 700, color: "#0c4a6e" }}
+                    >
+                      #{memberData.member.member_id} — {memberData.member.name}
+                      {memberData.member.area ? ` (${memberData.member.area})` : ""}
+                    </Typography>
+                    {memberData.member.isNominalMember && (
+                      <Chip
+                        label="නාමික"
+                        size="small"
+                        color="secondary"
+                        variant="outlined"
+                        sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600, bgcolor: "#fff" }}
+                      />
+                    )}
+                  </Box>
                   <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
                     <Chip
                       size="small"
@@ -1452,10 +1465,21 @@ export default function Receipts() {
                       gap: 1.5,
                     }}
                   >
-                    <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                      #{memberSearchResult.member.member_id} —{" "}
-                      {memberSearchResult.member.name}
-                    </Typography>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
+                      <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                        #{memberSearchResult.member.member_id} —{" "}
+                        {memberSearchResult.member.name}
+                      </Typography>
+                      {memberSearchResult.member.isNominalMember && (
+                        <Chip
+                          label="නාමික"
+                          size="small"
+                          color="secondary"
+                          variant="outlined"
+                          sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600 }}
+                        />
+                      )}
+                    </Box>
                     <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
                       <Chip
                         size="small"
@@ -1831,7 +1855,18 @@ export default function Receipts() {
                                 />
                               </TableCell>
                               <TableCell sx={{ fontWeight: 500 }}>
-                                {payment.name}
+                                <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
+                                  <span>{payment.name}</span>
+                                  {payment.isNominalMember && (
+                                    <Chip
+                                      label="නාමික"
+                                      size="small"
+                                      color="secondary"
+                                      variant="outlined"
+                                      sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600 }}
+                                    />
+                                  )}
+                                </Box>
                               </TableCell>
                               <TableCell align="right">
                                 {fmtAmount(memVal)}

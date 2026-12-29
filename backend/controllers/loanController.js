@@ -13,6 +13,7 @@ const {
   findLoanOverdueBan,
 } = require("../utils/settingsHelper");
 const { buildMemberAllInfo } = require("./memberController");
+const { getDisplayMemberName } = require("../utils/memberNameHelper");
 
 //create a loan
 exports.createLoan = async (req, res) => {
@@ -133,9 +134,9 @@ exports.getActiveLoans = async (req, res) => {
       Loan.find({
         loanRemainingAmount: { $gt: 0 },
       })
-        .populate("memberId", "name member_id")
-        .populate("guarantor1Id", "name member_id")
-        .populate("guarantor2Id", "name member_id")
+        .populate("memberId", "name member_id dateOfDeath nominalMember")
+        .populate("guarantor1Id", "name member_id dateOfDeath nominalMember")
+        .populate("guarantor2Id", "name member_id dateOfDeath nominalMember")
         .sort({ loanNumber: 1 }),
       getMembershipRuleSettings(),
     ]);
@@ -156,6 +157,15 @@ exports.getActiveLoans = async (req, res) => {
           now
         );
         const plainLoan = loan.toObject();
+        if (plainLoan.memberId) {
+          plainLoan.memberId.name = getDisplayMemberName(plainLoan.memberId, { withSuffix: true });
+        }
+        if (plainLoan.guarantor1Id) {
+          plainLoan.guarantor1Id.name = getDisplayMemberName(plainLoan.guarantor1Id, { withSuffix: true });
+        }
+        if (plainLoan.guarantor2Id) {
+          plainLoan.guarantor2Id.name = getDisplayMemberName(plainLoan.guarantor2Id, { withSuffix: true });
+        }
         const loanSuspension = evaluateLoanSuspension({
           loan: plainLoan,
           unpaidInterestMonths: unpaidDuration,

@@ -6,6 +6,7 @@ const Dependent = require("../models/Dependent");
 const Income = require("../models/Income");
 const { getFineSettings, getExemptionSettings, getExemptOfficerData, isMemberExempt, getExtraDonationAmount } = require('../utils/settingsHelper');
 const { getAdminForYear } = require('../utils/adminHelper');
+const { getDisplayMemberName } = require('../utils/memberNameHelper');
 const { Admin } = require("../models/Admin");
 
 //getLast cemetery Assignment member and removed members for next duty assignments
@@ -728,7 +729,7 @@ exports.getFuneralExDueMembersByDeceasedId = async (req, res) => {
       extraDueMembers.map(async (memberId) => {
         const extraDueMember = await Member.findOne({
           member_id: memberId,
-        }).select("-_id member_id name fines");
+        }).select("-_id member_id name fines dateOfDeath nominalMember");
 
         if (!extraDueMember) return null; // Handle case where the member is not found
         // Filter fines to only include those that match the eventId
@@ -737,17 +738,13 @@ exports.getFuneralExDueMembersByDeceasedId = async (req, res) => {
         );
         return {
           member_id: extraDueMember.member_id,
-          name: extraDueMember.name,
+          name: getDisplayMemberName(extraDueMember, { withSuffix: true }),
           fines: filteredFines, // Only matching fines
         };
       })
     );
-    // Remove any null values if some members were not found
-    // const filteredExtraDueMembers = extraDueMembers.filter(
-    //   (member) => member !== null
-    // );
     //structured dues for a member on selected deceased
-    const mappedExtraDues = extraDueMembersInfo.map((member) => {
+    const mappedExtraDues = extraDueMembersInfo.filter(Boolean).map((member) => {
       return member.fines.map((fine) => {
         return {
           memberId: member.member_id,
@@ -810,7 +807,7 @@ const getEligibleMembersForExtraDonationArea = async (area, referenceDate) => {
       $or: [{ deactivated_at: { $exists: false } }, { deactivated_at: null }],
     })
       .populate("dependents", "dateOfDeath")
-      .select("member_id name area status statusHistory paidFreeYears roles dateOfDeath dependents")
+      .select("member_id name area status statusHistory paidFreeYears roles dateOfDeath nominalMember dependents")
       .sort({ member_id: 1 })
       .lean(),
   ]);
@@ -826,7 +823,7 @@ const getEligibleMembersForExtraDonationArea = async (area, referenceDate) => {
     })
     .map((m) => ({
       member_id: m.member_id,
-      name: m.name || "",
+      name: getDisplayMemberName(m, { withSuffix: true }),
       area: m.area || area,
     }));
 };

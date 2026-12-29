@@ -1,6 +1,7 @@
 const MembershipPayment = require("../models/MembershipPayment");
 const FinePayment = require("../models/FinePayment");
 const Member = require('../models/Member');
+const { getDisplayMemberName, isNominalDisplayMember } = require('../utils/memberNameHelper');
 
 const COLOMBO_TZ = "Asia/Colombo";
 
@@ -50,13 +51,13 @@ exports.getReceiptsByDate = async (req, res) => {
       MembershipPayment.find({
         date: { $gte: startDate, $lte: endDate }
       })
-      .populate('memberId', 'name member_id')
+      .populate('memberId', 'name member_id dateOfDeath nominalMember')
       .sort({ createdAt: -1 }),
 
       FinePayment.find({
         date: { $gte: startDate, $lte: endDate }
       })
-      .populate('memberId', 'name member_id')
+      .populate('memberId', 'name member_id dateOfDeath nominalMember')
       .sort({ createdAt: -1 })
     ]);
 
@@ -80,7 +81,9 @@ exports.getReceiptsByDate = async (req, res) => {
         paymentMap.set(key, {
           _id: mp._id,
           memberId: mp.memberId.member_id,
-          name: mp.memberId.name,
+          name: getDisplayMemberName(mp.memberId),
+          originalName: mp.memberId.name,
+          isNominalMember: isNominalDisplayMember(mp.memberId),
           memPayment: mp.amount,
           finePayment: 0,
           member_Id: mp.memberId._id,
@@ -107,7 +110,9 @@ exports.getReceiptsByDate = async (req, res) => {
         paymentMap.set(key, {
           _id: fp._id,
           memberId: fp.memberId.member_id,
-          name: fp.memberId.name,
+          name: getDisplayMemberName(fp.memberId),
+          originalName: fp.memberId.name,
+          isNominalMember: isNominalDisplayMember(fp.memberId),
           memPayment: 0,
           finePayment: fp.amount,
           member_Id: fp.memberId._id,
@@ -428,7 +433,7 @@ exports.getReceiptsByMember = async (req, res) => {
     }
 
     const member = await Member.findOne({ member_id: memberIdNum })
-      .select("_id member_id name area status")
+      .select("_id member_id name area status dateOfDeath nominalMember")
       .lean();
 
     if (!member) {
@@ -445,6 +450,8 @@ exports.getReceiptsByMember = async (req, res) => {
       FinePayment.find({ memberId: member._id }).lean(),
     ]);
 
+    const displayMemberName = getDisplayMemberName(member);
+    const nominalFlag = isNominalDisplayMember(member);
     const receiptMap = new Map();
     const getOrCreateEntry = (payment) => {
       const dateKey = formatColomboDateKey(payment.date);
@@ -456,7 +463,9 @@ exports.getReceiptsByMember = async (req, res) => {
           date: payment.date,
           memberId: member.member_id,
           member_Id: member._id,
-          name: member.name,
+          name: displayMemberName,
+          originalName: member.name,
+          isNominalMember: nominalFlag,
           memPayment: 0,
           finePayment: 0,
         };
@@ -490,7 +499,12 @@ exports.getReceiptsByMember = async (req, res) => {
 
     res.json({
       found: true,
-      member,
+      member: {
+        ...member,
+        name: displayMemberName,
+        originalName: member.name,
+        isNominalMember: nominalFlag,
+      },
       receipts,
       totals: {
         memPayment: totalMem,
