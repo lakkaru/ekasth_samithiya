@@ -1,6 +1,40 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Box, Typography, Paper, Container, Button, Dialog, DialogTitle, DialogContent, List, ListItem, ListItemText, ListItemButton, ListSubheader } from '@mui/material';
-import { Print as PrintIcon, Search as SearchIcon } from '@mui/icons-material';
+import {
+  Avatar,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Container,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  Grid,
+  IconButton,
+  InputAdornment,
+  List,
+  ListItem,
+  ListItemButton,
+  ListItemText,
+  ListSubheader,
+  Paper,
+  TextField,
+  Typography,
+} from '@mui/material';
+import {
+  CalendarToday as CalendarIcon,
+  CheckCircle as CheckCircleIcon,
+  Close as CloseIcon,
+  Description as DescriptionIcon,
+  Groups as GroupsIcon,
+  LocationOn as LocationIcon,
+  Person as PersonIcon,
+  Print as PrintIcon,
+  Search as SearchIcon,
+  SwapHoriz as SwapHorizIcon,
+} from '@mui/icons-material';
 import Layout from '../../components/layout';
 import AuthComponent from '../../components/common/AuthComponent';
 import { DEFAULT_EXEMPTION_SETTINGS, fetchExemptionSettings } from '../../utils/exemptionSettings';
@@ -8,13 +42,14 @@ import { groupByYear } from '../../utils/groupByYear';
 
 const FuneralAttendanceSheet = () => {
   const [funerals, setFunerals] = useState([]);
-  const groupedFunerals = useMemo(() => groupByYear(funerals), [funerals]);
   const [selectedFuneral, setSelectedFuneral] = useState(null);
   const [members, setMembers] = useState([]);
   const [funeralAttendanceExemptStatuses, setFuneralAttendanceExemptStatuses] = useState(
     DEFAULT_EXEMPTION_SETTINGS.funeralAttendanceExemptStatuses
   );
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [funeralSearch, setFuneralSearch] = useState('');
+  const [loadingFunerals, setLoadingFunerals] = useState(false);
   const [loading, setLoading] = useState(false);
   
   // Authentication state
@@ -38,8 +73,9 @@ const FuneralAttendanceSheet = () => {
     }
   };
 
-  // Fetch recent funerals
+  // Fetch funerals
   const fetchFunerals = async () => {
+    setLoadingFunerals(true);
     try {
       const response = await fetch(`${process.env.GATSBY_API_BASE_URL}/funeral/getAvailableFunerals`, {
         headers: {
@@ -47,15 +83,13 @@ const FuneralAttendanceSheet = () => {
         }
       });
       const data = await response.json();
-      console.log('Funerals data:', data); // Debug log
       if (data.funerals) {
-        // Get last 10 funerals
-        const recentFunerals = data.funerals.slice(0, 10); // Already sorted by date desc
-        setFunerals(recentFunerals);
-        console.log('Set funerals:', recentFunerals); // Debug log
+        setFunerals(data.funerals); // Already sorted by date desc
       }
     } catch (error) {
       console.error('Error fetching funerals:', error);
+    } finally {
+      setLoadingFunerals(false);
     }
   };
 
@@ -91,7 +125,13 @@ const FuneralAttendanceSheet = () => {
   const handleFuneralSelect = async (funeral) => {
     setSelectedFuneral(funeral);
     setDialogOpen(false);
+    setFuneralSearch('');
     await fetchMembers(funeral._id, funeral.member_id?.area || '');
+  };
+
+  const handleCloseDialog = () => {
+    setDialogOpen(false);
+    setFuneralSearch('');
   };
 
   const handlePrint = () => {
@@ -171,106 +211,549 @@ const FuneralAttendanceSheet = () => {
     [members]
   );
 
+  const filteredFunerals = useMemo(() => {
+    const query = funeralSearch.trim().toLowerCase();
+    if (!query) return funerals;
+    return funerals.filter((funeral) => {
+      const deceasedName = getDeceasedName(funeral).toLowerCase();
+      const memberName = (funeral.member_id?.name || '').toLowerCase();
+      const memberIdStr = String(funeral.member_id?.member_id || '').toLowerCase();
+      const area = (funeral.member_id?.area || '').toLowerCase();
+      const dateText = formatDate(funeral.date).toLowerCase();
+      return (
+        deceasedName.includes(query) ||
+        memberName.includes(query) ||
+        memberIdStr.includes(query) ||
+        area.includes(query) ||
+        dateText.includes(query)
+      );
+    });
+  }, [funerals, funeralSearch]);
+
+  const groupedFunerals = useMemo(() => groupByYear(filteredFunerals), [filteredFunerals]);
+  const recentFunerals = useMemo(() => funerals.slice(0, 6), [funerals]);
+
   const pages = selectedFuneral && activeMembers.length > 0 ? groupMembersIntoPages(activeMembers) : [];
 
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
-      <Container maxWidth="lg" className="no-print" sx={{ py: 4 }}>
-        {/* Header - Hide on print */}
-        <Box sx={{ mb: 4 }}>
-              <Typography variant="h4" gutterBottom align="center">
-                අවමංගල්‍ය පැමිණීම ලේඛණය
-              </Typography>
-                
-                <Box sx={{ display: 'flex', gap: 2, justifyContent: 'center', mb: 3 }}>
-                  <Button
-                    variant="contained"
-                    startIcon={<SearchIcon />}
-                    onClick={() => setDialogOpen(true)}
-                  >
-                    අවමංගල්‍යය තෝරන්න
-                  </Button>
-                  
-                  {selectedFuneral && (
-                    <Button
+      <Container maxWidth="lg" className="no-print" sx={{ py: { xs: 2, sm: 3 } }}>
+        {/* Hero Header Banner */}
+        <Paper
+          elevation={0}
+          sx={{
+            borderRadius: 3,
+            p: { xs: 2.5, sm: 3.5 },
+            mb: 3,
+            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+            color: 'white',
+            boxShadow: '0 6px 24px rgba(102, 126, 234, 0.28)',
+          }}
+        >
+          <Box
+            sx={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 2,
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
+              <Avatar
+                sx={{
+                  bgcolor: 'rgba(255,255,255,0.95)',
+                  color: '#667eea',
+                  width: { xs: 44, sm: 52 },
+                  height: { xs: 44, sm: 52 },
+                  flexShrink: 0,
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.12)',
+                }}
+              >
+                <DescriptionIcon sx={{ fontSize: { xs: 24, sm: 28 } }} />
+              </Avatar>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  variant="h5"
+                  sx={{
+                    fontWeight: 700,
+                    fontSize: { xs: '1.25rem', sm: '1.6rem' },
+                    lineHeight: 1.25,
+                    textShadow: '0 1px 2px rgba(0,0,0,0.15)',
+                  }}
+                >
+                  අවමංගල්‍ය පැමිණීම ලේඛණය
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{ opacity: 0.9, mt: 0.5, fontSize: { xs: '0.82rem', sm: '0.9rem' } }}
+                >
+                  A4 මුද්‍රණය සහ කැමරා / AI ස්කෑන් සඳහා සැකසූ පැමිණීමේ ලේඛණය
+                </Typography>
+              </Box>
+            </Box>
+
+            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+              <Button
+                variant="outlined"
+                startIcon={selectedFuneral ? <SwapHorizIcon /> : <SearchIcon />}
+                onClick={() => setDialogOpen(true)}
+                sx={{
+                  color: '#fff',
+                  borderColor: 'rgba(255,255,255,0.65)',
+                  bgcolor: 'rgba(255,255,255,0.14)',
+                  fontWeight: 600,
+                  px: 2.25,
+                  py: 1,
+                  borderRadius: 2,
+                  textTransform: 'none',
+                  '&:hover': {
+                    borderColor: '#fff',
+                    bgcolor: 'rgba(255,255,255,0.24)',
+                  },
+                }}
+              >
+                {selectedFuneral ? 'වෙනස් කරන්න' : 'අවමංගල්‍යය තෝරන්න'}
+              </Button>
+
+              {selectedFuneral && pages.length > 0 && !loading && (
+                <Button
+                  variant="contained"
+                  startIcon={<PrintIcon />}
+                  onClick={handlePrint}
+                  sx={{
+                    bgcolor: '#fff',
+                    color: '#4c51bf',
+                    fontWeight: 700,
+                    px: 2.5,
+                    py: 1,
+                    borderRadius: 2,
+                    textTransform: 'none',
+                    boxShadow: '0 2px 10px rgba(0,0,0,0.12)',
+                    '&:hover': { bgcolor: '#f1f5f9' },
+                  }}
+                >
+                  මුද්‍රණය කරන්න
+                </Button>
+              )}
+            </Box>
+          </Box>
+        </Paper>
+
+        {/* Quick Recent Funerals Picker (when none selected) */}
+        {!selectedFuneral && (
+          <Paper
+            elevation={0}
+            sx={{
+              borderRadius: 3,
+              p: { xs: 2.5, sm: 3 },
+              border: '1px solid #e2e8f0',
+              bgcolor: '#fff',
+            }}
+          >
+            <Box
+              sx={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 1.5,
+                mb: 2.5,
+              }}
+            >
+              <Box>
+                <Typography variant="h6" sx={{ fontWeight: 700, color: '#1e293b' }}>
+                  මෑතකාලීන අවමංගල්‍ය උත්සව
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  මුද්‍රණය කිරීමට පහතින් අවමංගල්‍යයක් තෝරන්න
+                </Typography>
+              </Box>
+              {funerals.length > 6 && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<SearchIcon />}
+                  onClick={() => setDialogOpen(true)}
+                  sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 600 }}
+                >
+                  සියල්ල බලන්න ({funerals.length})
+                </Button>
+              )}
+            </Box>
+
+            {loadingFunerals ? (
+              <Box sx={{ py: 5, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5 }}>
+                <CircularProgress size={32} />
+                <Typography variant="body2" color="text.secondary">
+                  අවමංගල්‍ය තොරතුරු පූරණය වෙමින්...
+                </Typography>
+              </Box>
+            ) : funerals.length === 0 ? (
+              <Box sx={{ py: 5, textAlign: 'center', color: 'text.secondary' }}>
+                <DescriptionIcon sx={{ fontSize: 44, opacity: 0.35, mb: 1 }} />
+                <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                  කිසිදු අවමංගල්‍යයක් සොයා ගත නොහැක
+                </Typography>
+              </Box>
+            ) : (
+              <Grid container spacing={2}>
+                {recentFunerals.map((funeral) => (
+                  <Grid item xs={12} sm={6} md={4} key={funeral._id}>
+                    <Paper
                       variant="outlined"
-                      startIcon={<PrintIcon />}
-                      onClick={handlePrint}
+                      onClick={() => handleFuneralSelect(funeral)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleFuneralSelect(funeral);
+                        }
+                      }}
+                      sx={{
+                        p: 2,
+                        height: '100%',
+                        borderRadius: 2.5,
+                        borderColor: '#e2e8f0',
+                        cursor: 'pointer',
+                        transition: 'all 0.2s ease',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        gap: 1.25,
+                        '&:hover': {
+                          borderColor: '#667eea',
+                          bgcolor: '#f8faff',
+                          transform: 'translateY(-2px)',
+                          boxShadow: '0 6px 18px rgba(102, 126, 234, 0.14)',
+                        },
+                      }}
                     >
-                      මුද්‍රණය කරන්න
-                    </Button>
-                  )}
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
+                        <Typography
+                          variant="subtitle1"
+                          sx={{ fontWeight: 700, color: '#0f172a', lineHeight: 1.35 }}
+                        >
+                          {getDeceasedName(funeral)}
+                        </Typography>
+                        <Chip
+                          size="small"
+                          label={`#${getDeceasedId(funeral)}`}
+                          sx={{
+                            bgcolor: '#eef2ff',
+                            color: '#4338ca',
+                            fontWeight: 700,
+                            fontSize: '0.72rem',
+                            flexShrink: 0,
+                          }}
+                        />
+                      </Box>
+
+                      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, color: 'text.secondary', fontSize: '0.84rem' }}>
+                          <CalendarIcon sx={{ fontSize: 15, color: '#667eea' }} />
+                          <span>{formatDate(funeral.date)}</span>
+                        </Box>
+                        {funeral.member_id?.area && (
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, color: 'text.secondary', fontSize: '0.84rem' }}>
+                            <LocationIcon sx={{ fontSize: 15, color: '#667eea' }} />
+                            <span>{funeral.member_id.area}</span>
+                          </Box>
+                        )}
+                      </Box>
+                    </Paper>
+                  </Grid>
+                ))}
+              </Grid>
+            )}
+          </Paper>
+        )}
+
+        {/* Selected Funeral Summary & Loading State */}
+        {selectedFuneral && (
+          <>
+            <Paper
+              elevation={0}
+              sx={{
+                borderRadius: 3,
+                p: { xs: 2.5, sm: 3 },
+                mb: 2.5,
+                border: '1px solid #e2e8f0',
+                bgcolor: '#fff',
+              }}
+            >
+              <Box
+                sx={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  flexWrap: 'wrap',
+                  gap: 1.5,
+                }}
+              >
+                <Box>
+                  <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600, letterSpacing: 0.3 }}>
+                    තෝරාගත් අවමංගල්‍යය
+                  </Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 700, color: '#0f172a', mt: 0.25 }}>
+                    {getDeceasedName(selectedFuneral)}
+                  </Typography>
                 </Box>
 
-                {selectedFuneral && (
-                  <Paper sx={{ p: 2, mb: 3, bgcolor: '#f5f5f5' }}>
-                    <Typography variant="h6">තෝරාගත් අවමංගල්‍යය:</Typography>
-                    <Typography><strong>මියගිය සාමාජික අංකය:</strong> {getDeceasedId(selectedFuneral)}</Typography>
-                    <Typography><strong>නම:</strong> {getDeceasedName(selectedFuneral)}</Typography>
-                    <Typography><strong>දිනය:</strong> {formatDate(selectedFuneral.date)}</Typography>
-                    <Typography><strong>පිටු ගණන:</strong> {pages.length}</Typography>
-                    <Typography><strong>සාමාජික ගණන:</strong> {activeMembers.length}</Typography>
-                  </Paper>
-                )}
-
-                {selectedFuneral && activeMembers.length === 0 && !loading && (
-                  <Paper sx={{ p: 4, textAlign: 'center' }}>
-                    <Typography variant="h6" color="text.secondary">
-                      මෙම අවමංගල්‍යය සඳහා සාමාජික දත්ත සොයා ගත නොහැක
-                    </Typography>
-                  </Paper>
-                )}
-
-                {!selectedFuneral && (
-                  <Paper sx={{ p: 4, textAlign: 'center' }}>
-                    <Typography variant="h6" color="text.secondary">
-                      මුද්‍රණය සඳහා අවමංගල්‍යයක් තෝරන්න
-                    </Typography>
-                  </Paper>
-                )}
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                  <Chip
+                    size="small"
+                    icon={<PersonIcon sx={{ fontSize: 16 }} />}
+                    label={`අංකය: ${getDeceasedId(selectedFuneral)}`}
+                    sx={{ bgcolor: '#eef2ff', color: '#3730a3', fontWeight: 600 }}
+                  />
+                  <Chip
+                    size="small"
+                    icon={<CalendarIcon sx={{ fontSize: 14 }} />}
+                    label={formatDate(selectedFuneral.date)}
+                    sx={{ bgcolor: '#f1f5f9', color: '#334155', fontWeight: 600 }}
+                  />
+                  {selectedFuneral.member_id?.area && (
+                    <Chip
+                      size="small"
+                      icon={<LocationIcon sx={{ fontSize: 16 }} />}
+                      label={selectedFuneral.member_id.area}
+                      sx={{ bgcolor: '#f1f5f9', color: '#334155', fontWeight: 600 }}
+                    />
+                  )}
+                </Box>
               </Box>
+
+              <Divider sx={{ my: 2 }} />
+
+              {loading ? (
+                <Box sx={{ py: 3, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1.5 }}>
+                  <CircularProgress size={26} />
+                  <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+                    සාමාජික ලැයිස්තුව පූරණය වෙමින් පවතී...
+                  </Typography>
+                </Box>
+              ) : activeMembers.length === 0 ? (
+                <Box sx={{ py: 3, textAlign: 'center' }}>
+                  <Typography variant="subtitle1" color="text.secondary" sx={{ fontWeight: 600 }}>
+                    මෙම අවමංගල්‍යය සඳහා සාමාජික දත්ත සොයා ගත නොහැක
+                  </Typography>
+                </Box>
+              ) : (
+                <Grid container spacing={2}>
+                  <Grid item xs={12} sm={4}>
+                    <Box
+                      sx={{
+                        p: 1.75,
+                        borderRadius: 2,
+                        bgcolor: '#eef2ff',
+                        border: '1px solid #e0e7ff',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 1.5,
+                      }}
+                    >
+                      <Avatar sx={{ bgcolor: '#4f46e5', width: 38, height: 38 }}>
+                        <GroupsIcon fontSize="small" />
+                      </Avatar>
+                      <Box>
+                        <Typography variant="caption" sx={{ color: '#4338ca', fontWeight: 600 }}>
+                          සක්‍රීය සාමාජිකයන්
+                        </Typography>
+                        <Typography variant="h6" sx={{ fontWeight: 800, color: '#1e1b4b', lineHeight: 1.15 }}>
+                          {activeMembers.length}
+                        </Typography>
+                      </Box>
+                    </Box>
+                  </Grid>
+                  <Grid item xs={12} sm={4}>
+                    <Box
+                      sx={{
+                        p: 1.75,
+                        borderRadius: 2,
+                        bgcolor: '#ecfdf5',
+                        border: '1px solid #d1fae5',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 1.5,
+                      }}
+                    >
+                      <Avatar sx={{ bgcolor: '#059669', width: 38, height: 38 }}>
+                        <DescriptionIcon fontSize="small" />
+                      </Avatar>
+                      <Box>
+                        <Typography variant="caption" sx={{ color: '#047857', fontWeight: 600 }}>
+                          A4 පිටු ගණන
+                        </Typography>
+                        <Typography variant="h6" sx={{ fontWeight: 800, color: '#064e3b', lineHeight: 1.15 }}>
+                          {pages.length}
+                        </Typography>
+                      </Box>
+                    </Box>
+                  </Grid>
+                  <Grid item xs={12} sm={4}>
+                    <Box
+                      sx={{
+                        p: 1.75,
+                        borderRadius: 2,
+                        bgcolor: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        height: '100%',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>
+                        සාමාජික අංක පරාස
+                      </Typography>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#1e293b', mt: 0.25 }}>
+                        {pages.map((p) => p.range).join('  |  ')}
+                      </Typography>
+                    </Box>
+                  </Grid>
+                </Grid>
+              )}
+            </Paper>
+
+            {pages.length > 0 && !loading && (
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 1.25,
+                  mb: 1,
+                }}
+              >
+                <Typography variant="body2" sx={{ fontWeight: 600, color: '#475569' }}>
+                  මුද්‍රණ පෙරදසුන (A4)
+                </Typography>
+                <Chip size="small" label="A4 Portrait · 100% Scale" variant="outlined" />
+              </Box>
+            )}
+          </>
+        )}
       </Container>
 
           {/* Funeral Selection Dialog */}
-          <Dialog 
-            open={dialogOpen} 
-            onClose={() => setDialogOpen(false)}
+          <Dialog
+            open={dialogOpen}
+            onClose={handleCloseDialog}
             maxWidth="sm"
             fullWidth
+            PaperProps={{ sx: { borderRadius: 3 } }}
           >
-            <DialogTitle>අවමංගල්‍යය තෝරන්න</DialogTitle>
-            <DialogContent>
-              {funerals.length === 0 ? (
-                <Typography>කිසිදු අවමංගල්‍යයක් සොයා ගත නොහැක</Typography>
+            <DialogTitle
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                pb: 1.5,
+                fontWeight: 700,
+              }}
+            >
+              අවමංගල්‍යය තෝරන්න
+              <IconButton size="small" onClick={handleCloseDialog} aria-label="Close dialog">
+                <CloseIcon />
+              </IconButton>
+            </DialogTitle>
+            <DialogContent dividers sx={{ pt: 2 }}>
+              <TextField
+                fullWidth
+                size="small"
+                placeholder="නම, සාමාජික අංකය හෝ ප්‍රදේශය අනුව සොයන්න..."
+                value={funeralSearch}
+                onChange={(e) => setFuneralSearch(e.target.value)}
+                sx={{ mb: 2 }}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon fontSize="small" color="action" />
+                    </InputAdornment>
+                  ),
+                  endAdornment: funeralSearch ? (
+                    <InputAdornment position="end">
+                      <IconButton
+                        size="small"
+                        aria-label="Clear search"
+                        onClick={() => setFuneralSearch('')}
+                      >
+                        <CloseIcon fontSize="small" />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : null,
+                }}
+              />
+
+              {loadingFunerals ? (
+                <Box sx={{ py: 4, display: 'flex', justifyContent: 'center' }}>
+                  <CircularProgress size={28} />
+                </Box>
+              ) : filteredFunerals.length === 0 ? (
+                <Box sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>
+                  <Typography>
+                    {funeralSearch.trim()
+                      ? 'සෙවුමට ගැලපෙන අවමංගල්‍යයක් සොයා ගත නොහැක'
+                      : 'කිසිදු අවමංගල්‍යයක් සොයා ගත නොහැක'}
+                  </Typography>
+                </Box>
               ) : (
-                <List>
+                <List disablePadding sx={{ maxHeight: 420, overflowY: 'auto' }}>
                   {groupedFunerals.flatMap(([year, yearFunerals]) => [
                     <ListSubheader
                       key={`year-${year}`}
                       sx={{
-                        fontWeight: 'bold',
-                        lineHeight: '34px',
-                        bgcolor: '#f5f5f5',
-                        color: 'primary.main',
+                        fontWeight: 700,
+                        lineHeight: '36px',
+                        bgcolor: '#eef2ff',
+                        color: '#4338ca',
+                        borderRadius: 1,
+                        mb: 0.5,
                       }}
                     >
                       {year}
                     </ListSubheader>,
-                    ...yearFunerals.map((funeral) => (
-                      <ListItem key={funeral._id} disablePadding>
-                        <ListItemButton sx={{ pl: 3 }} onClick={() => handleFuneralSelect(funeral)}>
-                          <ListItemText
-                            primary={`${getDeceasedName(funeral)} (${getDeceasedId(funeral)})`}
-                            secondary={`${formatDate(funeral.date)} - ${funeral.member_id?.area} ${funeral.member_id?.name}`}
-                          />
-                        </ListItemButton>
-                      </ListItem>
-                    )),
+                    ...yearFunerals.map((funeral) => {
+                      const isSelected = selectedFuneral?._id === funeral._id;
+                      return (
+                        <ListItem key={funeral._id} disablePadding sx={{ mb: 0.5 }}>
+                          <ListItemButton
+                            selected={isSelected}
+                            onClick={() => handleFuneralSelect(funeral)}
+                            sx={{
+                              pl: 2.5,
+                              borderRadius: 1.5,
+                              '&.Mui-selected': {
+                                bgcolor: '#eef2ff',
+                                '&:hover': { bgcolor: '#e0e7ff' },
+                              },
+                            }}
+                          >
+                            <ListItemText
+                              primary={
+                                <Box component="span" sx={{ fontWeight: isSelected ? 700 : 600 }}>
+                                  {`${getDeceasedName(funeral)} (${getDeceasedId(funeral)})`}
+                                </Box>
+                              }
+                              secondary={`${formatDate(funeral.date)}${funeral.member_id?.area ? ` • ${funeral.member_id.area}` : ''}${funeral.member_id?.name ? ` • ${funeral.member_id.name}` : ''}`}
+                            />
+                            {isSelected && <CheckCircleIcon color="primary" fontSize="small" />}
+                          </ListItemButton>
+                        </ListItem>
+                      );
+                    }),
                   ])}
                 </List>
               )}
             </DialogContent>
+            <DialogActions sx={{ px: 2.5, py: 1.5 }}>
+              <Button onClick={handleCloseDialog} color="inherit" sx={{ textTransform: 'none' }}>
+                වසන්න
+              </Button>
+            </DialogActions>
           </Dialog>
 
           {/* Printable Document */}

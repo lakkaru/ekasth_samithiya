@@ -1,6 +1,27 @@
 import React, { useState, useMemo } from 'react';
-import { Box, Typography, Paper, Container, Button, TextField } from '@mui/material';
-import { Print as PrintIcon, CalendarToday as CalendarIcon } from '@mui/icons-material';
+import {
+  Avatar,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Container,
+  Divider,
+  Grid,
+  IconButton,
+  InputAdornment,
+  Paper,
+  TextField,
+  Typography,
+} from '@mui/material';
+import {
+  Assignment as AssignmentIcon,
+  CalendarToday as CalendarIcon,
+  Close as CloseIcon,
+  Description as DescriptionIcon,
+  Groups as GroupsIcon,
+  Print as PrintIcon,
+} from '@mui/icons-material';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
@@ -60,7 +81,10 @@ const CommonWorkAttendanceSheet = () => {
   };
 
   const formatDate = (date) => {
-    return date.toLocaleDateString('si-LK', {
+    if (!date) return '';
+    const parsed = new Date(date);
+    if (Number.isNaN(parsed.getTime())) return '';
+    return parsed.toLocaleDateString('si-LK', {
       year: 'numeric',
       month: 'long', 
       day: 'numeric'
@@ -100,6 +124,8 @@ const CommonWorkAttendanceSheet = () => {
   );
 
   const pages = activeMembers.length > 0 ? groupMembersIntoPages(activeMembers) : [];
+  const isDateValid = Boolean(selectedDate && !Number.isNaN(new Date(selectedDate).getTime()));
+  const isReadyToPrint = isDateValid && Boolean(workDescription.trim()) && pages.length > 0 && !loading;
 
   // Check if user has permission to access this page
   if (isAuthenticated && !roles.includes("vice-secretary")) {
@@ -123,72 +149,306 @@ const CommonWorkAttendanceSheet = () => {
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
-      <Container maxWidth="lg" className="no-print" sx={{ py: 4 }}>
-        {/* Header - Hide on print */}
-        <Box sx={{ mb: 4 }}>
-              <Typography variant="h4" gutterBottom align="center">
-                පොදු වැඩ පැමිණීම ලේඛණය
-              </Typography>
-                
-              <Box sx={{ display: 'flex', gap: 2, justifyContent: 'center', mb: 3, flexWrap: 'wrap' }}>
-                <LocalizationProvider dateAdapter={AdapterDateFns}>
-                  <DatePicker
-                    label="දිනය"
-                    value={selectedDate}
-                    onChange={(newValue) => setSelectedDate(newValue)}
-                    renderInput={(params) => <TextField {...params} />}
-                    sx={{ minWidth: 200 }}
-                  />
-                </LocalizationProvider>
-                
-                <TextField
-                  label="කාරණය"
-                  value={workDescription}
-                  onChange={(e) => setWorkDescription(e.target.value)}
-                  placeholder="වැඩ කාරණය විස්තර කරන්න..."
-                  sx={{ minWidth: 300 }}
-                />
-                
-                <Button
-                  variant="outlined"
-                  startIcon={<PrintIcon />}
-                  onClick={handlePrint}
-                  disabled={!workDescription.trim()}
+      <Container maxWidth="lg" className="no-print" sx={{ py: { xs: 2, sm: 3 } }}>
+        {/* Hero Header Banner */}
+        <Paper
+          elevation={0}
+          sx={{
+            borderRadius: 3,
+            p: { xs: 2.5, sm: 3.5 },
+            mb: 3,
+            background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+            color: 'white',
+            boxShadow: '0 6px 24px rgba(102, 126, 234, 0.28)',
+          }}
+        >
+          <Box
+            sx={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 2,
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
+              <Avatar
+                sx={{
+                  bgcolor: 'rgba(255,255,255,0.95)',
+                  color: '#667eea',
+                  width: { xs: 44, sm: 52 },
+                  height: { xs: 44, sm: 52 },
+                  flexShrink: 0,
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.12)',
+                }}
+              >
+                <DescriptionIcon sx={{ fontSize: { xs: 24, sm: 28 } }} />
+              </Avatar>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  variant="h5"
+                  sx={{
+                    fontWeight: 700,
+                    fontSize: { xs: '1.25rem', sm: '1.6rem' },
+                    lineHeight: 1.25,
+                    textShadow: '0 1px 2px rgba(0,0,0,0.15)',
+                  }}
                 >
-                  මුද්‍රණය කරන්න
-                </Button>
+                  පොදු වැඩ පැමිණීම ලේඛණය
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{ opacity: 0.9, mt: 0.5, fontSize: { xs: '0.82rem', sm: '0.9rem' } }}
+                >
+                  A4 මුද්‍රණය සහ කැමරා / AI ස්කෑන් සඳහා සැකසූ පැමිණීමේ ලේඛණය
+                </Typography>
+              </Box>
+            </Box>
+
+            <Button
+              variant="contained"
+              startIcon={<PrintIcon />}
+              onClick={handlePrint}
+              disabled={!isReadyToPrint}
+              sx={{
+                bgcolor: '#fff',
+                color: '#4c51bf',
+                fontWeight: 700,
+                px: 2.5,
+                py: 1,
+                borderRadius: 2,
+                textTransform: 'none',
+                boxShadow: '0 2px 10px rgba(0,0,0,0.12)',
+                '&:hover': { bgcolor: '#f1f5f9' },
+                '&.Mui-disabled': {
+                  bgcolor: 'rgba(255,255,255,0.28)',
+                  color: 'rgba(255,255,255,0.8)',
+                },
+              }}
+            >
+              මුද්‍රණය කරන්න
+            </Button>
+          </Box>
+        </Paper>
+
+        {/* Details & Summary Card */}
+        <Paper
+          elevation={0}
+          sx={{
+            borderRadius: 3,
+            p: { xs: 2.5, sm: 3 },
+            mb: 2.5,
+            border: '1px solid #e2e8f0',
+            bgcolor: '#fff',
+          }}
+        >
+          <Box sx={{ mb: 2.5 }}>
+            <Typography variant="h6" sx={{ fontWeight: 700, color: '#1e293b' }}>
+              පොදු වැඩ විස්තර
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              ලේඛණය සකසා මුද්‍රණය කිරීමට දිනය සහ කාරණය ඇතුළත් කරන්න
+            </Typography>
+          </Box>
+
+          <Grid container spacing={2} alignItems="center">
+            <Grid item xs={12} sm={4}>
+              <LocalizationProvider dateAdapter={AdapterDateFns}>
+                <DatePicker
+                  label="දිනය"
+                  format="yyyy-MM-dd"
+                  value={selectedDate}
+                  onChange={(newValue) => setSelectedDate(newValue)}
+                  views={['year', 'month', 'day']}
+                  slotProps={{
+                    textField: { fullWidth: true },
+                    actionBar: { actions: ['today', 'clear'] },
+                  }}
+                />
+              </LocalizationProvider>
+            </Grid>
+            <Grid item xs={12} sm={8}>
+              <TextField
+                fullWidth
+                label="කාරණය"
+                value={workDescription}
+                onChange={(e) => setWorkDescription(e.target.value)}
+                placeholder="වැඩ කාරණය විස්තර කරන්න..."
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <AssignmentIcon fontSize="small" color="action" />
+                    </InputAdornment>
+                  ),
+                  endAdornment: workDescription ? (
+                    <InputAdornment position="end">
+                      <IconButton
+                        size="small"
+                        aria-label="Clear reason"
+                        onClick={() => setWorkDescription('')}
+                      >
+                        <CloseIcon fontSize="small" />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : null,
+                }}
+              />
+            </Grid>
+          </Grid>
+
+          <Divider sx={{ my: 2.5 }} />
+
+          {loading ? (
+            <Box sx={{ py: 3, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1.5 }}>
+              <CircularProgress size={26} />
+              <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+                සාමාජික ලැයිස්තුව පූරණය වෙමින් පවතී...
+              </Typography>
+            </Box>
+          ) : activeMembers.length === 0 ? (
+            <Box sx={{ py: 3, textAlign: 'center' }}>
+              <Typography variant="subtitle1" color="text.secondary" sx={{ fontWeight: 600 }}>
+                සාමාජික දත්ත සොයා ගත නොහැක
+              </Typography>
+            </Box>
+          ) : !isDateValid || !workDescription.trim() ? (
+            <Box
+              sx={{
+                bgcolor: '#f8fafc',
+                border: '1px dashed #cbd5e1',
+                borderRadius: 2,
+                p: 3,
+                textAlign: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 1.25,
+              }}
+            >
+              <Typography variant="subtitle1" color="text.secondary" sx={{ fontWeight: 600 }}>
+                මුද්‍රණය සඳහා දිනය සහ කාරණය ඇතුළත් කරන්න
+              </Typography>
+              <Chip
+                size="small"
+                icon={<GroupsIcon sx={{ fontSize: 16 }} />}
+                label={`සක්‍රීය සාමාජිකයන්: ${activeMembers.length}`}
+                sx={{ bgcolor: '#eef2ff', color: '#3730a3', fontWeight: 600 }}
+              />
+            </Box>
+          ) : (
+            <>
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+                <Chip
+                  size="small"
+                  icon={<CalendarIcon sx={{ fontSize: 14 }} />}
+                  label={formatDate(selectedDate)}
+                  sx={{ bgcolor: '#f1f5f9', color: '#334155', fontWeight: 600 }}
+                />
+                <Chip
+                  size="small"
+                  icon={<AssignmentIcon sx={{ fontSize: 16 }} />}
+                  label={workDescription.trim()}
+                  sx={{ bgcolor: '#eef2ff', color: '#3730a3', fontWeight: 600 }}
+                />
               </Box>
 
-              {selectedDate && workDescription.trim() && (
-                <Paper sx={{ p: 2, mb: 3, bgcolor: '#f5f5f5' }}>
-                  <Typography variant="h6">මුද්‍රණ තොරතුරු:</Typography>
-                  <Typography><strong>දිනය:</strong> {formatDate(selectedDate)}</Typography>
-                  <Typography><strong>කාරණය:</strong> {workDescription}</Typography>
-                  <Typography><strong>පිටු ගණන:</strong> {pages.length}</Typography>
-                  <Typography><strong>සාමාජික ගණන:</strong> {activeMembers.length}</Typography>
-                </Paper>
-              )}
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={4}>
+                  <Box
+                    sx={{
+                      p: 1.75,
+                      borderRadius: 2,
+                      bgcolor: '#eef2ff',
+                      border: '1px solid #e0e7ff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 1.5,
+                    }}
+                  >
+                    <Avatar sx={{ bgcolor: '#4f46e5', width: 38, height: 38 }}>
+                      <GroupsIcon fontSize="small" />
+                    </Avatar>
+                    <Box>
+                      <Typography variant="caption" sx={{ color: '#4338ca', fontWeight: 600 }}>
+                        සක්‍රීය සාමාජිකයන්
+                      </Typography>
+                      <Typography variant="h6" sx={{ fontWeight: 800, color: '#1e1b4b', lineHeight: 1.15 }}>
+                        {activeMembers.length}
+                      </Typography>
+                    </Box>
+                  </Box>
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <Box
+                    sx={{
+                      p: 1.75,
+                      borderRadius: 2,
+                      bgcolor: '#ecfdf5',
+                      border: '1px solid #d1fae5',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 1.5,
+                    }}
+                  >
+                    <Avatar sx={{ bgcolor: '#059669', width: 38, height: 38 }}>
+                      <DescriptionIcon fontSize="small" />
+                    </Avatar>
+                    <Box>
+                      <Typography variant="caption" sx={{ color: '#047857', fontWeight: 600 }}>
+                        A4 පිටු ගණන
+                      </Typography>
+                      <Typography variant="h6" sx={{ fontWeight: 800, color: '#064e3b', lineHeight: 1.15 }}>
+                        {pages.length}
+                      </Typography>
+                    </Box>
+                  </Box>
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <Box
+                    sx={{
+                      p: 1.75,
+                      borderRadius: 2,
+                      bgcolor: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      height: '100%',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600 }}>
+                      සාමාජික අංක පරාස
+                    </Typography>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#1e293b', mt: 0.25 }}>
+                      {pages.map((p) => p.range).join('  |  ')}
+                    </Typography>
+                  </Box>
+                </Grid>
+              </Grid>
+            </>
+          )}
+        </Paper>
 
-              {activeMembers.length === 0 && !loading && (
-                <Paper sx={{ p: 4, textAlign: 'center' }}>
-                  <Typography variant="h6" color="text.secondary">
-                    සාමාජික දත්ත සොයා ගත නොහැක
-                  </Typography>
-                </Paper>
-              )}
-
-              {(!workDescription.trim() || !selectedDate) && (
-                <Paper sx={{ p: 4, textAlign: 'center' }}>
-                  <Typography variant="h6" color="text.secondary">
-                    මුද්‍රණය සඳහා දිනය සහ කාරණය ඇතුලත් කරන්න
-                  </Typography>
-                </Paper>
-              )}
-            </Box>
+        {isReadyToPrint && (
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 1.25,
+              mb: 1,
+            }}
+          >
+            <Typography variant="body2" sx={{ fontWeight: 600, color: '#475569' }}>
+              මුද්‍රණ පෙරදසුන (A4)
+            </Typography>
+            <Chip size="small" label="A4 Portrait · 100% Scale" variant="outlined" />
+          </Box>
+        )}
       </Container>
 
       {/* Printable Document */}
-      {selectedDate && workDescription.trim() && pages.length > 0 && (
+      {isDateValid && workDescription.trim() && pages.length > 0 && (
         <Box className="print-content" sx={{ 
           display: 'flex',
           flexDirection: 'column',
