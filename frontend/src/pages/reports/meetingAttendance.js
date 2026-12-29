@@ -41,9 +41,15 @@ import {
   WarningAmber as WarningAmberIcon,
 } from "@mui/icons-material"
 
+import dayjs from "dayjs"
 import api from "../../utils/api"
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
+
+const formatLocalDateKey = (dateValue) =>
+  dateValue && dayjs(dateValue).isValid()
+    ? dayjs(dateValue).format("YYYY-MM-DD")
+    : ""
 
 const EXEMPT_TYPE_META = {
   free: {
@@ -130,7 +136,7 @@ export default function MeetingAttendance() {
           const years = Array.from(
             new Set(
               records.map((m) =>
-                new Date(m.date).toISOString().split("T")[0].slice(0, 4)
+                formatLocalDateKey(m.date).slice(0, 4)
               )
             )
           ).sort((a, b) => Number(b) - Number(a))
@@ -157,7 +163,7 @@ export default function MeetingAttendance() {
   const allDateHeaders = useMemo(
     () =>
       (attendanceRecords || []).map(
-        (meeting) => new Date(meeting.date).toISOString().split("T")[0]
+        (meeting) => formatLocalDateKey(meeting.date)
       ),
     [attendanceRecords]
   )
@@ -212,7 +218,7 @@ export default function MeetingAttendance() {
     })
 
     recs.forEach((meeting) => {
-      const dateKey = new Date(meeting.date).toISOString().split("T")[0]
+      const dateKey = formatLocalDateKey(meeting.date)
       ;(meeting.attendance || []).forEach((att) => {
         const row = rowById[att.memberId]
         if (row) {
@@ -924,12 +930,25 @@ export default function MeetingAttendance() {
                           fontWeight: 700,
                           color: "#1e293b",
                           minWidth: 104,
-                          py: 1.25,
+                          py: 0.75,
                           px: 1,
                           whiteSpace: "nowrap",
                         }}
                       >
-                        පැමිණීම
+                        <Typography
+                          variant="caption"
+                          display="block"
+                          sx={{ fontWeight: 700, color: "#1e293b", fontSize: "0.82rem", lineHeight: 1.2 }}
+                        >
+                          පැමිණීම
+                        </Typography>
+                        <Typography
+                          variant="caption"
+                          display="block"
+                          sx={{ fontSize: "0.66rem", fontWeight: 600, color: "#64748b", lineHeight: 1.15 }}
+                        >
+                          {activeTabValue === "all" ? "සියලු වසර" : `${activeTabValue} වසර`}
+                        </Typography>
                       </TableCell>
                       {visibleDateHeaders.map((date) => {
                         const stat = columnStats[date] || {
