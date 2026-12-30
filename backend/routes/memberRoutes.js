@@ -87,19 +87,19 @@ router.get(
 );
 router.get(
   "/getMembershipDeathById",
-  authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman"]),
+  authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman", "super-admin"]),
   getMembershipDeathById
 );
 router.get(
   "/getMemberAllInfoById",
-  authMiddleware(["vice-secretary", "treasurer", "loan-treasurer", "auditor", "chairman"]),
+  authMiddleware(["vice-secretary", "treasurer", "loan-treasurer", "auditor", "chairman", "super-admin"]),
   getMemberAllInfoById
 );
-router.get("/getNextId", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman"]), getNextId);
-router.get("/getMemberIdsForFuneralAttendance", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman"]), getMemberIdsForFuneralAttendance);
-router.get("/getMembersForFuneralDocument", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman"]), getMembersForFuneralDocument);
-router.get("/getMembersForCommonWorkDocument", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman"]), getMembersForCommonWorkDocument);
-router.get("/getMembersForMeetingAttendance", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman"]), getMembersForMeetingAttendance);
+router.get("/getNextId", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman", "super-admin"]), getNextId);
+router.get("/getMemberIdsForFuneralAttendance", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman", "super-admin"]), getMemberIdsForFuneralAttendance);
+router.get("/getMembersForFuneralDocument", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman", "super-admin"]), getMembersForFuneralDocument);
+router.get("/getMembersForCommonWorkDocument", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman", "super-admin"]), getMembersForCommonWorkDocument);
+router.get("/getMembersForMeetingAttendance", authMiddleware(["vice-secretary", "treasurer", "auditor", "chairman", "super-admin"]), getMembersForMeetingAttendance);
 router.post("/deleteFine", authMiddleware(["vice-secretary", "treasurer"]), deleteFineById);
 
 //backlist loan overdue members
@@ -117,7 +117,7 @@ router.get("/blacklist", authMiddleware(["loan-treasurer"]), blacklistDueLoanMem
 //create member
 router.post("/create", authMiddleware(["vice-secretary"]), createMember);
 //get member for update
-router.get("/get/:member_id", authMiddleware(["vice-secretary", "chairman"]), getMemberForUpdate);
+router.get("/get/:member_id", authMiddleware(["vice-secretary", "chairman", "super-admin"]), getMemberForUpdate);
 router.post("/transfer/:member_id", authMiddleware(["vice-secretary"]), transferMembershipToDependent);
 router.post("/nominal/:member_id", authMiddleware(["vice-secretary"]), assignNominalMember);
 //update member
@@ -127,11 +127,11 @@ router.put("/opening2024Balance/:member_id", authMiddleware(["treasurer"]), upda
 //delete member
 router.delete("/delete/:member_id", authMiddleware(["vice-secretary"]), deleteMember);
 //get all members with membership status
-router.get("/allWithStatus", authMiddleware(["vice-secretary", "chairman"]), getAllMembersWithStatus);
+router.get("/allWithStatus", authMiddleware(["vice-secretary", "chairman", "super-admin"]), getAllMembersWithStatus);
 //search members by area
-router.get("/searchByArea", authMiddleware(["vice-secretary", "chairman"]), searchMembersByArea);
+router.get("/searchByArea", authMiddleware(["vice-secretary", "chairman", "super-admin"]), searchMembersByArea);
 //search members by name
-router.get("/searchByName", authMiddleware(["vice-secretary", "chairman"]), searchMembersByName);
+router.get("/searchByName", authMiddleware(["vice-secretary", "chairman", "super-admin"]), searchMembersByName);
 //get all areas
 router.get("/areas", authMiddleware(), getAreas);
 //get members for collection list
@@ -141,7 +141,7 @@ router.get("/forCollectionMarking", authMiddleware(), getMembersForCollectionMar
 // public free members list for landing page
 router.get("/freePublic", getMembersStatusPublic);
 //get all members with their due/remaining amounts
-router.get("/getAllMembersDue", authMiddleware(["vice-secretary", "treasurer", "chairman"]), getAllMembersDue);
+router.get("/getAllMembersDue", authMiddleware(["vice-secretary", "treasurer", "chairman", "super-admin"]), getAllMembersDue);
 // get all members that have siblings in their dependent list (available to all logged-in members)
 router.get("/withSiblings", authMiddleware(), getMembersWithSiblings);
 

@@ -167,7 +167,8 @@ export default function ExtraDue() {
         nextRoles.includes("vice-secretary") ||
         nextRoles.includes("treasurer") ||
         nextRoles.includes("auditor") ||
-        nextRoles.includes("chairman")
+        nextRoles.includes("chairman") ||
+        nextRoles.includes("super-admin")
       )
     ) {
       navigate("/login/user-login")

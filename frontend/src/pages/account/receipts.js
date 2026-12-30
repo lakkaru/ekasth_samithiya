@@ -162,7 +162,8 @@ export default function Receipts() {
       !isAuthenticated ||
       (!roles.includes("treasurer") &&
         !roles.includes("auditor") &&
-        !roles.includes("chairman"))
+        !roles.includes("chairman") &&
+        !roles.includes("super-admin"))
     ) {
       navigate("/login/user-login")
     }

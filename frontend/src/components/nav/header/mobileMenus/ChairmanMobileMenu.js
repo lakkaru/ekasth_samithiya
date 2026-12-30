@@ -15,6 +15,9 @@ import {
   Warning as WarningIcon,
   LocationOn as LocationOnIcon,
   Build as BuildIcon,
+  Badge as BadgeIcon,
+  EventAvailable as EventAvailableIcon,
+  FactCheck as FactCheckIcon,
 } from "@mui/icons-material"
 
 const CHAIRMAN_MOBILE_CATEGORIES = [
@@ -26,6 +29,7 @@ const CHAIRMAN_MOBILE_CATEGORIES = [
       { label: "සාමාජික සම්පූර්ණ විස්තර", path: "/member/fullDetails", icon: <PersonIcon /> },
       { label: "සියලුම සාමාජිකයින්", path: "/member/all-members", icon: <PeopleIcon /> },
       { label: "හිඟ / ඉතිරි ලැයිස්තුව", path: "/member/due-list", icon: <WarningIcon /> },
+      { label: "සාමාජික අංකයෙන් සෙවීම", path: "/member/search-by-id", icon: <BadgeIcon /> },
       { label: "නමින් සෙවීම", path: "/member/search-by-name", icon: <SearchIcon /> },
       { label: "ප්‍රදේශයෙන් සෙවීම", path: "/member/search-by-area", icon: <LocationOnIcon /> },
     ],
@@ -56,8 +60,12 @@ const CHAIRMAN_MOBILE_CATEGORIES = [
     label: "සමිති කටයුතු",
     icon: <GroupsIcon fontSize="small" />,
     items: [
-      { label: "මහා සභා පැමිණීම්", path: "/reports/meetingAttendance", icon: <GroupsIcon /> },
-      { label: "සාමූහික වැඩ", path: "/commonworks", icon: <BuildIcon /> },
+      { label: "මහා සභා පැමිණීම් වාර්තාව", path: "/reports/meetingAttendance", icon: <GroupsIcon /> },
+      { label: "මහා සභා පැමිණීම (දඩ විස්තර)", path: "/meeting/Attendance", icon: <EventAvailableIcon /> },
+      { label: "අවමංගල්‍ය උත්සව පැමිණීම", path: "/funeral/funeralAttendance", icon: <FactCheckIcon /> },
+      { label: "සුසන භූමි / අවමංගල්‍ය කටයුතු පැමිණීම", path: "/funeral/funeralWorkAttendance", icon: <FactCheckIcon /> },
+      { label: "සාමූහික වැඩ පැමිණීම", path: "/commonworks/attendance", icon: <EventAvailableIcon /> },
+      { label: "සාමූහික වැඩ ලැයිස්තුව", path: "/commonworks", icon: <BuildIcon /> },
       { label: "ද්‍රව්‍ය ආධාර", path: "/funeral/extraDue", icon: <WarningIcon /> },
       { label: "මරණ ප්‍රතිලාභ", path: "/funeral/benefits", icon: <ReceiptIcon /> },
     ],
@@ -92,7 +100,12 @@ const subItemButtonSx = {
 /**
  * Categorized read-only mobile drawer menus for the Chairman role.
  */
-export default function ChairmanMobileMenu({ isChairman, onMenuItemClick }) {
+export default function ChairmanMobileMenu({
+  isChairman,
+  onMenuItemClick,
+  sectionTitle = "සභාපති",
+  accentColor = "#e91e63",
+}) {
   if (!isChairman) return null
 
   return (
@@ -101,7 +114,7 @@ export default function ChairmanMobileMenu({ isChairman, onMenuItemClick }) {
         variant="subtitle2"
         sx={{
           textAlign: "center",
-          color: "#e91e63",
+          color: accentColor,
           fontWeight: "bold",
           mb: 1,
           py: 1,
@@ -109,12 +122,12 @@ export default function ChairmanMobileMenu({ isChairman, onMenuItemClick }) {
           borderRadius: 1,
         }}
       >
-        සභාපති
+        {sectionTitle}
       </Typography>
 
       {CHAIRMAN_MOBILE_CATEGORIES.map((category) => (
         <Box key={category.key}>
-          <Typography variant="body2" sx={categoryHeadingSx}>
+          <Typography variant="body2" sx={{ ...categoryHeadingSx, color: accentColor }}>
             {category.icon}
             {category.label}
           </Typography>

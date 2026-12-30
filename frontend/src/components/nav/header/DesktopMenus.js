@@ -54,6 +54,9 @@ export default function DesktopButtons({
     >
       {isAuthenticated && (
         <>
+          {/* Read-only Society Info Menus for Super Admin */}
+          <ChairmanMenu isChairman={isSuperAdmin && !isChairman} />
+
           {/* For Super Admin, show Information Menu before Admin Panel */}
           {isSuperAdmin && (
             <InformationMenu isAuthenticated={isAuthenticated} />

@@ -53,7 +53,7 @@ export default function SearchByArea() {
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("chairman"))) {
+    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("chairman") && !roles.includes("super-admin"))) {
       navigate("/login/user-login")
     }
   }

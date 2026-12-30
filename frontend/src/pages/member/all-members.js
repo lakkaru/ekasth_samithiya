@@ -91,7 +91,7 @@ export default function AllMembersList() {
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("chairman"))) {
+    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("chairman") && !roles.includes("super-admin"))) {
       navigate("/login/user-login")
     }
   }
@@ -125,7 +125,7 @@ export default function AllMembersList() {
   }
 
   useEffect(() => {
-    if (isAuthenticated && (roles.includes("vice-secretary") || roles.includes("chairman"))) {
+    if (isAuthenticated && (roles.includes("vice-secretary") || roles.includes("chairman") || roles.includes("super-admin"))) {
       fetchAllMembers()
     }
   }, [isAuthenticated, roles])

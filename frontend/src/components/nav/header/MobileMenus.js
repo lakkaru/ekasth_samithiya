@@ -108,9 +108,10 @@ export default function MobileMenuButtons({
                       onMenuItemClick={handleMenuItemClick}
                     />
 
-                    {/* Chairman Menu */}
+                    {/* Chairman / Super Admin read-only Society Info Menu */}
                     <ChairmanMobileMenu
-                      isChairman={isChairman}
+                      isChairman={isChairman || isSuperAdmin}
+                      sectionTitle={isChairman ? "සභාපති" : "සමිති තොරතුරු (බැලීමට පමණි)"}
                       onMenuItemClick={handleMenuItemClick}
                     />
 
@@ -136,7 +137,7 @@ export default function MobileMenuButtons({
                     
                     {/* Information Menu - visible to all authenticated members */}
                     <InformationMobileMenu
-                      isAuthenticated={!isSuperAdmin}
+                      isAuthenticated={isAuthenticated}
                       onMenuItemClick={handleMenuItemClick}
                     />
                     
