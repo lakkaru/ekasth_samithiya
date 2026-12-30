@@ -63,6 +63,30 @@ exports.login = async (req, res) => {
             userType = "member";
             const admin = await getAdminForYear(currentYear);
             roles = resolveMemberRolesWithAdmin(member, admin);
+            const memberIdNum = Number(member.member_id);
+            const extraCommitteeRoles = [];
+            if (Array.isArray(admin?.areaAdmins)) {
+              const isAreaAdmin = admin.areaAdmins.some(
+                (aa) => aa && aa.memberId !== null && aa.memberId !== undefined && Number(aa.memberId) === memberIdNum
+              );
+              if (isAreaAdmin) extraCommitteeRoles.push("area-admin");
+              const isAreaHelper = admin.areaAdmins.some(
+                (aa) =>
+                  aa &&
+                  ((aa.helper1?.memberId !== null && aa.helper1?.memberId !== undefined && Number(aa.helper1.memberId) === memberIdNum) ||
+                    (aa.helper2?.memberId !== null && aa.helper2?.memberId !== undefined && Number(aa.helper2.memberId) === memberIdNum))
+              );
+              if (isAreaHelper) extraCommitteeRoles.push("area-helper");
+            }
+            if (
+              Array.isArray(admin?.adjudicationPanel) &&
+              admin.adjudicationPanel.some(
+                (p) => p && p.memberId !== null && p.memberId !== undefined && Number(p.memberId) === memberIdNum
+              )
+            ) {
+              extraCommitteeRoles.push("adjudication-panel");
+            }
+            roles = Array.from(new Set([...roles, ...extraCommitteeRoles]));
           }
         }
       }

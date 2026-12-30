@@ -9,6 +9,7 @@ import {
   Avatar,
   Badge,
   Paper,
+  Chip,
 } from "@mui/material"
 import {
   Person as PersonIcon,
@@ -28,6 +29,7 @@ import ChairmanMobileMenu from "./mobileMenus/ChairmanMobileMenu"
 import AuditorMobileMenu from "./mobileMenus/AuditorMobileMenu"
 import SuperAdminMobileMenu from "./mobileMenus/SuperAdminMobileMenu"
 import InformationMobileMenu from "./mobileMenus/InformationMobileMenu"
+import { getOfficerRoleBadges } from "../../../utils/officerRoleLabels"
 
 export default function MobileMenuButtons({
   isAuthenticated,
@@ -45,6 +47,7 @@ export default function MobileMenuButtons({
   const isAuditor = roles.includes("auditor")
   const isSuperAdmin = roles.includes("super-admin")
   const hasLoanAccess = isLoanTreasurer || isTreasurer
+  const roleBadges = getOfficerRoleBadges(roles)
 
   const handleMenuItemClick = (path) => {
     handleMobileNavigate(path)
@@ -89,9 +92,28 @@ export default function MobileMenuButtons({
                         <Typography variant="body2" sx={{ fontWeight: 'bold' }}>
                           {memberName}
                         </Typography>
-                        <Typography variant="caption" sx={{ opacity: 0.8 }}>
+                        <Typography variant="caption" sx={{ opacity: 0.8, display: 'block' }}>
                           සාමාජික අංකය: #{memberId}
                         </Typography>
+                        {roleBadges.length > 0 && (
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.5 }}>
+                            {roleBadges.map((badge) => (
+                              <Chip
+                                key={badge.key}
+                                label={badge.label}
+                                size="small"
+                                sx={{
+                                  height: 20,
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  color: '#fff',
+                                  bgcolor: 'rgba(255,255,255,0.22)',
+                                  border: '1px solid rgba(255,255,255,0.45)',
+                                }}
+                              />
+                            ))}
+                          </Box>
+                        )}
                       </Box>
                     </Box>
 

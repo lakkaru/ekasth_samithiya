@@ -270,6 +270,7 @@ const Header = ({ siteTitle }) => {
           memberName={memberName}
           memberId={memberId}
           isAuthenticated={isAuthenticated}
+          roles={roles}
         />
       </header>
     </Box>

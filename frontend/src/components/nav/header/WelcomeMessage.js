@@ -1,39 +1,20 @@
 import React from 'react'
-
 import {
-//   AppBar,
   Box,
-//   Toolbar,
   Typography,
-//   Button,
-//   Menu,
-//   MenuItem,
-//   IconButton,
-//   Divider,
   Chip,
   Avatar,
-//   Badge,
   Paper,
-//   Accordion,
-//   AccordionSummary,
-//   AccordionDetails,
 } from "@mui/material"
-// import {
-//   Menu as MenuIcon,
-//   Person as PersonIcon,
-//   AccountBalance as AccountBalanceIcon,
-//   Groups as GroupsIcon,
-//   Payment as PaymentIcon,
-//   MonetizationOn as MonetizationOnIcon,
-//   Assessment as AssessmentIcon,
-//   Settings as SettingsIcon,
-//   Logout as LogoutIcon,
-//   Home as HomeIcon,
-//   Edit as EditIcon,
-//   ExpandMore as ExpandMoreIcon,
-// } from "@mui/icons-material"
+import { getOfficerRoleBadges } from "../../../utils/officerRoleLabels"
 
-export default function WelcomeMessage({memberName = "සාමාජික", memberId = "00", isAuthenticated = false}) {
+export default function WelcomeMessage({
+  memberName = "සාමාජික",
+  memberId = "00",
+  isAuthenticated = false,
+  roles = [],
+}) {
+  const roleBadges = getOfficerRoleBadges(roles)
   return (
     <Paper
         elevation={2}
@@ -59,7 +40,7 @@ export default function WelcomeMessage({memberName = "සාමාජික", me
           }}
         >
         {isAuthenticated && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0 }}>
             <Avatar sx={{ width: 28, height: 28, bgcolor: '#667eea', fontSize: '0.75rem', flexShrink: 0 }}>
               {(memberName || "").charAt(0).toUpperCase()}
             </Avatar>
@@ -73,6 +54,21 @@ export default function WelcomeMessage({memberName = "සාමාජික", me
             >
               ආයුබෝවන්, {memberName} <span style={{ color: '#666', fontSize: '0.75rem', fontWeight: 'normal' }}>#{memberId}</span>
             </Typography>
+            {roleBadges.map((badge) => (
+              <Chip
+                key={badge.key}
+                label={badge.label}
+                size="small"
+                sx={{
+                  height: 22,
+                  fontSize: "0.72rem",
+                  fontWeight: 700,
+                  color: badge.color,
+                  bgcolor: `${badge.color}18`,
+                  border: `1px solid ${badge.color}55`,
+                }}
+              />
+            ))}
           </Box>
         )}
         {!isAuthenticated && (
