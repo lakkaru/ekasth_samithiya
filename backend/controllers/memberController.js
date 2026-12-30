@@ -5239,6 +5239,163 @@ exports.getMembersWithSiblings = async (req, res) => {
     }
 };
 
+// Non-sensitive member & dependent directory search (available to all authenticated members)
+exports.searchMemberDirectory = async (req, res) => {
+  try {
+    const rawQuery = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const rawArea = typeof req.query.area === "string" ? req.query.area.trim() : "";
+    const hasAreaFilter = Boolean(rawArea && rawArea !== "all");
+
+    if (!rawQuery && !hasAreaFilter) {
+      return res.status(200).json({
+        success: true,
+        count: 0,
+        members: [],
+      });
+    }
+
+    const baseMatch = {
+      $or: [
+        { deactivated_at: { $exists: false } },
+        { deactivated_at: null },
+      ],
+    };
+
+    if (hasAreaFilter) {
+      baseMatch.area = rawArea;
+    }
+
+    const pipeline = [
+      { $match: baseMatch },
+      {
+        $lookup: {
+          from: "dependents",
+          localField: "dependents",
+          foreignField: "_id",
+          as: "dependents",
+        },
+      },
+      {
+        $addFields: {
+          livingDependents: {
+            $filter: {
+              input: "$dependents",
+              as: "dep",
+              cond: {
+                $or: [
+                  { $eq: ["$$dep.dateOfDeath", null] },
+                  { $not: ["$$dep.dateOfDeath"] },
+                ],
+              },
+            },
+          },
+        },
+      },
+    ];
+
+    const isNumericQuery = /^\d+$/.test(rawQuery);
+    const parsedNumericId = isNumericQuery ? parseInt(rawQuery, 10) : null;
+
+    if (rawQuery) {
+      const escapedQ = rawQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const searchConditions = [
+        { name: { $regex: escapedQ, $options: "i" } },
+        { "nominalMember.name": { $regex: escapedQ, $options: "i" } },
+        { "livingDependents.name": { $regex: escapedQ, $options: "i" } },
+      ];
+      if (isNumericQuery && Number.isInteger(parsedNumericId)) {
+        searchConditions.push({ member_id: parsedNumericId });
+      }
+      pipeline.push({ $match: { $or: searchConditions } });
+    }
+
+    pipeline.push(
+      {
+        $project: {
+          _id: 0,
+          member_id: 1,
+          name: 1,
+          area: 1,
+          dateOfDeath: 1,
+          nominalMember: {
+            name: 1,
+            relationship: 1,
+          },
+          livingDependents: {
+            $map: {
+              input: "$livingDependents",
+              as: "dep",
+              in: {
+                name: "$$dep.name",
+                relationship: "$$dep.relationship",
+              },
+            },
+          },
+        },
+      },
+      { $sort: { member_id: 1 } }
+    );
+
+    const rawMembers = await Member.aggregate(pipeline);
+    const qLower = rawQuery.toLowerCase();
+
+    const members = rawMembers
+      .map((m) => {
+        const isNominal = Boolean(m.dateOfDeath && m.nominalMember?.name);
+        const displayName = isNominal ? m.nominalMember.name : m.name || "";
+        const livingDependents = (m.livingDependents || []).map((d) => ({
+          name: d.name || "",
+          relationship: d.relationship || "",
+        }));
+
+        const memberIdMatches =
+          isNumericQuery && Number(m.member_id) === parsedNumericId;
+        const memberNameMatches = rawQuery
+          ? displayName.toLowerCase().includes(qLower) ||
+            (m.name || "").toLowerCase().includes(qLower)
+          : false;
+        const matchingDependentNames = rawQuery
+          ? livingDependents
+              .filter((d) => d.name.toLowerCase().includes(qLower))
+              .map((d) => d.name)
+          : [];
+
+        return {
+          member_id: m.member_id,
+          name: displayName,
+          isNominal,
+          area: m.area || "",
+          dependents: livingDependents,
+          matchInfo: {
+            memberNameMatches,
+            memberIdMatches,
+            matchingDependentNames,
+          },
+        };
+      })
+      .filter((m) => {
+        if (!rawQuery) return true;
+        return (
+          m.matchInfo.memberIdMatches ||
+          m.matchInfo.memberNameMatches ||
+          m.matchInfo.matchingDependentNames.length > 0
+        );
+      });
+
+    res.status(200).json({
+      success: true,
+      count: members.length,
+      members,
+    });
+  } catch (error) {
+    console.error("Error searching member directory:", error);
+    res.status(500).json({
+      success: false,
+      error: "සාමාජික තොරතුරු සෙවීමේදී දෝෂයක් සිදුවිය",
+    });
+  }
+};
+
 // Update 2024 opening balance (due2023) for a member (treasurer only)
 exports.updateOpening2024Balance = async (req, res) => {
   try {

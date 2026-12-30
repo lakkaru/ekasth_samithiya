@@ -74,6 +74,14 @@ const InformationMenu = ({ isAuthenticated }) => {
         </Typography>
         <MenuItem
           onClick={() => {
+            navigate("/info/member-directory")
+            handleMenuClose()
+          }}
+        >
+          🔍 සාමාජික / යැපෙන්නන් සෙවීම
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
             navigate("/info/siblings")
             handleMenuClose()
           }}

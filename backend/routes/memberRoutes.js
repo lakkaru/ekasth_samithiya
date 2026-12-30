@@ -40,6 +40,7 @@ const {
   getMembersStatusPublic,
   getAllMembersDue,
   getMembersWithSiblings,
+  searchMemberDirectory,
   updateOpening2024Balance,
 } = require("../controllers/memberController");
 const authMiddleware = require("../middleware/authMiddleware");
@@ -144,5 +145,7 @@ router.get("/freePublic", getMembersStatusPublic);
 router.get("/getAllMembersDue", authMiddleware(["vice-secretary", "treasurer", "chairman", "super-admin"]), getAllMembersDue);
 // get all members that have siblings in their dependent list (available to all logged-in members)
 router.get("/withSiblings", authMiddleware(), getMembersWithSiblings);
+// non-sensitive member & dependent directory search (available to all logged-in members)
+router.get("/directory", authMiddleware(), searchMemberDirectory);
 
 module.exports = router;
