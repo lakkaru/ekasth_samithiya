@@ -68,6 +68,7 @@ const CHAIRMAN_MOBILE_CATEGORIES = [
       { label: "සාමූහික වැඩ ලැයිස්තුව", path: "/commonworks", icon: <BuildIcon /> },
       { label: "ද්‍රව්‍ය ආධාර", path: "/funeral/extraDue", icon: <WarningIcon /> },
       { label: "මරණ ප්‍රතිලාභ", path: "/funeral/benefits", icon: <ReceiptIcon /> },
+      { label: "නිලධාරී මණ්ඩලය", path: "/info/officers", icon: <PeopleIcon /> },
     ],
   },
 ]

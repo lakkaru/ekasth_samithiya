@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { Admin, AdminUser } = require('../models/Admin');
 const Member = require('../models/Member');
+const authMiddleware = require('../middleware/authMiddleware');
 const {
   PRIMARY_ADMIN_FIELDS,
   syncMemberOfficerRolesFromAdmin,
@@ -49,7 +50,7 @@ function getConflictingPrimaryOrAreaAdminRole(adminDoc, memberId) {
 }
 
 // Get all configured effective years for admin structures
-router.get('/years', async (req, res) => {
+router.get('/years', authMiddleware(['super-admin', 'vice-secretary']), async (req, res) => {
   try {
     const currentYear = new Date().getFullYear();
     const docs = await Admin.find({ year: { $ne: null } })
@@ -65,8 +66,157 @@ router.get('/years', async (req, res) => {
   }
 });
 
+// Read-only society officers directory (main roles, sub roles, adjudication panel, area admins & helpers)
+// Available to chairman and super-admin; does NOT expose AdminUser accounts or password hashes.
+router.get('/officers-view', authMiddleware(['super-admin', 'chairman']), async (req, res) => {
+  try {
+    const currentYear = new Date().getFullYear();
+    const targetYear = parseYearParam(req.query.year, currentYear);
+
+    const allYearDocs = await Admin.find({}).lean();
+    const yearsSet = new Set(
+      allYearDocs.map((d) => Number(d.year)).filter((y) => Number.isInteger(y))
+    );
+    yearsSet.add(currentYear);
+    const availableYears = Array.from(yearsSet).sort((a, b) => b - a);
+
+    let adminDoc = allYearDocs.find((d) => Number(d.year) === targetYear) || null;
+    if (!adminDoc && targetYear === currentYear) {
+      adminDoc = allYearDocs.find((d) => d.year === undefined || d.year === null) || null;
+    }
+
+    const existsForYear = Boolean(adminDoc);
+    const admin = adminDoc || { year: targetYear, areaAdmins: [], adjudicationPanel: [] };
+
+    const docsForStreak = existsForYear
+      ? [
+          ...allYearDocs.filter((d) => Number(d?.year) !== targetYear),
+          { ...admin, year: targetYear },
+        ]
+      : allYearDocs;
+
+    // Collect all member IDs needed for single batched lookup
+    const memberIdSet = new Set();
+    for (const role of MAIN_OFFICER_FIELDS) {
+      const mId = admin[role]?.memberId;
+      if (mId !== null && mId !== undefined) memberIdSet.add(Number(mId));
+    }
+    (admin.areaAdmins || []).forEach((aa) => {
+      if (!aa) return;
+      if (aa.memberId !== null && aa.memberId !== undefined) memberIdSet.add(Number(aa.memberId));
+      if (aa.helper1?.memberId !== null && aa.helper1?.memberId !== undefined) {
+        memberIdSet.add(Number(aa.helper1.memberId));
+      }
+      if (aa.helper2?.memberId !== null && aa.helper2?.memberId !== undefined) {
+        memberIdSet.add(Number(aa.helper2.memberId));
+      }
+    });
+    const rawPanel = Array.isArray(admin.adjudicationPanel)
+      ? admin.adjudicationPanel.filter((p) => p && p.memberId !== null && p.memberId !== undefined)
+      : [];
+    rawPanel.forEach((p) => memberIdSet.add(Number(p.memberId)));
+
+    const allMemberIds = Array.from(memberIdSet).filter((n) => Number.isFinite(n));
+    const memberDocs =
+      allMemberIds.length > 0
+        ? await Member.find({ member_id: { $in: allMemberIds } })
+            .select('member_id name area phone mobile whatsApp')
+            .lean()
+        : [];
+    const memberMap = new Map(memberDocs.map((m) => [Number(m.member_id), m]));
+
+    // Build main + sub officers
+    const mainOfficers = [];
+    for (const role of MAIN_OFFICER_FIELDS) {
+      const assigned = admin[role];
+      if (assigned && assigned.memberId !== null && assigned.memberId !== undefined) {
+        const mId = Number(assigned.memberId);
+        const memberData = memberMap.get(mId);
+        const { consecutiveYears, sinceYear } = getMainOfficerConsecutiveYears(
+          docsForStreak,
+          role,
+          mId,
+          targetYear
+        );
+        mainOfficers.push({
+          role,
+          member_id: mId,
+          name: assigned.name || memberData?.name || '',
+          area: memberData?.area || '',
+          phone: memberData?.phone || '',
+          mobile: memberData?.mobile || '',
+          whatsApp: memberData?.whatsApp || '',
+          year: targetYear,
+          consecutiveYears,
+          consecutiveSinceYear: sinceYear,
+        });
+      }
+    }
+
+    // Build area officers (area admin + helper 1 + helper 2)
+    const areaOfficers = [];
+    (admin.areaAdmins || []).forEach((aa) => {
+      if (!aa) return;
+      const pushAreaEntry = (entry, roleKey) => {
+        if (!entry || entry.memberId === null || entry.memberId === undefined) return;
+        const mId = Number(entry.memberId);
+        const memberData = memberMap.get(mId);
+        areaOfficers.push({
+          memberId: mId,
+          name: entry.name || memberData?.name || '',
+          area: aa.area || '',
+          role: roleKey,
+          phone: memberData?.phone || '',
+          mobile: memberData?.mobile || '',
+          whatsApp: memberData?.whatsApp || '',
+          year: targetYear,
+        });
+      };
+      pushAreaEntry(aa, 'area-admin');
+      pushAreaEntry(aa.helper1, 'area-helper-1');
+      pushAreaEntry(aa.helper2, 'area-helper-2');
+    });
+
+    // Build adjudication panel (up to 5)
+    const adjudicationPanel = rawPanel.map((p) => {
+      const mId = Number(p.memberId);
+      const memberData = memberMap.get(mId);
+      const { consecutiveYears, sinceYear } = getAdjudicationPanelConsecutiveYears(
+        docsForStreak,
+        mId,
+        targetYear
+      );
+      return {
+        memberId: mId,
+        name: p.name || memberData?.name || '',
+        area: memberData?.area || '',
+        phone: memberData?.phone || '',
+        mobile: memberData?.mobile || '',
+        whatsApp: memberData?.whatsApp || '',
+        year: targetYear,
+        consecutiveYears,
+        consecutiveSinceYear: sinceYear,
+      };
+    });
+
+    res.json({
+      success: true,
+      year: targetYear,
+      currentYear,
+      isCurrentYear: targetYear === currentYear,
+      existsForYear,
+      availableYears,
+      mainOfficers,
+      areaOfficers,
+      adjudicationPanel,
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Get admin structure for a specific effective year (defaults to current calendar year)
-router.get('/admin-structure', async (req, res) => {
+router.get('/admin-structure', authMiddleware(['super-admin', 'vice-secretary']), async (req, res) => {
   try {
     const currentYear = new Date().getFullYear();
     const targetYear = parseYearParam(req.query.year, currentYear);
@@ -299,7 +449,7 @@ router.get('/admin-structure', async (req, res) => {
 });
 
 // Copy all officer and area admin appointments from sourceYear to targetYear
-router.post('/copy-year', async (req, res) => {
+router.post('/copy-year', authMiddleware(['super-admin']), async (req, res) => {
   try {
     const currentYear = new Date().getFullYear();
     const sourceYear = parseYearParam(req.body.sourceYear, null);
@@ -350,7 +500,7 @@ router.post('/copy-year', async (req, res) => {
 });
 
 // Update member roles for a specific effective year (defaults to current year)
-router.put('/assign-role', async (req, res) => {
+router.put('/assign-role', authMiddleware(['super-admin']), async (req, res) => {
   try {
     const currentYear = new Date().getFullYear();
     const { member_id, roles, name } = req.body;
@@ -431,7 +581,7 @@ router.put('/assign-role', async (req, res) => {
 });
 
 // Get suitable officers
-router.get('/suitable-officers', async (req, res) => {
+router.get('/suitable-officers', authMiddleware(['super-admin', 'vice-secretary']), async (req, res) => {
   try {
     const members = await Member.find({
       status: { $ne: 'inactive' },
@@ -447,7 +597,7 @@ router.get('/suitable-officers', async (req, res) => {
 });
 
 // Get members by area (with grouping for administrative areas)
-router.get('/members-by-area/:area', async (req, res) => {
+router.get('/members-by-area/:area', authMiddleware(['super-admin', 'vice-secretary']), async (req, res) => {
   try {
     let { area } = req.params;
 
@@ -476,7 +626,7 @@ router.get('/members-by-area/:area', async (req, res) => {
 });
 
 // Assign area admin or helper for a specific effective year (defaults to current year)
-router.put('/assign-area-role', async (req, res) => {
+router.put('/assign-area-role', authMiddleware(['super-admin']), async (req, res) => {
   try {
     const currentYear = new Date().getFullYear();
     const { member_id, name, area, role } = req.body;
@@ -521,7 +671,7 @@ router.put('/assign-area-role', async (req, res) => {
 });
 
 // Remove area admin or helper for a specific effective year (defaults to current year)
-router.delete('/remove-area-role', async (req, res) => {
+router.delete('/remove-area-role', authMiddleware(['super-admin']), async (req, res) => {
   try {
     const currentYear = new Date().getFullYear();
     const { area, role } = req.body;
@@ -558,7 +708,7 @@ router.delete('/remove-area-role', async (req, res) => {
 });
 
 // Add a member to the 5-member Adjudication Panel for a specific year
-router.put('/adjudication-panel', async (req, res) => {
+router.put('/adjudication-panel', authMiddleware(['super-admin']), async (req, res) => {
   try {
     const currentYear = new Date().getFullYear();
     const { member_id, name } = req.body;
@@ -623,7 +773,7 @@ router.put('/adjudication-panel', async (req, res) => {
 });
 
 // Remove a member from the Adjudication Panel for a specific year
-router.delete('/adjudication-panel', async (req, res) => {
+router.delete('/adjudication-panel', authMiddleware(['super-admin']), async (req, res) => {
   try {
     const currentYear = new Date().getFullYear();
     const { member_id } = req.body;

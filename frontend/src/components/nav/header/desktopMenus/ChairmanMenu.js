@@ -46,6 +46,7 @@ const CHAIRMAN_MENU_CATEGORIES = [
       { label: "සාමූහික වැඩ ලැයිස්තුව", path: "/commonworks", dividerBefore: true },
       { label: "ද්‍රව්‍ය ආධාර", path: "/funeral/extraDue" },
       { label: "මරණ ප්‍රතිලාභ", path: "/funeral/benefits" },
+      { label: "නිලධාරී මණ්ඩලය", path: "/info/officers", dividerBefore: true },
     ],
   },
 ]
