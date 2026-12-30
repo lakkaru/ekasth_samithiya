@@ -105,6 +105,7 @@ const adminSchema = new mongoose.Schema(
     cemeteryInspector: { type: mainAdminSchema, default: () => ({}) },
     storeKeeper: { type: mainAdminSchema, default: () => ({}) },
     areaAdmins: { type: [areaAdminSchema], default: [] },
+    adjudicationPanel: { type: [mainAdminSchema], default: [] },
   },
   {
     timestamps: true,

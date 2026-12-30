@@ -125,6 +125,19 @@ function getMemberOfficerHistory(memberId, allAdminDocs = []) {
       }
     }
 
+    if (Array.isArray(doc.adjudicationPanel)) {
+      for (const panelMember of doc.adjudicationPanel) {
+        if (
+          panelMember &&
+          panelMember.memberId !== null &&
+          panelMember.memberId !== undefined &&
+          Number(panelMember.memberId) === numId
+        ) {
+          yearRoles.push({ role: "adjudication-panel", area: null });
+        }
+      }
+    }
+
     if (yearRoles.length > 0) {
       const prev = byYear.get(yr) || [];
       byYear.set(yr, [...prev, ...yearRoles]);
@@ -192,6 +205,16 @@ function cloneAdminStructureFields(sourceDoc = {}) {
       }))
     : [];
 
+  cloned.adjudicationPanel = Array.isArray(sourceDoc?.adjudicationPanel)
+    ? sourceDoc.adjudicationPanel
+        .filter((p) => p && p.memberId !== null && p.memberId !== undefined)
+        .slice(0, 5)
+        .map((p) => ({
+          memberId: Number(p.memberId),
+          name: p.name ? String(p.name) : "",
+        }))
+    : [];
+
   return cloned;
 }
 
@@ -232,6 +255,48 @@ function getMainOfficerConsecutiveYears(allAdminDocs = [], roleField, memberId, 
   return { consecutiveYears, sinceYear };
 }
 
+/**
+ * Computes how many consecutive calendar years `memberId` has served on the
+ * Adjudication Panel ending at `targetYear` (inclusive).
+ */
+function getAdjudicationPanelConsecutiveYears(allAdminDocs = [], memberId, targetYear) {
+  const numId = Number(memberId);
+  const startYr = Number(targetYear);
+  if (!Number.isFinite(numId) || !Number.isInteger(startYr)) {
+    return { consecutiveYears: 0, sinceYear: null };
+  }
+
+  const docByYear = new Map();
+  if (Array.isArray(allAdminDocs)) {
+    for (const doc of allAdminDocs) {
+      if (doc && Number.isInteger(Number(doc.year))) {
+        docByYear.set(Number(doc.year), doc);
+      }
+    }
+  }
+
+  let consecutiveYears = 0;
+  let sinceYear = null;
+  let yr = startYr;
+  while (docByYear.has(yr)) {
+    const panel = docByYear.get(yr)?.adjudicationPanel;
+    const isMember =
+      Array.isArray(panel) &&
+      panel.some(
+        (p) => p && p.memberId !== null && p.memberId !== undefined && Number(p.memberId) === numId
+      );
+    if (isMember) {
+      consecutiveYears += 1;
+      sinceYear = yr;
+      yr -= 1;
+    } else {
+      break;
+    }
+  }
+
+  return { consecutiveYears, sinceYear };
+}
+
 module.exports = {
   MAIN_OFFICER_FIELDS,
   parseYearParam,
@@ -241,4 +306,5 @@ module.exports = {
   getMemberOfficerHistory,
   cloneAdminStructureFields,
   getMainOfficerConsecutiveYears,
+  getAdjudicationPanelConsecutiveYears,
 };

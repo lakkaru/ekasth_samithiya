@@ -11,7 +11,42 @@ const {
   parseYearParam,
   cloneAdminStructureFields,
   getMainOfficerConsecutiveYears,
+  getAdjudicationPanelConsecutiveYears,
 } = require('../utils/adminHelper');
+
+const ADJUDICATION_PANEL_MAX = 5;
+
+function isMemberInAdjudicationPanel(adminDoc, memberId) {
+  const numId = Number(memberId);
+  if (!adminDoc || !Array.isArray(adminDoc.adjudicationPanel) || !Number.isFinite(numId)) {
+    return false;
+  }
+  return adminDoc.adjudicationPanel.some(
+    (p) => p && p.memberId !== null && p.memberId !== undefined && Number(p.memberId) === numId
+  );
+}
+
+function getConflictingPrimaryOrAreaAdminRole(adminDoc, memberId) {
+  const numId = Number(memberId);
+  if (!adminDoc || !Number.isFinite(numId)) return null;
+
+  for (const field of PRIMARY_ADMIN_FIELDS) {
+    const assignedId = adminDoc[field]?.memberId;
+    if (assignedId !== null && assignedId !== undefined && Number(assignedId) === numId) {
+      return { type: 'primary', role: field };
+    }
+  }
+
+  if (Array.isArray(adminDoc.areaAdmins)) {
+    for (const aa of adminDoc.areaAdmins) {
+      if (aa && aa.memberId !== null && aa.memberId !== undefined && Number(aa.memberId) === numId) {
+        return { type: 'area-admin', area: aa.area || '' };
+      }
+    }
+  }
+
+  return null;
+}
 
 // Get all configured effective years for admin structures
 router.get('/years', async (req, res) => {
@@ -155,12 +190,44 @@ router.get('/admin-structure', async (req, res) => {
       };
     });
 
+    // Enrich adjudication panel members (up to 5)
+    const rawPanel = Array.isArray(admin.adjudicationPanel)
+      ? admin.adjudicationPanel.filter((p) => p && p.memberId !== null && p.memberId !== undefined)
+      : [];
+    const panelMemberIds = rawPanel.map((p) => Number(p.memberId));
+    const panelMemberDocs =
+      panelMemberIds.length > 0
+        ? await Member.find({ member_id: { $in: panelMemberIds } })
+            .select('member_id name area phone mobile whatsApp')
+            .lean()
+        : [];
+    const adjudicationPanel = rawPanel.map((p) => {
+      const m = panelMemberDocs.find((doc) => Number(doc.member_id) === Number(p.memberId));
+      const { consecutiveYears, sinceYear } = getAdjudicationPanelConsecutiveYears(
+        docsForStreak,
+        p.memberId,
+        targetYear
+      );
+      return {
+        memberId: Number(p.memberId),
+        name: p.name || m?.name || '',
+        area: m?.area || '',
+        phone: m?.phone,
+        mobile: m?.mobile,
+        whatsApp: m?.whatsApp,
+        year: targetYear,
+        consecutiveYears,
+        consecutiveSinceYear: sinceYear,
+      };
+    });
+
     // Build previous-year officer lookup (targetYear - 1) for per-role copy actions
     const previousYear = targetYear - 1;
     const prevAdminDoc =
       allYearDocs.find((d) => Number(d?.year) === previousYear) || null;
     const previousYearMainOfficers = {};
     const previousYearAreaOfficers = [];
+    const previousYearAdjudicationPanel = [];
 
     if (prevAdminDoc) {
       for (const role of MAIN_OFFICER_FIELDS) {
@@ -198,6 +265,16 @@ router.get('/admin-structure', async (req, res) => {
           });
         }
       });
+      if (Array.isArray(prevAdminDoc.adjudicationPanel)) {
+        prevAdminDoc.adjudicationPanel.forEach((p) => {
+          if (p && p.memberId !== null && p.memberId !== undefined) {
+            previousYearAdjudicationPanel.push({
+              memberId: Number(p.memberId),
+              name: p.name || "",
+            });
+          }
+        });
+      }
     }
 
     res.json({
@@ -210,9 +287,11 @@ router.get('/admin-structure', async (req, res) => {
       admin,
       mainOfficers,
       areaOfficers,
+      adjudicationPanel,
       previousYear,
       previousYearMainOfficers,
       previousYearAreaOfficers,
+      previousYearAdjudicationPanel,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -287,6 +366,12 @@ router.put('/assign-role', async (req, res) => {
       admin = new Admin({ year: targetYear });
     }
 
+    if (role === 'area-admin' && isMemberInAdjudicationPanel(admin, member_id)) {
+      return res.status(400).json({
+        error: 'විනිශ්චය මණ්ඩලයේ සාමාජිකයෙකුට ප්‍රධාන වසම් පරිපාලක (කාරක සභික) තනතුරක් පැවරිය නොහැක',
+      });
+    }
+
     const officerRolesOnly = Array.from(
       new Set((roles || []).filter((role) => role !== 'member'))
     );
@@ -296,6 +381,11 @@ router.put('/assign-role', async (req, res) => {
     if (primaryRolesSelected.length > 1) {
       return res.status(400).json({
         error: 'සාමාජිකයෙකුට ප්‍රධාන නිලධාරී තනතුරු එකකට වඩා පැවරිය නොහැක',
+      });
+    }
+    if (primaryRolesSelected.length > 0 && isMemberInAdjudicationPanel(admin, member_id)) {
+      return res.status(400).json({
+        error: 'විනිශ්චය මණ්ඩලයේ සාමාජිකයෙකුට ප්‍රධාන නිලධාරී තනතුරක් පැවරිය නොහැක',
       });
     }
 
@@ -397,6 +487,12 @@ router.put('/assign-area-role', async (req, res) => {
       admin = new Admin({ year: targetYear });
     }
 
+    if (role === 'area-admin' && isMemberInAdjudicationPanel(admin, member_id)) {
+      return res.status(400).json({
+        error: 'විනිශ්චය මණ්ඩලයේ සාමාජිකයෙකුට ප්‍රධාන වසම් පරිපාලක (කාරක සභික) තනතුරක් පැවරිය නොහැක',
+      });
+    }
+
     let areaAdmin = admin.areaAdmins.find((aa) => aa.area === area);
     if (!areaAdmin) {
       areaAdmin = { area, memberId: null, name: "", helper1: {}, helper2: {} };
@@ -455,6 +551,99 @@ router.delete('/remove-area-role', async (req, res) => {
       success: true,
       year: targetYear,
       message: `Removed ${role} for ${area} (${targetYear})`,
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Add a member to the 5-member Adjudication Panel for a specific year
+router.put('/adjudication-panel', async (req, res) => {
+  try {
+    const currentYear = new Date().getFullYear();
+    const { member_id, name } = req.body;
+    const targetYear = parseYearParam(req.body.year, currentYear);
+    const numId = Number(member_id);
+
+    if (!Number.isFinite(numId) || numId <= 0) {
+      return res.status(400).json({ error: 'Valid member_id is required' });
+    }
+
+    const member = await Member.findOne({ member_id: numId });
+    if (!member) {
+      return res.status(404).json({ error: 'Member not found' });
+    }
+
+    let admin = await Admin.findOne({ year: targetYear });
+    if (!admin) {
+      admin = new Admin({ year: targetYear });
+    }
+
+    if (!Array.isArray(admin.adjudicationPanel)) {
+      admin.adjudicationPanel = [];
+    }
+
+    if (isMemberInAdjudicationPanel(admin, numId)) {
+      return res.status(400).json({
+        error: 'මෙම සාමාජිකයා දැනටමත් විනිශ්චය මණ්ඩලයේ සිටී',
+      });
+    }
+
+    if (admin.adjudicationPanel.length >= ADJUDICATION_PANEL_MAX) {
+      return res.status(400).json({
+        error: `විනිශ්චය මණ්ඩලයට උපරිම සාමාජිකයන් ${ADJUDICATION_PANEL_MAX} දෙනෙකු පමණක් පත් කළ හැක`,
+      });
+    }
+
+    const conflict = getConflictingPrimaryOrAreaAdminRole(admin, numId);
+    if (conflict) {
+      return res.status(400).json({
+        error:
+          conflict.type === 'primary'
+            ? 'ප්‍රධාන නිලධාරී තනතුරක් දරන සාමාජිකයෙකු විනිශ්චය මණ්ඩලයට පත් කළ නොහැක'
+            : 'ප්‍රධාන වසම් පරිපාලක (කාරක සභික) තනතුරක් දරන සාමාජිකයෙකු විනිශ්චය මණ්ඩලයට පත් කළ නොහැක',
+      });
+    }
+
+    admin.adjudicationPanel.push({
+      memberId: numId,
+      name: name || member.name || '',
+    });
+
+    await admin.save();
+
+    res.json({
+      success: true,
+      year: targetYear,
+      adjudicationPanel: admin.adjudicationPanel,
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Remove a member from the Adjudication Panel for a specific year
+router.delete('/adjudication-panel', async (req, res) => {
+  try {
+    const currentYear = new Date().getFullYear();
+    const { member_id } = req.body;
+    const targetYear = parseYearParam(req.body.year, currentYear);
+    const numId = Number(member_id);
+
+    const admin = await Admin.findOne({ year: targetYear });
+    if (!admin) {
+      return res.status(404).json({ error: `Admin document not found for year ${targetYear}` });
+    }
+
+    admin.adjudicationPanel = (admin.adjudicationPanel || []).filter(
+      (p) => p && Number(p.memberId) !== numId
+    );
+    await admin.save();
+
+    res.json({
+      success: true,
+      year: targetYear,
+      adjudicationPanel: admin.adjudicationPanel,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });

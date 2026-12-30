@@ -39,6 +39,7 @@ import {
   CalendarMonth as CalendarIcon,
   Delete as DeleteIcon,
   Edit as EditIcon,
+  Gavel as GavelIcon,
   Groups as GroupsIcon,
   LocationOn as LocationIcon,
   LockReset as LockResetIcon,
@@ -116,6 +117,7 @@ const AdminDashboard = () => {
   const [loading, setLoading] = useState(true)
   const [mainOfficers, setMainOfficers] = useState([])
   const [areaOfficers, setAreaOfficers] = useState([])
+  const [adjudicationPanel, setAdjudicationPanel] = useState([])
   const [availableYears, setAvailableYears] = useState([currentYear])
   const [settings, setSettings] = useState([])
   const [officers, setOfficers] = useState([])
@@ -161,6 +163,9 @@ const AdminDashboard = () => {
       const data = committeeRes.value.data || {}
       setMainOfficers(Array.isArray(data.mainOfficers) ? data.mainOfficers : [])
       setAreaOfficers(Array.isArray(data.areaOfficers) ? data.areaOfficers : [])
+      setAdjudicationPanel(
+        Array.isArray(data.adjudicationPanel) ? data.adjudicationPanel : []
+      )
       const years =
         Array.isArray(data.availableYears) && data.availableYears.length > 0
           ? data.availableYears
@@ -904,6 +909,165 @@ const AdminDashboard = () => {
                   assignedCount: assignedSubCount,
                   icon: <PeopleIcon color="secondary" fontSize="small" />,
                 })}
+                {/* Adjudication Panel Table (5 members, no consecutive-year limit) */}
+                <Paper
+                  elevation={0}
+                  sx={{
+                    borderRadius: 3,
+                    border: "1px solid #e2e8f0",
+                    overflow: "hidden",
+                  }}
+                >
+                  <Box
+                    sx={{
+                      px: 2.5,
+                      py: 1.75,
+                      bgcolor: "#f8fafc",
+                      borderBottom: "1px solid #e2e8f0",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 1.5,
+                    }}
+                  >
+                    <Box sx={{ minWidth: 0 }}>
+                      <Box
+                        sx={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 1,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <GavelIcon sx={{ color: "#6d28d9" }} fontSize="small" />
+                        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                          {currentYear} විනිශ්චය මණ්ඩලය
+                        </Typography>
+                        <Chip
+                          size="small"
+                          color={adjudicationPanel.length === 5 ? "success" : "primary"}
+                          variant="outlined"
+                          label={`${adjudicationPanel.length} / 5 පත් කර ඇත`}
+                          sx={{ fontWeight: 700, bgcolor: "#fff" }}
+                        />
+                      </Box>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ display: "block", mt: 0.35 }}
+                      >
+                        ප්‍රධාන නිලධාරී / කාරක සභික නොවන සාමාජිකයන් 5 • අඛණ්ඩ වසර සීමාවක් නොමැත
+                      </Typography>
+                    </Box>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<EditIcon />}
+                      onClick={() => navigate("/admin/role-management")}
+                      sx={{
+                        borderRadius: 2,
+                        textTransform: "none",
+                        fontWeight: 600,
+                      }}
+                    >
+                      සංස්කරණය කරන්න
+                    </Button>
+                  </Box>
+                  <TableContainer>
+                    <Table size="small">
+                      <TableHead>
+                        <TableRow sx={{ bgcolor: "#f1f5f9" }}>
+                          <TableCell sx={{ fontWeight: 700, py: 1.25, width: 48 }}>#</TableCell>
+                          <TableCell sx={{ fontWeight: 700, py: 1.25 }}>සාමාජිකයා</TableCell>
+                          <TableCell
+                            sx={{
+                              fontWeight: 700,
+                              py: 1.25,
+                              display: { xs: "none", sm: "table-cell" },
+                            }}
+                          >
+                            වසම
+                          </TableCell>
+                          <TableCell
+                            align="center"
+                            sx={{ fontWeight: 700, py: 1.25, whiteSpace: "nowrap" }}
+                          >
+                            අඛණ්ඩ වසර
+                          </TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {adjudicationPanel.length > 0 ? (
+                          adjudicationPanel.map((member, idx) => {
+                            const streakYears = member.consecutiveYears || 1
+                            return (
+                              <TableRow key={member.memberId} hover>
+                                <TableCell sx={{ py: 1.1, color: "text.secondary", fontWeight: 700 }}>
+                                  {idx + 1}
+                                </TableCell>
+                                <TableCell sx={{ py: 1.1 }}>
+                                  <Box
+                                    sx={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 1,
+                                      flexWrap: "wrap",
+                                    }}
+                                  >
+                                    <Chip
+                                      label={`#${member.memberId}`}
+                                      size="small"
+                                      variant="outlined"
+                                      sx={{ height: 22, fontSize: "0.72rem", fontWeight: 700 }}
+                                    />
+                                    <Typography variant="body2" fontWeight={600}>
+                                      {member.name}
+                                    </Typography>
+                                  </Box>
+                                </TableCell>
+                                <TableCell
+                                  sx={{
+                                    py: 1.1,
+                                    display: { xs: "none", sm: "table-cell" },
+                                    color: "text.secondary",
+                                  }}
+                                >
+                                  {member.area || "-"}
+                                </TableCell>
+                                <TableCell align="center" sx={{ py: 1.1, whiteSpace: "nowrap" }}>
+                                  <Tooltip
+                                    title={
+                                      streakYears > 1
+                                        ? `${member.consecutiveSinceYear} – ${currentYear} (අඛණ්ඩ වසර සීමාවක් නොමැත)`
+                                        : `${currentYear} (පළමු වසර • සීමාවක් නොමැත)`
+                                    }
+                                  >
+                                    <Chip
+                                      label={`වසර ${streakYears}`}
+                                      size="small"
+                                      color={streakYears >= 2 ? "info" : "default"}
+                                      variant="outlined"
+                                      sx={{ fontWeight: 700, fontSize: "0.75rem" }}
+                                    />
+                                  </Tooltip>
+                                </TableCell>
+                              </TableRow>
+                            )
+                          })
+                        ) : (
+                          <TableRow>
+                            <TableCell colSpan={4} sx={{ py: 2.5, textAlign: "center" }}>
+                              <Typography variant="body2" color="text.secondary">
+                                විනිශ්චය මණ්ඩලය සඳහා තවමත් සාමාජිකයන් පත් කර නැත
+                              </Typography>
+                            </TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                </Paper>
               </Box>
             </Grid2>
 

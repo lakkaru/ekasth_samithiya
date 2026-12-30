@@ -40,6 +40,7 @@ import {
   Dashboard as DashboardIcon,
   Delete as DeleteIcon,
   Edit as EditIcon,
+  Gavel as GavelIcon,
   Groups as GroupsIcon,
   LocationOn as LocationIcon,
   People as PeopleIcon,
@@ -117,11 +118,15 @@ const RoleManagement = () => {
   const [members, setMembers] = useState([])
   const [currentOfficers, setCurrentOfficers] = useState([])
   const [areaOfficers, setAreaOfficers] = useState([])
+  const [adjudicationPanel, setAdjudicationPanel] = useState([])
   const [previousYearMainOfficers, setPreviousYearMainOfficers] = useState({})
   const [previousYearAreaOfficers, setPreviousYearAreaOfficers] = useState([])
+  const [previousYearAdjudicationPanel, setPreviousYearAdjudicationPanel] = useState([])
 
   const [openDialog, setOpenDialog] = useState(false)
   const [openAreaDialog, setOpenAreaDialog] = useState(false)
+  const [openPanelDialog, setOpenPanelDialog] = useState(false)
+  const [selectedPanelMember, setSelectedPanelMember] = useState(null)
   const [presetRole, setPresetRole] = useState("")
   const [isEditingMember, setIsEditingMember] = useState(false)
   const [selectedMember, setSelectedMember] = useState(null)
@@ -161,8 +166,10 @@ const RoleManagement = () => {
       setAvailableYears(years)
       setCurrentOfficers(adminResponse.data.mainOfficers || [])
       setAreaOfficers(adminResponse.data.areaOfficers || [])
+      setAdjudicationPanel(adminResponse.data.adjudicationPanel || [])
       setPreviousYearMainOfficers(adminResponse.data.previousYearMainOfficers || {})
       setPreviousYearAreaOfficers(adminResponse.data.previousYearAreaOfficers || [])
+      setPreviousYearAdjudicationPanel(adminResponse.data.previousYearAdjudicationPanel || [])
     } catch (err) {
       console.error("Error fetching officer data:", err)
       setError("නිලධාරී දත්ත ලබා ගැනීමේදී දෝෂයක් ඇති විය")
@@ -207,6 +214,102 @@ const RoleManagement = () => {
     () => SUB_OFFICER_ROLES.filter((r) => getOfficersByRole(r.value).length > 0).length,
     [getOfficersByRole]
   )
+
+  const ineligiblePanelMemberIds = useMemo(() => {
+    const blocked = new Set()
+    currentOfficers.forEach((o) => {
+      if (MAIN_ROLE_VALUES.includes(o.role)) {
+        blocked.add(Number(o.member_id))
+      }
+    })
+    areaOfficers.forEach((ao) => {
+      if (ao.role === "area-admin") {
+        blocked.add(Number(ao.memberId))
+      }
+    })
+    adjudicationPanel.forEach((pm) => {
+      blocked.add(Number(pm.memberId))
+    })
+    return blocked
+  }, [currentOfficers, areaOfficers, adjudicationPanel])
+
+  const eligiblePanelMembers = useMemo(
+    () => members.filter((m) => !ineligiblePanelMemberIds.has(Number(m.member_id))),
+    [members, ineligiblePanelMemberIds]
+  )
+
+  const copyablePrevPanelMembers = useMemo(
+    () =>
+      previousYearAdjudicationPanel.filter(
+        (p) => !ineligiblePanelMemberIds.has(Number(p.memberId))
+      ),
+    [previousYearAdjudicationPanel, ineligiblePanelMemberIds]
+  )
+
+  const handleOpenPanelDialog = () => {
+    setSelectedPanelMember(null)
+    setOpenPanelDialog(true)
+    setError("")
+    setSuccess("")
+  }
+
+  const handleClosePanelDialog = () => {
+    if (loading) return
+    setOpenPanelDialog(false)
+    setSelectedPanelMember(null)
+  }
+
+  const handleAddPanelMember = async (memberObj = selectedPanelMember) => {
+    const memberIdVal = memberObj?.member_id ?? memberObj?.memberId
+    if (!memberIdVal) return
+    setError("")
+    setSuccess("")
+    try {
+      setLoading(true)
+      await api.put(`${baseUrl}/admin-management/adjudication-panel`, {
+        member_id: Number(memberIdVal),
+        name: memberObj.name || "",
+        year: selectedYear,
+      })
+      setSuccess(`#${memberIdVal} ${memberObj.name} විනිශ්චය මණ්ඩලයට එක් කරන ලදී`)
+      setOpenPanelDialog(false)
+      setSelectedPanelMember(null)
+      fetchData(selectedYear)
+    } catch (err) {
+      console.error("Error adding adjudication panel member:", err)
+      setError(
+        "විනිශ්චය මණ්ඩලයට එක් කිරීමේදී දෝෂයක්: " +
+          (err.response?.data?.error || err.message)
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleRemovePanelMember = async (panelMember) => {
+    if (!panelMember?.memberId) return
+    setError("")
+    setSuccess("")
+    try {
+      setLoading(true)
+      await api.delete(`${baseUrl}/admin-management/adjudication-panel`, {
+        data: {
+          member_id: Number(panelMember.memberId),
+          year: selectedYear,
+        },
+      })
+      setSuccess(`#${panelMember.memberId} ${panelMember.name} විනිශ්චය මණ්ඩලයෙන් ඉවත් කරන ලදී`)
+      fetchData(selectedYear)
+    } catch (err) {
+      console.error("Error removing adjudication panel member:", err)
+      setError(
+        "විනිශ්චය මණ්ඩලයෙන් ඉවත් කිරීමේදී දෝෂයක්: " +
+          (err.response?.data?.error || err.message)
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
 
   const selectedMainRole =
     selectedRoles.find((r) => MAIN_ROLE_VALUES.includes(r)) || ""
@@ -455,6 +558,8 @@ const RoleManagement = () => {
         await handleRemoveRole(removeConfirm.member, removeConfirm.roleValue)
       } else if (removeConfirm.type === "area" && removeConfirm.areaOfficer) {
         await handleRemoveAreaRole(removeConfirm.areaOfficer)
+      } else if (removeConfirm.type === "panel" && removeConfirm.member) {
+        await handleRemovePanelMember(removeConfirm.member)
       }
     } finally {
       setRemoveConfirm({
@@ -915,6 +1020,14 @@ const RoleManagement = () => {
                 sx={{ fontWeight: 700, bgcolor: "#fff" }}
               />
               <Chip
+                icon={<GavelIcon fontSize="small" />}
+                label={`විනිශ්චය: ${adjudicationPanel.length} / 5`}
+                size="small"
+                color={adjudicationPanel.length === 5 ? "success" : "primary"}
+                variant="outlined"
+                sx={{ fontWeight: 700, bgcolor: "#fff" }}
+              />
+              <Chip
                 icon={<LocationIcon fontSize="small" />}
                 label={`වසම්: ${areaOfficers.length} / ${AREAS.length * AREA_ROLES.length}`}
                 size="small"
@@ -1027,7 +1140,241 @@ const RoleManagement = () => {
             </Grid2>
           </Box>
 
-          {/* Section 3: Area Officers */}
+          {/* Section 3: Adjudication Panel (5 members, no consecutive-year limit) */}
+          <Box sx={{ mb: 4 }}>
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 1.5,
+                mb: 0.5,
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                <GavelIcon sx={{ color: "#6d28d9" }} fontSize="small" />
+                <Typography variant="h6" sx={{ fontWeight: 700, color: "#0f172a" }}>
+                  විනිශ්චය මණ්ඩලය
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  (Adjudication Panel)
+                </Typography>
+                <Chip
+                  size="small"
+                  color={adjudicationPanel.length === 5 ? "success" : "primary"}
+                  variant="outlined"
+                  label={`${adjudicationPanel.length} / 5`}
+                  sx={{ fontWeight: 700 }}
+                />
+              </Box>
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={handleOpenPanelDialog}
+                disabled={adjudicationPanel.length >= 5 || loading}
+                sx={{ borderRadius: 2, textTransform: "none", fontWeight: 600 }}
+              >
+                සාමාජිකයෙකු එක් කරන්න
+              </Button>
+            </Box>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: "block", mb: 1.5 }}
+            >
+              සාමාජිකයන් 5 දෙනෙකු • ප්‍රධාන නිලධාරී හෝ කාරක සභික (Area Admin) තනතුරු දරන අය පත් කළ නොහැක • අඛණ්ඩ වසර සීමාවක් නොමැත
+            </Typography>
+
+            {adjudicationPanel.length < 5 && copyablePrevPanelMembers.length > 0 && (
+              <Paper
+                elevation={0}
+                sx={{
+                  px: 2,
+                  py: 1.25,
+                  mb: 2,
+                  borderRadius: 2.5,
+                  border: "1px dashed #c4b5fd",
+                  bgcolor: "#f5f3ff",
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 1,
+                }}
+              >
+                <Typography variant="caption" sx={{ fontWeight: 700, color: "#5b21b6" }}>
+                  {prevYear} පිටපත්:
+                </Typography>
+                {copyablePrevPanelMembers.map((p) => (
+                  <Chip
+                    key={p.memberId}
+                    icon={<CopyIcon sx={{ fontSize: "14px !important" }} />}
+                    label={`#${p.memberId} ${p.name}`}
+                    size="small"
+                    clickable
+                    color="secondary"
+                    variant="outlined"
+                    disabled={loading}
+                    onClick={() => handleAddPanelMember(p)}
+                    sx={{ bgcolor: "#fff", fontWeight: 600 }}
+                  />
+                ))}
+              </Paper>
+            )}
+
+            <Grid2 container spacing={2}>
+              {Array.from({ length: 5 }, (_, slotIdx) => {
+                const member = adjudicationPanel[slotIdx] || null
+                const contactNum = member?.mobile || member?.phone
+                const streakYears = member?.consecutiveYears || 1
+                return (
+                  <Grid2 key={`panel-slot-${slotIdx}`} size={{ xs: 12, sm: 6, md: 4 }}>
+                    <Card
+                      elevation={0}
+                      sx={{
+                        height: "100%",
+                        borderRadius: 3,
+                        border: "1px solid #e2e8f0",
+                        borderLeft: "4px solid #6d28d9",
+                        bgcolor: member ? "#fff" : "#f8fafc",
+                      }}
+                    >
+                      <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
+                        <Box
+                          sx={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            mb: 1,
+                          }}
+                        >
+                          <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "#6d28d9" }}>
+                            සාමාජික {slotIdx + 1}
+                          </Typography>
+                          {member && (
+                            <Tooltip title="ඉවත් කරන්න">
+                              <IconButton
+                                size="small"
+                                color="error"
+                                onClick={() =>
+                                  setRemoveConfirm({
+                                    open: true,
+                                    type: "panel",
+                                    member,
+                                    roleValue: "adjudication-panel",
+                                    roleLabel: "විනිශ්චය මණ්ඩලය",
+                                    areaOfficer: null,
+                                  })
+                                }
+                              >
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                        </Box>
+                        <Divider sx={{ mb: 1.25 }} />
+                        {member ? (
+                          <Box>
+                            <Typography variant="body2" sx={{ fontWeight: 700, color: "#0f172a" }}>
+                              {member.name}
+                            </Typography>
+                            <Box
+                              sx={{
+                                display: "flex",
+                                alignItems: "center",
+                                flexWrap: "wrap",
+                                gap: 0.75,
+                                mt: 0.75,
+                              }}
+                            >
+                              <Chip
+                                label={`#${member.memberId}`}
+                                size="small"
+                                variant="outlined"
+                                sx={{ height: 20, fontSize: "0.7rem", fontWeight: 700 }}
+                              />
+                              {member.area && (
+                                <Typography variant="caption" color="text.secondary">
+                                  {member.area}
+                                </Typography>
+                              )}
+                              <Tooltip
+                                title={
+                                  streakYears > 1
+                                    ? `${member.consecutiveSinceYear} – ${selectedYear} (අඛණ්ඩ වසර සීමාවක් නොමැත)`
+                                    : `${selectedYear} (පළමු වසර • සීමාවක් නොමැත)`
+                                }
+                              >
+                                <Chip
+                                  label={`වසර ${streakYears}`}
+                                  size="small"
+                                  variant="outlined"
+                                  color={streakYears >= 2 ? "info" : "default"}
+                                  sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600 }}
+                                />
+                              </Tooltip>
+                            </Box>
+                            {(contactNum || member.whatsApp) && (
+                              <Box
+                                sx={{
+                                  display: "flex",
+                                  flexWrap: "wrap",
+                                  gap: 1.25,
+                                  mt: 1,
+                                  color: "text.secondary",
+                                }}
+                              >
+                                {contactNum && (
+                                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.4 }}>
+                                    <PhoneIcon sx={{ fontSize: 13 }} />
+                                    <Typography variant="caption">{contactNum}</Typography>
+                                  </Box>
+                                )}
+                                {member.whatsApp && member.whatsApp !== contactNum && (
+                                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.4 }}>
+                                    <WhatsAppIcon sx={{ fontSize: 13, color: "#16a34a" }} />
+                                    <Typography variant="caption">{member.whatsApp}</Typography>
+                                  </Box>
+                                )}
+                              </Box>
+                            )}
+                          </Box>
+                        ) : (
+                          <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                            <Chip
+                              label="පත් කර නැත"
+                              size="small"
+                              color="warning"
+                              variant="outlined"
+                              sx={{ alignSelf: "flex-start", fontSize: "0.72rem", fontWeight: 600 }}
+                            />
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              startIcon={<AddIcon />}
+                              onClick={handleOpenPanelDialog}
+                              disabled={loading}
+                              sx={{
+                                alignSelf: "flex-start",
+                                borderRadius: 2,
+                                textTransform: "none",
+                                fontWeight: 600,
+                              }}
+                            >
+                              පත් කරන්න
+                            </Button>
+                          </Box>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </Grid2>
+                )
+              })}
+            </Grid2>
+          </Box>
+
+          {/* Section 4: Area Officers */}
           <Box>
             <Box
               sx={{
@@ -1645,6 +1992,69 @@ const RoleManagement = () => {
             </DialogActions>
           </Dialog>
 
+          {/* Add Adjudication Panel Member Dialog */}
+          <Dialog
+            open={openPanelDialog}
+            onClose={handleClosePanelDialog}
+            maxWidth="sm"
+            fullWidth
+          >
+            <DialogTitle
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 1,
+                fontWeight: 700,
+              }}
+            >
+              <span>විනිශ්චය මණ්ඩලයට සාමාජිකයෙකු එක් කරන්න</span>
+              <IconButton
+                onClick={handleClosePanelDialog}
+                aria-label="Close"
+                size="small"
+                disabled={loading}
+              >
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </DialogTitle>
+            <DialogContent dividers>
+              <Box sx={{ pt: 1 }}>
+                <Autocomplete
+                  options={eligiblePanelMembers}
+                  getOptionLabel={(option) =>
+                    `${option.name} (#${option.member_id}) - ${option.area || ""}`
+                  }
+                  value={selectedPanelMember}
+                  onChange={(_, newValue) => setSelectedPanelMember(newValue)}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="සාමාජිකයා තෝරන්න (Select Member)"
+                      variant="outlined"
+                      size="small"
+                      fullWidth
+                      helperText="ප්‍රධාන නිලධාරීන්, කාරක සභිකයින් (Area Admin) සහ දැනටමත් මණ්ඩලයේ සිටින අය මෙම ලැයිස්තුවෙන් බැහැර කර ඇත."
+                    />
+                  )}
+                />
+              </Box>
+            </DialogContent>
+            <DialogActions sx={{ px: 3, py: 1.5 }}>
+              <Button onClick={handleClosePanelDialog} disabled={loading}>
+                අවලංගු කරන්න
+              </Button>
+              <Button
+                variant="contained"
+                onClick={() => handleAddPanelMember(selectedPanelMember)}
+                disabled={!selectedPanelMember || loading}
+                startIcon={loading ? <CircularProgress size={16} color="inherit" /> : null}
+              >
+                {loading ? "සුරකිමින්..." : "එක් කරන්න"}
+              </Button>
+            </DialogActions>
+          </Dialog>
+
           {/* Copy Committee Year Dialog */}
           <Dialog
             open={openCopyDialog}
@@ -1723,7 +2133,9 @@ const RoleManagement = () => {
           open={removeConfirm.open}
           title="තනතුර ඉවත් කිරීම තහවුරු කරන්න"
           message={
-            removeConfirm.type === "area"
+            removeConfirm.type === "panel"
+              ? `${selectedYear} වසර සඳහා විනිශ්චය මණ්ඩලයෙන් ${removeConfirm.member?.name || ""} (#${removeConfirm.member?.memberId || ""}) ඉවත් කරන්නද?`
+              : removeConfirm.type === "area"
               ? `${selectedYear} වසර සඳහා ${removeConfirm.areaOfficer?.area || ""} වසමේ ${removeConfirm.roleLabel || removeConfirm.areaOfficer?.role || ""} තනතුරින් ${removeConfirm.areaOfficer?.name || ""} ඉවත් කරන්නද?`
               : `${selectedYear} වසර සඳහා ${removeConfirm.member?.name || ""} ගෙන් ${removeConfirm.roleLabel || removeConfirm.roleValue || ""} තනතුර ඉවත් කරන්නද?`
           }

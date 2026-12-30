@@ -41,6 +41,7 @@ export const OFFICER_ROLE_LABELS = {
   "store-keeper": "ගබඩා භාරකරු",
   "area-admin": "ප්‍රදේශ පරිපාලක",
   "area-helper": "ප්‍රදේශ සහායක",
+  "adjudication-panel": "විනිශ්චය මණ්ඩලය",
 }
 
 const DEPENDENT_ACTION_META = {
