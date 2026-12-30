@@ -321,39 +321,6 @@ const ViceSecretaryMenu = ({ isViceSecretary }) => {
       >
         <MenuItem
           onClick={() => {
-            navigate("/member/add-member")
-            handleMembershipViceSecMenuClose()
-          }}
-        >
-          සාමාජිකයෙකු ඇතුලත් කිරීම
-        </MenuItem>
-        <MenuItem
-          onClick={() => {
-            navigate("/member/update-member")
-            handleMembershipViceSecMenuClose()
-          }}
-        >
-          සාමාජික තොරතුරු යාවත්කාලීන කිරීම
-        </MenuItem>
-        <MenuItem
-          onClick={() => {
-            navigate("/member/transfer-membership")
-            handleMembershipViceSecMenuClose()
-          }}
-        >
-          යැපෙන්නෙකු වෙත සාමාජිකත්වය මාරු කිරීම
-        </MenuItem>
-        <MenuItem
-          onClick={() => {
-            navigate("/member/nominal-membership")
-            handleMembershipViceSecMenuClose()
-          }}
-        >
-          නාමික සාමාජිකත්වය නම් කිරීම
-        </MenuItem>
-        <hr />
-        <MenuItem
-          onClick={() => {
             navigate("/member/search-by-area")
             handleMembershipViceSecMenuClose()
           }}

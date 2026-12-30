@@ -83,14 +83,14 @@ export default function FuneralWorkAttendance() {
     console.log("Auth state change:", { isAuthenticated, roles })
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman") || roles.includes("super-admin"))) {
+    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman") || roles.includes("super-admin") || roles.includes("secretary"))) {
       console.log("Access denied: not authenticated or insufficient roles")
       navigate("/login/user-login")
     }
   }
 
   useEffect(() => {
-    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman") || roles.includes("super-admin"))) {
+    if (!isAuthenticated || !(roles.includes("vice-secretary") || roles.includes("treasurer") || roles.includes("auditor") || roles.includes("chairman") || roles.includes("super-admin") || roles.includes("secretary"))) {
       console.log("Waiting for authentication...")
       return
     }

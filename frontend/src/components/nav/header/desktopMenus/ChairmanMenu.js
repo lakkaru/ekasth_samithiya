@@ -77,10 +77,17 @@ const menuPaperSx = {
   },
 }
 
+const MEMBERSHIP_EDIT_ITEMS = [
+  { label: "සාමාජිකයෙකු ඇතුලත් කිරීම", path: "/member/add-member" },
+  { label: "සාමාජික තොරතුරු යාවත්කාලීන කිරීම", path: "/member/update-member" },
+  { label: "යැපෙන්නෙකු වෙත සාමාජිකත්වය මාරු කිරීම", path: "/member/transfer-membership" },
+  { label: "නාමික සාමාජිකත්වය නම් කිරීම", path: "/member/nominal-membership" },
+]
+
 /**
- * Categorized read-only desktop dropdown menus for the Chairman role.
+ * Categorized read-only desktop dropdown menus for the Chairman role (and Secretary with membership editing).
  */
-export default function ChairmanMenu({ isChairman }) {
+export default function ChairmanMenu({ isChairman, canEditMembership = false }) {
   const [anchorState, setAnchorState] = useState({ key: null, el: null })
 
   if (!isChairman) return null
@@ -115,6 +122,16 @@ export default function ChairmanMenu({ isChairman }) {
             onClose={handleClose}
             PaperProps={{ sx: menuPaperSx }}
           >
+            {canEditMembership && category.key === "member" && (
+              <>
+                {MEMBERSHIP_EDIT_ITEMS.map((item) => (
+                  <MenuItem key={item.path} onClick={() => handleNavigate(item.path)}>
+                    {item.label}
+                  </MenuItem>
+                ))}
+                <Divider sx={{ my: 1 }} />
+              </>
+            )}
             {category.items.map((item) => (
               <React.Fragment key={item.path}>
                 {item.dividerBefore && <Divider sx={{ my: 1 }} />}

@@ -125,7 +125,7 @@ export default function AddMember() {
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || !roles.includes("vice-secretary")) {
+    if (!isAuthenticated || !roles.includes("secretary")) {
       navigate("/login/user-login")
     }
   }
@@ -140,7 +140,7 @@ export default function AddMember() {
 
   // Get next member ID, joining fee settings, & paid-free annual fee on component mount
   useEffect(() => {
-    if (isAuthenticated && roles.includes("vice-secretary")) {
+    if (isAuthenticated && roles.includes("secretary")) {
       fetchNextMemberId()
       fetchJoiningFeeSettings(true).then((settings) => {
         if (settings) setJoiningFeeSettings(settings)

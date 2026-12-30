@@ -25,6 +25,7 @@ export default function DesktopButtons({
   const isLoanTreasurer = roles.includes("loan-treasurer")
   const isTreasurer = roles.includes("treasurer")
   const isChairman = roles.includes("chairman")
+  const isSecretary = roles.includes("secretary")
   const isAuditor = roles.includes("auditor")
   const isSuperAdmin = roles.includes("super-admin")
   const hasLoanAccess = isLoanTreasurer || isTreasurer
@@ -55,7 +56,7 @@ export default function DesktopButtons({
       {isAuthenticated && (
         <>
           {/* Read-only Society Info Menus for Super Admin */}
-          <ChairmanMenu isChairman={isSuperAdmin && !isChairman} />
+          <ChairmanMenu isChairman={isSuperAdmin && !isChairman && !isSecretary} />
 
           {/* For Super Admin, show Information Menu before Admin Panel */}
           {isSuperAdmin && (
@@ -75,8 +76,8 @@ export default function DesktopButtons({
             isTreasurer={isTreasurer}
           />
 
-          {/* Chairman Menu */}
-          <ChairmanMenu isChairman={isChairman} />
+          {/* Chairman / Secretary Menu */}
+          <ChairmanMenu isChairman={isChairman || isSecretary} canEditMembership={isSecretary} />
 
           {/* Treasurer Menu */}
           <TreasurerMenu isTreasurer={isTreasurer} />

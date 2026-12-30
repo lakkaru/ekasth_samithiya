@@ -339,7 +339,8 @@ export default function Search() {
         !roles.includes("treasurer") &&
         !roles.includes("auditor") &&
         !roles.includes("chairman") &&
-        !roles.includes("super-admin"))
+        !roles.includes("super-admin") &&
+        !roles.includes("secretary"))
     ) {
       navigate("/login/user-login")
     }

@@ -61,7 +61,7 @@ export default function TransferMembership() {
 
   const handleAuthStateChange = ({ isAuthenticated, roles: authenticatedRoles }) => {
     setRoles(authenticatedRoles)
-    if (!isAuthenticated || !authenticatedRoles.includes("vice-secretary")) {
+    if (!isAuthenticated || !authenticatedRoles.includes("secretary")) {
       navigate("/login/user-login")
     }
   }

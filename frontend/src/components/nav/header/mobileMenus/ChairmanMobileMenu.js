@@ -18,7 +18,18 @@ import {
   Badge as BadgeIcon,
   EventAvailable as EventAvailableIcon,
   FactCheck as FactCheckIcon,
+  PersonAdd as PersonAddIcon,
+  Edit as EditIcon,
+  SwapHoriz as SwapHorizIcon,
+  HowToReg as HowToRegIcon,
 } from "@mui/icons-material"
+
+const MEMBERSHIP_EDIT_MOBILE_ITEMS = [
+  { label: "සාමාජිකයෙකු ඇතුලත් කිරීම", path: "/member/add-member", icon: <PersonAddIcon /> },
+  { label: "සාමාජික තොරතුරු යාවත්කාලීන කිරීම", path: "/member/update-member", icon: <EditIcon /> },
+  { label: "යැපෙන්නෙකු වෙත සාමාජිකත්වය මාරු කිරීම", path: "/member/transfer-membership", icon: <SwapHorizIcon /> },
+  { label: "නාමික සාමාජිකත්වය නම් කිරීම", path: "/member/nominal-membership", icon: <HowToRegIcon /> },
+]
 
 const CHAIRMAN_MOBILE_CATEGORIES = [
   {
@@ -106,6 +117,7 @@ export default function ChairmanMobileMenu({
   onMenuItemClick,
   sectionTitle = "සභාපති",
   accentColor = "#e91e63",
+  canEditMembership = false,
 }) {
   if (!isChairman) return null
 
@@ -132,6 +144,22 @@ export default function ChairmanMobileMenu({
             {category.icon}
             {category.label}
           </Typography>
+          {canEditMembership && category.key === "member" && (
+            <>
+              {MEMBERSHIP_EDIT_MOBILE_ITEMS.map((item) => (
+                <Button
+                  key={item.path}
+                  color="inherit"
+                  onClick={() => onMenuItemClick(item.path)}
+                  startIcon={item.icon}
+                  sx={subItemButtonSx}
+                >
+                  {item.label}
+                </Button>
+              ))}
+              <Divider sx={{ my: 0.75, mx: 2 }} />
+            </>
+          )}
           {category.items.map((item) => (
             <Button
               key={item.path}

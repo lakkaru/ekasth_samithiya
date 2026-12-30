@@ -597,7 +597,7 @@ export default function UpdateMember() {
   }, [])
 
   useEffect(() => {
-    if (isAuthenticated && roles.includes("vice-secretary")) {
+    if (isAuthenticated && roles.includes("secretary")) {
       fetchJoiningFeeSettings(true).then((settings) => {
         if (settings) setJoiningFeeSettings(settings)
       })
@@ -638,7 +638,7 @@ export default function UpdateMember() {
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || !roles.includes("vice-secretary")) {
+    if (!isAuthenticated || !roles.includes("secretary")) {
       navigate("/login/user-login")
     }
   }

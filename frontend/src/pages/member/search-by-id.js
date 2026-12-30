@@ -33,8 +33,8 @@ export default function SearchById() {
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    // Allow vice-secretary, chairman, and super-admin (read-only) to access this page
-    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("chairman") && !roles.includes("super-admin"))) {
+    // Allow vice-secretary, secretary, chairman, and super-admin (read-only) to access this page
+    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("secretary") && !roles.includes("chairman") && !roles.includes("super-admin"))) {
       navigate("/login/user-login")
     }
   }

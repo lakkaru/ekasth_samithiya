@@ -139,7 +139,8 @@ export default function FuneralBenefitsPage() {
     roles.includes("treasurer") ||
     roles.includes("auditor") ||
     roles.includes("chairman") ||
-    roles.includes("super-admin")
+    roles.includes("super-admin") ||
+    roles.includes("secretary")
 
   const [availableFunerals, setAvailableFunerals] = useState([])
   const [loadingFunerals, setLoadingFunerals] = useState(false)
@@ -169,7 +170,8 @@ export default function FuneralBenefitsPage() {
       userRoles?.includes("treasurer") ||
       userRoles?.includes("auditor") ||
       userRoles?.includes("chairman") ||
-      userRoles?.includes("super-admin")
+      userRoles?.includes("super-admin") ||
+      userRoles?.includes("secretary")
     if (!allowed) {
       setError(
         "ඔබට මෙම පිටුව බැලීමට අවසර නැත. භාණ්ඩාගාරික, විගණක හෝ සභාපතිවරුන්ට පමණක් ප්‍රවේශ විය හැක."

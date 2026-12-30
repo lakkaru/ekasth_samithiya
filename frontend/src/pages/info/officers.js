@@ -115,7 +115,7 @@ const OfficersDirectoryPage = () => {
     const allowed =
       isAuthenticated &&
       Array.isArray(roles) &&
-      (roles.includes("chairman") || roles.includes("super-admin"))
+      (roles.includes("chairman") || roles.includes("super-admin") || roles.includes("secretary"))
     setIsAuthorized(allowed)
   }, [])
 
@@ -316,7 +316,7 @@ const OfficersDirectoryPage = () => {
   return (
     <Layout>
       <AuthComponent
-        allowedRoles={["chairman", "super-admin"]}
+        allowedRoles={["chairman", "super-admin", "secretary"]}
         onAuthStateChange={handleAuthStateChange}
       >
         <Box

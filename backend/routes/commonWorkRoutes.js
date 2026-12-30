@@ -15,19 +15,19 @@ const {
 } = require("../controllers/commonWorkController");
 
 // Get all common works with filtering and pagination
-router.get("/", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman', 'super-admin']), getAllCommonWorks);
+router.get("/", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman', 'super-admin', 'secretary']), getAllCommonWorks);
 
 // Get common work statistics
-router.get("/stats", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman', 'super-admin']), getCommonWorkStats);
+router.get("/stats", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman', 'super-admin', 'secretary']), getCommonWorkStats);
 
 // Get common work by date
-router.get("/date", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman', 'super-admin']), getCommonWorkByDate);
+router.get("/date", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman', 'super-admin', 'secretary']), getCommonWorkByDate);
 
 // Get common work by ID
-router.get("/:workId", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman', 'super-admin']), getCommonWorkById);
+router.get("/:workId", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman', 'super-admin', 'secretary']), getCommonWorkById);
 
 // Get fine amount for a common work from member documents
-router.get("/fineAmount/:workId", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman', 'super-admin']), getCommonWorkFineAmount);
+router.get("/fineAmount/:workId", authMiddleware(['vice-secretary', 'treasurer', 'auditor', 'chairman', 'super-admin', 'secretary']), getCommonWorkFineAmount);
 
 // Create or update common work metadata (e.g., when printing attendance sheet, without creating fines)
 router.post("/create", authMiddleware(['vice-secretary']), createOrUpdateCommonWorkMetadata);

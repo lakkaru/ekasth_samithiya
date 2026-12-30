@@ -72,7 +72,7 @@ const getStatusColor = (status) => STATUS_META[status]?.color || "default"
 export default function AllMembersList() {
   const [roles, setRoles] = useState([])
   const [isAuthenticated, setIsAuthenticated] = useState(false)
-  const isViceSecretary = roles.includes("vice-secretary")
+  const canEditMembers = roles.includes("secretary")
 
   const [members, setMembers] = useState([])
   const [summary, setSummary] = useState({})
@@ -91,7 +91,7 @@ export default function AllMembersList() {
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("chairman") && !roles.includes("super-admin"))) {
+    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("chairman") && !roles.includes("super-admin") && !roles.includes("secretary"))) {
       navigate("/login/user-login")
     }
   }
@@ -125,7 +125,7 @@ export default function AllMembersList() {
   }
 
   useEffect(() => {
-    if (isAuthenticated && (roles.includes("vice-secretary") || roles.includes("chairman") || roles.includes("super-admin"))) {
+    if (isAuthenticated && (roles.includes("vice-secretary") || roles.includes("chairman") || roles.includes("super-admin") || roles.includes("secretary"))) {
       fetchAllMembers()
     }
   }, [isAuthenticated, roles])
@@ -314,7 +314,7 @@ export default function AllMembersList() {
           setSelectedMember(null)
         }}
         member={selectedMember}
-        onEdit={isViceSecretary ? handleUpdateMember : undefined}
+        onEdit={canEditMembers ? handleUpdateMember : undefined}
       />
 
       <Snackbar
@@ -557,7 +557,7 @@ export default function AllMembersList() {
                                 <VisibilityIcon fontSize="small" />
                               </IconButton>
                             </Tooltip>
-                            {isViceSecretary && (
+                            {canEditMembers && (
                               <Tooltip title="සංස්කරණය කරන්න">
                                 <IconButton
                                   size="small"

@@ -31,7 +31,7 @@ export default function SearchByName() {
   //un authorized access preventing
   const [roles, setRoles] = useState([])
   const [isAuthenticated, setIsAuthenticated] = useState(false)
-  const isViceSecretary = roles.includes("vice-secretary")
+  const canEditMembers = roles.includes("secretary")
 
   const [alert, setAlert] = useState({ open: false, message: "", severity: "success" })
   const [loading, setLoading] = useState(false)
@@ -48,7 +48,7 @@ export default function SearchByName() {
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("chairman") && !roles.includes("super-admin"))) {
+    if (!isAuthenticated || (!roles.includes("vice-secretary") && !roles.includes("chairman") && !roles.includes("super-admin") && !roles.includes("secretary"))) {
       navigate("/login/user-login")
     }
   }
@@ -131,7 +131,7 @@ export default function SearchByName() {
           <Visibility fontSize="small" />
         </IconButton>
       </Tooltip>
-      {isViceSecretary && (
+      {canEditMembers && (
         <>
           <Tooltip title="සංස්කරණය කරන්න">
             <IconButton
@@ -266,11 +266,11 @@ export default function SearchByName() {
         open={detailDialogOpen}
         onClose={handleCloseDetailDialog}
         member={selectedMember}
-        onEdit={isViceSecretary ? handleUpdateMember : undefined}
-        onDelete={isViceSecretary ? handleDeleteMember : undefined}
+        onEdit={canEditMembers ? handleUpdateMember : undefined}
+        onDelete={canEditMembers ? handleDeleteMember : undefined}
       />
       
-      {isViceSecretary && (
+      {canEditMembers && (
         <DeleteConfirmDialog
           open={deleteDialogOpen}
           onClose={() => setDeleteDialogOpen(false)}
