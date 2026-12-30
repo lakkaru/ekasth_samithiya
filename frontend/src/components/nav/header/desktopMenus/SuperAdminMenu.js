@@ -49,7 +49,7 @@ export default function SuperAdminMenu({ isSuperAdmin, handleLogout }) {
           },
         }}
       >
-        Admin Panel
+        පරිපාලන
       </Button>
       
       <Menu
@@ -79,21 +79,21 @@ export default function SuperAdminMenu({ isSuperAdmin, handleLogout }) {
           <ListItemIcon>
             <DashboardIcon fontSize="small" color="primary" />
           </ListItemIcon>
-          <ListItemText primary="Admin Dashboard" />
+          <ListItemText primary="ප්‍රධාන පුවරුව" />
         </MenuItem>
         
         <MenuItem onClick={() => handleNavigate("/admin/role-management")}>
           <ListItemIcon>
             <PeopleIcon fontSize="small" color="primary" />
           </ListItemIcon>
-          <ListItemText primary="Officer Management" />
+          <ListItemText primary="නිලධාරීන් කළමනාකරණය" />
         </MenuItem>
         
         <MenuItem onClick={() => handleNavigate("/admin/whatsapp-bot")}>
           <ListItemIcon>
             <WhatsAppIcon fontSize="small" sx={{ color: '#25D366' }} />
           </ListItemIcon>
-          <ListItemText primary="WhatsApp Bot" />
+          <ListItemText primary="WhatsApp සේවාව" />
         </MenuItem>
         
         <Divider sx={{ my: 1 }} />
@@ -102,7 +102,7 @@ export default function SuperAdminMenu({ isSuperAdmin, handleLogout }) {
           <ListItemIcon>
             <SettingsIcon fontSize="small" color="secondary" />
           </ListItemIcon>
-          <ListItemText primary="System Settings" />
+          <ListItemText primary="පද්ධති සැකසුම්" />
         </MenuItem>
         
         <Divider sx={{ my: 1 }} />
@@ -122,7 +122,7 @@ export default function SuperAdminMenu({ isSuperAdmin, handleLogout }) {
           <ListItemIcon>
             <LogoutIcon fontSize="small" sx={{ color: "#f44336" }} />
           </ListItemIcon>
-          <ListItemText primary="Logout" />
+          <ListItemText primary="ඉවත් වන්න" />
         </MenuItem>
       </Menu>
     </>

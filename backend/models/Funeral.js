@@ -109,6 +109,7 @@ const FuneralSchema = new mongoose.Schema(
     },
     benefitSettlement: {
       settledDate: { type: Date, default: null },
+      isHistoricalRecord: { type: Boolean, default: false },
       benefitType: {
         type: String,
         enum: [

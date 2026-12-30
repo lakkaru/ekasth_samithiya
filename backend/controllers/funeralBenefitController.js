@@ -9,7 +9,11 @@ const MembershipPayment = require("../models/MembershipPayment");
 const FinePayment = require("../models/FinePayment");
 const Expense = require("../models/Expense");
 const Income = require("../models/Income");
-const { getFuneralBenefitSettings } = require("../utils/settingsHelper");
+const {
+  getFuneralBenefitSettings,
+  getLoanSettings,
+  calculateLoanInterest,
+} = require("../utils/settingsHelper");
 
 const ALLOWED_BENEFIT_TYPES = [
   "regular",
@@ -120,6 +124,102 @@ const upsertOrDeleteDoc = async (Model, existingId, amount, payload) => {
   return null;
 };
 
+// Format a date as YYYY-MM-DD in Asia/Colombo (UTC+5:30)
+const formatDateKey = (dateInput) => {
+  if (!dateInput) return "";
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return "";
+  const sl = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+  const y = sl.getUTCFullYear();
+  const m = String(sl.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(sl.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+};
+
+// Return end-of-day (23:59:59.999+05:30) for the given calendar date
+const toEndOfDayAsOf = (dateInput) => {
+  const key = formatDateKey(dateInput);
+  if (!key) return new Date();
+  const parsed = new Date(`${key}T23:59:59.999+05:30`);
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+};
+
+// Reconstruct member's active loan balance and interest strictly as of a historical date
+const getHistoricalLoanAsOf = async (
+  memberObjectId,
+  asOfEndOfDay,
+  excludeRefs = {}
+) => {
+  const candidateLoans = await Loan.find({
+    memberId: memberObjectId,
+    loanDate: { $lte: asOfEndOfDay },
+  })
+    .sort({ loanDate: -1 })
+    .lean();
+
+  if (!candidateLoans.length) return null;
+
+  const loanSettings = await getLoanSettings();
+
+  for (const loan of candidateLoans) {
+    const principleQuery = {
+      loanId: loan._id,
+      date: { $lte: asOfEndOfDay },
+    };
+    if (excludeRefs?.loanPrinciplePaymentId) {
+      principleQuery._id = { $ne: excludeRefs.loanPrinciplePaymentId };
+    }
+    const priorPrincipalPayments = await LoanPayment.find(principleQuery)
+      .select("amount")
+      .lean();
+    const totalPaidPrincipal = priorPrincipalPayments.reduce(
+      (sum, p) => sum + Number(p.amount || 0),
+      0
+    );
+    const remainingAsOf = Math.max(
+      0,
+      Math.round(Number(loan.loanAmount || 0) - totalPaidPrincipal)
+    );
+
+    if (remainingAsOf > 0) {
+      const interestQuery = {
+        loanId: loan._id,
+        date: { $lte: asOfEndOfDay },
+      };
+      if (excludeRefs?.loanInterestPaymentId) {
+        interestQuery._id = { $ne: excludeRefs.loanInterestPaymentId };
+      }
+      const lastIntPayment = await LoanInterestPayment.findOne(interestQuery)
+        .sort({ date: -1 })
+        .select("date")
+        .lean();
+
+      const calcInt = calculateLoanInterest({
+        loanDate: loan.loanDate,
+        loanAmount: loan.loanAmount,
+        remainingAmount: remainingAsOf,
+        lastIntPaymentDate: lastIntPayment?.date,
+        paymentDate: asOfEndOfDay,
+        loanSettings,
+      });
+
+      return {
+        _id: loan._id,
+        loanNumber: loan.loanNumber,
+        loanAmount: Number(loan.loanAmount || 0),
+        loanRemainingAmount: remainingAsOf,
+        currentLiveRemaining: Number(loan.loanRemainingAmount || 0),
+        loanDate: loan.loanDate,
+        unpaidInterest: Math.max(0, Math.round(calcInt?.int || 0)),
+        penaltyInterest: Math.max(0, Math.round(calcInt?.penInt || 0)),
+        unpaidMonths: Number(calcInt?.interestUnpaidMonths || 0),
+      };
+    }
+  }
+
+  return null;
+};
+
 // Safely delete a ledger document by ID if present
 const safeDeleteById = async (Model, id) => {
   if (!id) return;
@@ -170,16 +270,32 @@ exports.getFuneralBenefitSettlement = async (req, res) => {
     // Lazy-require to avoid circular dependency with memberController
     const { buildMemberAllInfo } = require("./memberController");
 
-    const [defaultSettings, memberInfo, deceasedInfo] = await Promise.all([
-      getFuneralBenefitSettings(),
-      buildMemberAllInfo(member._id, { byObjectId: true }),
-      resolveDeceasedDetails(funeral),
-    ]);
-
-    const extraDonationSummary = getCollectedCoconutInfo(funeral);
     const savedSettlement = funeral.benefitSettlement?.settledDate
       ? funeral.benefitSettlement
       : null;
+    const savedRefs = savedSettlement?.ledgerRefs || {};
+    const excludePaymentIds = [
+      savedRefs.membershipPaymentId,
+      savedRefs.finePaymentId,
+    ].filter(Boolean);
+
+    const funeralAsOf = toEndOfDayAsOf(funeral.date);
+    const asOfDateKey = formatDateKey(funeral.date);
+
+    const [defaultSettings, memberInfo, deceasedInfo, historicalLoan] =
+      await Promise.all([
+        getFuneralBenefitSettings(),
+        buildMemberAllInfo(member._id, {
+          byObjectId: true,
+          asOfDate: funeralAsOf,
+          strictAsOf: true,
+          excludePaymentIds,
+        }),
+        resolveDeceasedDetails(funeral),
+        getHistoricalLoanAsOf(member._id, funeralAsOf, savedRefs),
+      ]);
+
+    const extraDonationSummary = getCollectedCoconutInfo(funeral);
 
     let linkedLoan = null;
     if (savedSettlement?.deductions?.loanId) {
@@ -188,28 +304,13 @@ exports.getFuneralBenefitSettlement = async (req, res) => {
         .lean();
     }
 
-    const loanDoc = memberInfo?.loanInfo?.loan;
-    const calcInt = memberInfo?.loanInfo?.calculatedInterest;
-    const activeLoan =
-      loanDoc && Number(loanDoc.loanRemainingAmount) > 0
-        ? {
-            _id: loanDoc._id,
-            loanNumber: loanDoc.loanNumber,
-            loanAmount: Number(loanDoc.loanAmount || 0),
-            loanRemainingAmount: Number(loanDoc.loanRemainingAmount || 0),
-            loanDate: loanDoc.loanDate,
-            unpaidInterest: Math.max(0, Math.round(calcInt?.int || 0)),
-            penaltyInterest: Math.max(0, Math.round(calcInt?.penInt || 0)),
-            unpaidMonths: Number(calcInt?.interestUnpaidMonths || 0),
-          }
-        : null;
-
     const liveDues = {
+      asOfDate: asOfDateKey,
       membershipDue: Math.max(0, Math.round(memberInfo?.currentMembershipDue || 0)),
       rawMembershipDue: Math.round(memberInfo?.currentMembershipDue || 0),
       fineDue: Math.max(0, Math.round(memberInfo?.currentFineDue || 0)),
       rawFineDue: Math.round(memberInfo?.currentFineDue || 0),
-      activeLoan,
+      activeLoan: historicalLoan,
       linkedLoan,
     };
 
@@ -347,9 +448,11 @@ exports.saveFuneralBenefitSettlement = async (req, res) => {
       otherDeductionAmount;
     const netPayableAmount = totalCashBenefitAmount - totalDeductions;
 
+    const isHistoricalRecord = Boolean(body.isHistoricalRecord);
     const prevSettlement = funeral.benefitSettlement?.settledDate
       ? funeral.benefitSettlement.toObject()
       : null;
+    const prevWasHistorical = Boolean(prevSettlement?.isHistoricalRecord);
     const prevRefs = prevSettlement?.ledgerRefs || {};
     const prevLoanId = prevSettlement?.deductions?.loanId || null;
     const prevLoanPrinciple = Math.round(
@@ -359,9 +462,125 @@ exports.saveFuneralBenefitSettlement = async (req, res) => {
     const hasLoanDeduction =
       loanPrinciple > 0 || loanInterest > 0 || loanPenaltyInterest > 0;
 
+    const deceasedInfo = await resolveDeceasedDetails(funeral);
+    const deceasedName = deceasedInfo.deceasedName || member.name;
+    const invoiceNumber =
+      prevSettlement?.invoiceNumber ||
+      `FB-${settledDate.getFullYear()}-${String(member.member_id).padStart(3, "0")}-${funeral._id
+        .toString()
+        .slice(-4)
+        .toUpperCase()}`;
+
+    // Historical-only settlement: save record & invoice without touching ledger or loan balances
+    if (isHistoricalRecord) {
+      // If switching from a previously live settlement to historical-only, reverse its old ledger effects
+      if (prevSettlement && !prevWasHistorical) {
+        if (prevLoanId && prevLoanPrinciple > 0) {
+          const prevLoan = await Loan.findById(prevLoanId);
+          if (prevLoan) {
+            prevLoan.loanRemainingAmount =
+              Number(prevLoan.loanRemainingAmount || 0) + prevLoanPrinciple;
+            if (prevRefs.loanSettledByThis && prevLoan.loanRemainingAmount > 0) {
+              prevLoan.settlementDate = undefined;
+            }
+            await prevLoan.save();
+          }
+        }
+        await Promise.all([
+          safeDeleteById(Expense, prevRefs.benefitExpenseId),
+          safeDeleteById(MembershipPayment, prevRefs.membershipPaymentId),
+          safeDeleteById(FinePayment, prevRefs.finePaymentId),
+          safeDeleteById(LoanPayment, prevRefs.loanPrinciplePaymentId),
+          safeDeleteById(LoanInterestPayment, prevRefs.loanInterestPaymentId),
+          safeDeleteById(LoanPenaltyIntPayment, prevRefs.loanPenaltyPaymentId),
+          safeDeleteById(Income, prevRefs.extraCoconutsIncomeId),
+          safeDeleteById(Income, prevRefs.speakerHireIncomeId),
+          safeDeleteById(Income, prevRefs.serviceChargesRecoveryIncomeId),
+          safeDeleteById(Expense, prevRefs.storeKeeperExpenseId),
+          safeDeleteById(Expense, prevRefs.speakerOperatorExpenseId),
+          safeDeleteById(Income, prevRefs.otherDeductionIncomeId),
+          safeDeleteById(Expense, prevRefs.coconutShortfallExpenseId),
+        ]);
+      }
+
+      let histLoanId = rawDeductions.loanId || null;
+      let histLoanNumber = String(rawDeductions.loanNumber || "").trim();
+      if (hasLoanDeduction && histLoanId && !histLoanNumber) {
+        const histLoanDoc = await Loan.findById(histLoanId)
+          .select("loanNumber")
+          .lean();
+        histLoanNumber = histLoanDoc?.loanNumber || "";
+      }
+
+      funeral.benefitSettlement = {
+        settledDate,
+        isHistoricalRecord: true,
+        benefitType,
+        grossBenefitAmount,
+        entitledCoconuts,
+        givenCoconuts,
+        riceKg,
+        shortfallCoconutsQty,
+        coconutShortfallAmount,
+        totalCashBenefitAmount,
+        deductions: {
+          membershipDue,
+          fineDue,
+          loanId: hasLoanDeduction ? histLoanId : null,
+          loanNumber: hasLoanDeduction ? histLoanNumber : "",
+          loanPrinciple,
+          loanInterest,
+          loanPenaltyInterest,
+          extraCoconutsQty,
+          coconutMarketPrice,
+          extraCoconutsAmount,
+          storeKeeperCharge,
+          speakerOperatorCharge,
+          speakerHireAmount,
+          otherDeductionAmount,
+          otherDeductionNote,
+        },
+        totalDeductions,
+        netPayableAmount,
+        paidToName,
+        paidToNic,
+        paidToRelationship,
+        remarks,
+        invoiceNumber,
+        ledgerRefs: {
+          benefitExpenseId: null,
+          membershipPaymentId: null,
+          finePaymentId: null,
+          loanPrinciplePaymentId: null,
+          loanInterestPaymentId: null,
+          loanPenaltyPaymentId: null,
+          loanSettledByThis: false,
+          extraCoconutsIncomeId: null,
+          speakerHireIncomeId: null,
+          serviceChargesRecoveryIncomeId: null,
+          storeKeeperExpenseId: null,
+          speakerOperatorExpenseId: null,
+          otherDeductionIncomeId: null,
+          coconutShortfallExpenseId: null,
+        },
+        updatedBy: req.user?.member_id ?? null,
+        updatedAt: new Date(),
+      };
+
+      funeral.markModified("benefitSettlement");
+      await funeral.save();
+
+      return res.status(200).json({
+        success: true,
+        message:
+          "පැරණි අවමංගල්‍ය ප්‍රතිලාභ වාර්තාව ලෙජරයට නව සටහන් එකතු නොකර සුරකින ලදී.",
+        settlement: funeral.benefitSettlement,
+      });
+    }
+
     let targetLoan = null;
     if (hasLoanDeduction) {
-      const requestedLoanId = rawDeductions.loanId || prevLoanId;
+      const requestedLoanId = rawDeductions.loanId || (!prevWasHistorical ? prevLoanId : null);
       if (requestedLoanId) {
         targetLoan = await Loan.findById(requestedLoanId);
       }
@@ -378,11 +597,13 @@ exports.saveFuneralBenefitSettlement = async (req, res) => {
         });
       }
 
-      const sameLoanAsPrev =
-        prevLoanId && String(prevLoanId) === String(targetLoan._id);
+      const sameLoanAsPrevLive =
+        !prevWasHistorical &&
+        prevLoanId &&
+        String(prevLoanId) === String(targetLoan._id);
       const effectiveRemaining =
         Number(targetLoan.loanRemainingAmount || 0) +
-        (sameLoanAsPrev ? prevLoanPrinciple : 0);
+        (sameLoanAsPrevLive ? prevLoanPrinciple : 0);
 
       if (loanPrinciple > effectiveRemaining) {
         return res.status(400).json({
@@ -392,19 +613,13 @@ exports.saveFuneralBenefitSettlement = async (req, res) => {
       }
     }
 
-    const deceasedInfo = await resolveDeceasedDetails(funeral);
-    const deceasedName = deceasedInfo.deceasedName || member.name;
-    const invoiceNumber =
-      prevSettlement?.invoiceNumber ||
-      `FB-${settledDate.getFullYear()}-${String(member.member_id).padStart(3, "0")}-${funeral._id
-        .toString()
-        .slice(-4)
-        .toUpperCase()}`;
-
-    // 1. Reverse previous loan principal balance before applying updated principal
+    // 1. Reverse previous live loan principal balance before applying updated principal
     const sameLoanAsPrev =
-      prevLoanId && targetLoan && String(prevLoanId) === String(targetLoan._id);
-    if (prevLoanId && prevLoanPrinciple > 0) {
+      !prevWasHistorical &&
+      prevLoanId &&
+      targetLoan &&
+      String(prevLoanId) === String(targetLoan._id);
+    if (!prevWasHistorical && prevLoanId && prevLoanPrinciple > 0) {
       const prevLoan = sameLoanAsPrev ? targetLoan : await Loan.findById(prevLoanId);
       if (prevLoan) {
         prevLoan.loanRemainingAmount = Number(prevLoan.loanRemainingAmount || 0) + prevLoanPrinciple;
@@ -561,6 +776,7 @@ exports.saveFuneralBenefitSettlement = async (req, res) => {
 
     funeral.benefitSettlement = {
       settledDate,
+      isHistoricalRecord: false,
       benefitType,
       grossBenefitAmount,
       entitledCoconuts,
@@ -654,7 +870,7 @@ exports.deleteFuneralBenefitSettlement = async (req, res) => {
         toNonNeg(prevSettlement.deductions?.loanPrinciple)
       );
 
-      if (prevLoanId && prevLoanPrinciple > 0) {
+      if (!prevSettlement.isHistoricalRecord && prevLoanId && prevLoanPrinciple > 0) {
         const loan = await Loan.findById(prevLoanId);
         if (loan) {
           loan.loanRemainingAmount =

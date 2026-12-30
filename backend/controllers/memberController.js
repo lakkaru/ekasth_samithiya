@@ -638,13 +638,25 @@ async function getTotalMembershipPayment(year, _id) {
 }
 
 //getting all payments by a member
-async function getAllPaymentsByMember(member_Id) {
-  // const member_Id = await Member.findOne({ member_id: member_id }).select(
-  //   "_id"
-  // );
-  const membershipPayments = await MembershipPayment.find({
+async function getAllPaymentsByMember(
+  member_Id,
+  { maxDate = null, excludePaymentIds = [] } = {}
+) {
+  const dateFilter =
+    maxDate instanceof Date && !Number.isNaN(maxDate.getTime())
+      ? { date: { $lte: maxDate } }
+      : {};
+  const validExcludeIds = (excludePaymentIds || []).filter(Boolean);
+  const idFilter =
+    validExcludeIds.length > 0 ? { _id: { $nin: validExcludeIds } } : {};
+  const paymentQuery = {
     memberId: member_Id, //id object
-  }).select("date amount _id");
+    ...dateFilter,
+    ...idFilter,
+  };
+  const membershipPayments = await MembershipPayment.find(paymentQuery).select(
+    "date amount _id"
+  );
   // Combine and group payments by date
   const paymentMap = {};
 
@@ -664,9 +676,9 @@ async function getAllPaymentsByMember(member_Id) {
   });
 
   // Fetch fine payments
-  const finePayments = await FinePayment.find({
-    memberId: member_Id, //id object
-  }).select("date amount _id");
+  const finePayments = await FinePayment.find(paymentQuery).select(
+    "date amount _id"
+  );
   finePayments.forEach((payment) => {
     const date = new Date(payment.date).toISOString().split("T")[0]; // Normalize date
     if (!paymentMap[date]) {
@@ -827,14 +839,28 @@ async function resolveFineDetail(fine) {
 }
 
 // getting all fine data of a member
-async function getAllFinesOfMember(member_Id) {
+async function getAllFinesOfMember(member_Id, { maxDate = null } = {}) {
   try {
     const memberData = await Member.findById(member_Id).select("fines");
     const memberFines = memberData?.fines || [];
 
+    const maxDateKey =
+      maxDate instanceof Date && !Number.isNaN(maxDate.getTime())
+        ? `${maxDate.getFullYear()}-${String(maxDate.getMonth() + 1).padStart(
+            2,
+            "0"
+          )}-${String(maxDate.getDate()).padStart(2, "0")}`
+        : null;
+
     const memberFineData = (
       await Promise.all(memberFines.map((fine) => resolveFineDetail(fine)))
-    ).filter(Boolean);
+    )
+      .filter(Boolean)
+      .filter((fine) => {
+        if (!maxDateKey) return true;
+        const fineKey = String(fine.date || "").slice(0, 10).replace(/\//g, "-");
+        return !fineKey || fineKey <= maxDateKey;
+      });
 
     // Group fines by year
     const groupedFines = memberFineData.reduce((acc, fine) => {
@@ -2232,15 +2258,29 @@ exports.getMembershipDeathById = async (req, res) => {
   }
 };
 //get membership all details for member info view
-async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = new Date() } = {}) {
+async function buildMemberAllInfo(
+  identifier,
+  {
+    byObjectId = false,
+    asOfDate = new Date(),
+    strictAsOf = false,
+    excludePaymentIds = [],
+  } = {}
+) {
   const member = await getMembershipDetails(identifier, { byObjectId });
   if (!member) {
     return null;
   }
   const member_Id = member._id;
-    // Get monthly membership rate for current year
-    const currentYear = new Date().getFullYear();
-    const currentMonth1Based = new Date().getMonth() + 1;
+    const validAsOf =
+      asOfDate instanceof Date && !Number.isNaN(asOfDate.getTime())
+        ? asOfDate
+        : new Date();
+    const refDate = strictAsOf ? validAsOf : new Date();
+    // Get monthly membership rate for reference year
+    const currentYear = refDate.getFullYear();
+    const currentMonth0Based = refDate.getMonth();
+    const currentMonth1Based = currentMonth0Based + 1;
     const monthlyRate = await getMonthlyRateForYear(currentYear);
     const activeSiblingsCount = getSiblingsCountForMonth(member, currentYear, currentMonth1Based);
     const membershipRate = await membershipRateForMember(
@@ -2302,8 +2342,14 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
       currentMonth1Based
     );
 
-    const groupedPayments = await getAllPaymentsByMember(member_Id);
-    const fines = await getAllFinesOfMember(member_Id);
+    const groupedPayments = await getAllPaymentsByMember(
+      member_Id,
+      strictAsOf ? { maxDate: refDate, excludePaymentIds } : {}
+    );
+    const fines = await getAllFinesOfMember(
+      member_Id,
+      strictAsOf ? { maxDate: refDate } : {}
+    );
 
     const opening2024Due = Number(member.due2023 || 0);
     const paymentsByYear = Object.keys(groupedPayments || {}).reduce((acc, y) => {
@@ -2338,8 +2384,9 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
       }
     }
     (member.paidFreeYears || []).forEach((entry) => {
-      if (Number.isInteger(Number(entry?.year))) {
-        yearKeySet.add(String(entry.year));
+      const pfYear = Number(entry?.year);
+      if (Number.isInteger(pfYear) && (!strictAsOf || pfYear <= currentYear)) {
+        yearKeySet.add(String(pfYear));
       }
     });
 
@@ -2362,7 +2409,7 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
         finesByYear,
         rateByYear,
         currentYear,
-        currentMonth: new Date().getMonth(),
+        currentMonth: currentMonth0Based,
         joinedDate: member.joined_date,
         endDate: getMembershipEndDate(member),
         paidFreeYears: member.paidFreeYears || [],
@@ -2389,7 +2436,9 @@ async function buildMemberAllInfo(identifier, { byObjectId = false, asOfDate = n
       (sum, yr) => sum + (yr?.fineAmount || 0),
       0
     );
-    const meetingDates = allMeetingDatesDocs.map((m) => m.date);
+    const meetingDates = allMeetingDatesDocs
+      .map((m) => m.date)
+      .filter((d) => !strictAsOf || (d && new Date(d) <= refDate));
     const borrowerLoanForStanding = loanInfo?.loan
       ? {
           loanNumber: loanInfo.loan.loanNumber,

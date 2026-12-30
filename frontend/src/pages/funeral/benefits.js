@@ -102,6 +102,7 @@ const toNum = (v) => {
 
 const buildEmptyForm = () => ({
   settledDate: toLocalDateInputValue(),
+  isHistoricalRecord: false,
   benefitType: "regular",
   grossBenefitAmount: "50000",
   entitledCoconuts: "200",
@@ -220,6 +221,7 @@ export default function FuneralBenefitsPage() {
         toNum(d.loanPenaltyInterest)
       const hydrated = {
         settledDate: toLocalDateInputValue(saved.settledDate),
+        isHistoricalRecord: Boolean(saved.isHistoricalRecord),
         benefitType: saved.benefitType || "regular",
         grossBenefitAmount: String(saved.grossBenefitAmount ?? 0),
         entitledCoconuts: String(saved.entitledCoconuts ?? 0),
@@ -263,7 +265,10 @@ export default function FuneralBenefitsPage() {
     const regularAmount = Number(defaults.regularBenefitPayment ?? 50000)
 
     const hydrated = {
-      settledDate: toLocalDateInputValue(),
+      settledDate: data?.funeral?.date
+        ? toLocalDateInputValue(data.funeral.date)
+        : toLocalDateInputValue(),
+      isHistoricalRecord: false,
       benefitType: "regular",
       grossBenefitAmount: String(regularAmount),
       entitledCoconuts: String(entitledCoconuts),
@@ -547,6 +552,7 @@ export default function FuneralBenefitsPage() {
     try {
       const payload = {
         settledDate: form.settledDate,
+        isHistoricalRecord: Boolean(form.isHistoricalRecord),
         benefitType: form.benefitType,
         grossBenefitAmount: computed.gross,
         entitledCoconuts: Math.round(toNum(form.entitledCoconuts)),
@@ -560,6 +566,7 @@ export default function FuneralBenefitsPage() {
           membershipDue: computed.membershipDue,
           fineDue: computed.fineDue,
           loanId: form.useLoan ? form.loanId || null : null,
+          loanNumber: form.useLoan ? form.loanNumber || "" : "",
           loanPrinciple: computed.loanPrinciple,
           loanInterest: computed.loanInterest,
           loanPenaltyInterest: computed.loanPenaltyInterest,
@@ -845,6 +852,15 @@ export default function FuneralBenefitsPage() {
                           sx={{ fontWeight: 600 }}
                         />
                       )}
+                      {isSaved && detail.settlement?.isHistoricalRecord && (
+                        <Chip
+                          label="පැරණි වාර්තාවක් (ලෙජර් රහිත)"
+                          color="warning"
+                          variant="outlined"
+                          size="small"
+                          sx={{ fontWeight: 600 }}
+                        />
+                      )}
                     </Box>
                     <Typography variant="body2" color="text.secondary">
                       <strong>මියගිය අය:</strong> {detail.funeral.deceasedName}
@@ -855,20 +871,44 @@ export default function FuneralBenefitsPage() {
                       {formatDisplayDate(detail.funeral.date)}
                     </Typography>
                   </Grid2>
-                  <Grid2 size={{ xs: 12, md: 4 }} sx={{ textAlign: { xs: "left", md: "right" } }}>
-                    <Button
-                      variant="outlined"
-                      startIcon={<PrintIcon />}
-                      onClick={() => setTab(1)}
-                      sx={{ borderRadius: 2, fontWeight: 600 }}
-                    >
-                      බිල්පත බලන්න / මුද්‍රණය
-                    </Button>
-                  </Grid2>
+                  {(isSaved || isTreasurer) && (
+                    <Grid2 size={{ xs: 12, md: 4 }} sx={{ textAlign: { xs: "left", md: "right" } }}>
+                      <Button
+                        variant="outlined"
+                        startIcon={<PrintIcon />}
+                        onClick={() => setTab(1)}
+                        sx={{ borderRadius: 2, fontWeight: 600 }}
+                      >
+                        බිල්පත බලන්න / මුද්‍රණය
+                      </Button>
+                    </Grid2>
+                  )}
                 </Grid2>
               </CardContent>
             </Card>
 
+            {/* Clean Read-Only State when settlement not recorded yet */}
+            {!isSaved && !isTreasurer ? (
+              <Paper
+                elevation={0}
+                sx={{
+                  p: { xs: 3, sm: 5 },
+                  textAlign: "center",
+                  borderRadius: 3,
+                  border: "1px dashed #cbd5e1",
+                  bgcolor: "#f8fafc",
+                }}
+              >
+                <ReceiptIcon sx={{ fontSize: 46, color: "#94a3b8", mb: 1 }} />
+                <Typography variant="h6" sx={{ fontWeight: 700, color: "#334155", mb: 0.75 }}>
+                  මෙම අවමංගල්‍යය සඳහා ප්‍රතිලාභ ගෙවීම තවමත් සටහන් කර නොමැත
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  භාණ්ඩාගාරික විසින් ප්‍රතිලාභ ගෙවීම් විස්තර සුරැකීමෙන් පසු මෙහි ස්ථිර වාර්තාව සහ බිල්පත දර්ශනය වනු ඇත.
+                </Typography>
+              </Paper>
+            ) : (
+            <>
             {/* Standing Warning */}
             {detail.standing?.isSuspended && (
               <Alert
@@ -1013,6 +1053,46 @@ export default function FuneralBenefitsPage() {
                               />
                             </Grid2>
                           </Grid2>
+
+                          {isTreasurer && (
+                            <Box
+                              sx={{
+                                mt: 2,
+                                p: 1.5,
+                                borderRadius: 2,
+                                bgcolor: form.isHistoricalRecord ? "#fffbeb" : "#f8fafc",
+                                border: form.isHistoricalRecord
+                                  ? "1px solid #fcd34d"
+                                  : "1px solid #e2e8f0",
+                              }}
+                            >
+                              <FormControlLabel
+                                control={
+                                  <Checkbox
+                                    checked={Boolean(form.isHistoricalRecord)}
+                                    onChange={(e) =>
+                                      updateField("isHistoricalRecord", e.target.checked)
+                                    }
+                                    color="warning"
+                                  />
+                                }
+                                label={
+                                  <Typography variant="body2" sx={{ fontWeight: 700, color: "#78350f" }}>
+                                    පැරණි වාර්තාවක් (ලෙජරයට නව ලදුපත් / ආදායම් / වියදම් / ණය ගෙවීම් එකතු නොකරන්න)
+                                  </Typography>
+                                }
+                                sx={{ m: 0 }}
+                              />
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                display="block"
+                                sx={{ pl: 4, mt: 0.25 }}
+                              >
+                                මෙම ගෙවීම් කලින් ගිණුම් වලට ඇතුළත් කර ඇත්නම් මෙය සලකුණු කරන්න. එවිට අවමංගල්‍ය ප්‍රතිලාභ වාර්තාව සහ බිල්පත පමණක් ද්විත්ව සටහන් නොමැතිව සුරැකේ.
+                              </Typography>
+                            </Box>
+                          )}
                         </CardContent>
                       </Card>
 
@@ -1067,7 +1147,7 @@ export default function FuneralBenefitsPage() {
                             {isTreasurer && (
                               <Box sx={{ display: "flex", gap: 1 }}>
                                 <Button size="small" variant="text" onClick={handleFillLiveDues}>
-                                  වත්මන් හිඟ පුරවන්න
+                                  අවමංගල්‍ය දින හිඟ පුරවන්න
                                 </Button>
                                 <Button
                                   size="small"
@@ -1099,9 +1179,15 @@ export default function FuneralBenefitsPage() {
                                 onChange={(e) =>
                                   updateField("membershipDue", e.target.value)
                                 }
-                                helperText={`වත්මන් පද්ධති ශේෂය: රු. ${Number(
-                                  detail.liveDues?.rawMembershipDue || 0
-                                ).toLocaleString()}`}
+                                helperText={
+                                  isTreasurer
+                                    ? `අවමංගල්‍ය දිනට (${formatDisplayDate(
+                                        detail.liveDues?.asOfDate || detail.funeral?.date
+                                      )}) ගණනය කළ හිඟය: රු. ${Number(
+                                        detail.liveDues?.rawMembershipDue || 0
+                                      ).toLocaleString()}`
+                                    : ""
+                                }
                                 InputProps={{
                                   startAdornment: (
                                     <InputAdornment position="start">රු.</InputAdornment>
@@ -1119,9 +1205,15 @@ export default function FuneralBenefitsPage() {
                                 label="දඩ හිඟ මුදල්"
                                 value={form.fineDue}
                                 onChange={(e) => updateField("fineDue", e.target.value)}
-                                helperText={`වත්මන් පද්ධති ශේෂය: රු. ${Number(
-                                  detail.liveDues?.rawFineDue || 0
-                                ).toLocaleString()}`}
+                                helperText={
+                                  isTreasurer
+                                    ? `අවමංගල්‍ය දිනට (${formatDisplayDate(
+                                        detail.liveDues?.asOfDate || detail.funeral?.date
+                                      )}) ගණනය කළ හිඟය: රු. ${Number(
+                                        detail.liveDues?.rawFineDue || 0
+                                      ).toLocaleString()}`
+                                    : ""
+                                }
                                 InputProps={{
                                   startAdornment: (
                                     <InputAdornment position="start">රු.</InputAdornment>
@@ -1142,7 +1234,9 @@ export default function FuneralBenefitsPage() {
                                 <Checkbox
                                   checked={form.useLoan}
                                   onChange={(e) => handleToggleLoan(e.target.checked)}
-                                  disabled={!isTreasurer || !loanOption}
+                                  disabled={
+                                    !isTreasurer || (!loanOption && !form.isHistoricalRecord)
+                                  }
                                 />
                               }
                               label={
@@ -1151,16 +1245,32 @@ export default function FuneralBenefitsPage() {
                                   <Typography variant="body2" sx={{ fontWeight: 700 }}>
                                     ණය හිඟ මුදල් අඩු කිරීම
                                     {loanOption
-                                      ? ` (ණය අංක: ${loanOption.loanNumber} — ඉතිරි මූලික මුදල: රු. ${Number(
+                                      ? ` (ණය අංක: ${loanOption.loanNumber} — අවමංගල්‍ය දින ශේෂය: රු. ${Number(
                                           loanOption.loanRemainingAmount || 0
                                         ).toLocaleString()})`
-                                      : " (සක්‍රීය ණයක් නොමැත)"}
+                                      : form.isHistoricalRecord
+                                      ? " (පැරණි ණය අගයන් අතින් ඇතුළත් කළ හැක)"
+                                      : " (අවමංගල්‍ය දිනට සක්‍රීය ණයක් නොමැත)"}
                                   </Typography>
                                 </Box>
                               }
                             />
                             {form.useLoan && (
                               <Grid2 container spacing={2} sx={{ mt: 0.5, pl: { sm: 4 } }}>
+                                {form.isHistoricalRecord && !loanOption && (
+                                  <Grid2 size={{ xs: 12, sm: 12 }}>
+                                    <TextField
+                                      fullWidth
+                                      size="small"
+                                      label="ණය අංකය (විකල්ප)"
+                                      value={form.loanNumber}
+                                      onChange={(e) =>
+                                        updateField("loanNumber", e.target.value)
+                                      }
+                                      disabled={!isTreasurer}
+                                    />
+                                  </Grid2>
+                                )}
                                 <Grid2 size={{ xs: 12, sm: 4 }}>
                                   <TextField
                                     fullWidth
@@ -1694,7 +1804,9 @@ export default function FuneralBenefitsPage() {
                             display="block"
                             sx={{ mb: 2, lineHeight: 1.45 }}
                           >
-                            සුරැකීමේදී මරණ ප්‍රතිලාභ වියදම, සාමාජික/දඩ රිසිට්පත්, ණය ගෙවීම්, සහ අදාළ ආදායම්/වියදම් ගිණුම් වාර්තා ස්වයංක්‍රීයව යාවත්කාලීන වේ.
+                            {form.isHistoricalRecord
+                              ? "පැරණි වාර්තාවක් ලෙස සුරැකේ — නව ලදුපත්, ආදායම්, වියදම් හෝ ණය ගෙවීම් ලෙජරයට එකතු නොවේ."
+                              : "සුරැකීමේදී මරණ ප්‍රතිලාභ වියදම, සාමාජික/දඩ රිසිට්පත්, ණය ගෙවීම්, සහ අදාළ ආදායම්/වියදම් ගිණුම් වාර්තා ස්වයංක්‍රීයව යාවත්කාලීන වේ."}
                           </Typography>
 
                           {isTreasurer && (
@@ -1716,6 +1828,8 @@ export default function FuneralBenefitsPage() {
                               >
                                 {isSaved
                                   ? "වෙනස්කම් යාවත්කාලීන කරන්න"
+                                  : form.isHistoricalRecord
+                                  ? "පැරණි වාර්තාවක් ලෙස සුරකින්න"
                                   : "සුරකින්න සහ ගිණුම් යාවත්කාලීන කරන්න"}
                               </Button>
 
@@ -1758,13 +1872,19 @@ export default function FuneralBenefitsPage() {
                 )}
               </Box>
             </Paper>
+            </>
+            )}
           </>
         )}
 
         <ConfirmDialog
           open={deleteConfirmOpen}
           title="අවමංගල්‍ය ප්‍රතිලාභ ගෙවීම ඉවත් කරන්නද?"
-          message={`බිල්පත් අංක ${detail?.settlement?.invoiceNumber || ""} යටතේ සුරකින ලද අවමංගල්‍ය ප්‍රතිලාභ ගෙවීම සහ ඒ සමග ස්වයංක්‍රීයව සටහන් වූ සියලුම වියදම්, ආදායම්, සාමාජික රිසිට්පත් සහ ණය ගෙවීම් (ඉතිරි ණය ශේෂය නැවත සකස් කර) ඉවත් වේ.`}
+          message={
+            detail?.settlement?.isHistoricalRecord
+              ? `බිල්පත් අංක ${detail?.settlement?.invoiceNumber || ""} යටතේ සුරකින ලද පැරණි අවමංගල්‍ය ප්‍රතිලාභ වාර්තාව ඉවත් වේ. ලෙජරයේ වෙනත් ගිණුම් සටහන් වලට බලපෑමක් සිදු නොවේ.`
+              : `බිල්පත් අංක ${detail?.settlement?.invoiceNumber || ""} යටතේ සුරකින ලද අවමංගල්‍ය ප්‍රතිලාභ ගෙවීම සහ ඒ සමග ස්වයංක්‍රීයව සටහන් වූ සියලුම වියදම්, ආදායම්, සාමාජික රිසිට්පත් සහ ණය ගෙවීම් (ඉතිරි ණය ශේෂය නැවත සකස් කර) ඉවත් වේ.`
+          }
           confirmLabel="ඔව්, ඉවත් කරන්න"
           cancelLabel="අවලංගු කරන්න"
           confirmColor="error"

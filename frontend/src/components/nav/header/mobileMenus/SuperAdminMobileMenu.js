@@ -27,7 +27,7 @@ export default function SuperAdminMobileMenu({ isSuperAdmin, handleMenuItemClick
           }}
         >
           <SupervisorIcon sx={{ mr: 1, fontSize: 18 }} />
-          SUPER ADMIN PANEL
+          පරිපාලන පුවරුව
         </Typography>
         
         <Button
@@ -46,7 +46,7 @@ export default function SuperAdminMobileMenu({ isSuperAdmin, handleMenuItemClick
             },
           }}
         >
-          Admin Dashboard
+          ප්‍රධාන පුවරුව
         </Button>
         
         <Button
@@ -65,7 +65,7 @@ export default function SuperAdminMobileMenu({ isSuperAdmin, handleMenuItemClick
             },
           }}
         >
-          Officer Management
+          නිලධාරීන් කළමනාකරණය
         </Button>
 
         <Button
@@ -84,7 +84,7 @@ export default function SuperAdminMobileMenu({ isSuperAdmin, handleMenuItemClick
             },
           }}
         >
-          WhatsApp Bot
+          WhatsApp සේවාව
         </Button>
         
         <Button
@@ -103,7 +103,7 @@ export default function SuperAdminMobileMenu({ isSuperAdmin, handleMenuItemClick
             },
           }}
         >
-          System Settings
+          පද්ධති සැකසුම්
         </Button>
         
         <Button
@@ -125,7 +125,7 @@ export default function SuperAdminMobileMenu({ isSuperAdmin, handleMenuItemClick
             },
           }}
         >
-          Logout
+          ඉවත් වන්න
         </Button>
       </Box>
       
