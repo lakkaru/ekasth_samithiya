@@ -59,7 +59,7 @@ const AuthComponent = loadable(() =>
   import("../../components/common/AuthComponent")
 )
 
-const CANONICAL_OFFICER_ROLES = [
+const MAIN_ADMIN_ROLES = [
   { key: "chairman", label: "සභාපති", en: "Chairman", color: "#1976d2" },
   {
     key: "viceChairman",
@@ -86,6 +86,9 @@ const CANONICAL_OFFICER_ROLES = [
     en: "Loan Treasurer",
     color: "#c2185b",
   },
+]
+
+const SUB_OFFICER_ROLES = [
   { key: "auditor", label: "විගණක", en: "Auditor", color: "#00796b" },
   {
     key: "speakerHandler",
@@ -210,6 +213,16 @@ const AdminDashboard = () => {
     return map
   }, [mainOfficers])
 
+  const assignedMainCount = useMemo(
+    () => MAIN_ADMIN_ROLES.filter((r) => officerByRoleMap.has(r.key)).length,
+    [officerByRoleMap]
+  )
+
+  const assignedSubCount = useMemo(
+    () => SUB_OFFICER_ROLES.filter((r) => officerByRoleMap.has(r.key)).length,
+    [officerByRoleMap]
+  )
+
   const isWhatsAppConfigured = useMemo(() => {
     const findVal = (name) => {
       const found = settings.find((s) => s.settingName === name)
@@ -309,12 +322,21 @@ const AdminDashboard = () => {
   const kpiCards = [
     {
       label: `ප්‍රධාන නිලධාරීන් (${currentYear})`,
-      value: `${mainOfficers.length} / ${CANONICAL_OFFICER_ROLES.length}`,
+      value: `${assignedMainCount} / ${MAIN_ADMIN_ROLES.length}`,
       icon: <GroupsIcon fontSize="small" />,
       avatarBg: "#4338ca",
       valueColor: "#312e81",
       borderColor: "#c7d2fe",
       bg: "#eef2ff",
+    },
+    {
+      label: `සහායක / අනු නිලධාරීන් (${currentYear})`,
+      value: `${assignedSubCount} / ${SUB_OFFICER_ROLES.length}`,
+      icon: <PeopleIcon fontSize="small" />,
+      avatarBg: "#0d9488",
+      valueColor: "#115e59",
+      borderColor: "#99f6e4",
+      bg: "#f0fdfa",
     },
     {
       label: `වසම් නිලධාරීන් (${currentYear})`,
@@ -329,21 +351,233 @@ const AdminDashboard = () => {
       label: "පද්ධති සැකසුම්",
       value: `${settings.length}`,
       icon: <SettingsIcon fontSize="small" />,
-      avatarBg: "#0d9488",
-      valueColor: "#115e59",
-      borderColor: "#99f6e4",
-      bg: "#f0fdfa",
-    },
-    {
-      label: "වින්‍යාස කළ වසර",
-      value: `${availableYears.length}`,
-      icon: <CalendarIcon fontSize="small" />,
       avatarBg: "#2563eb",
       valueColor: "#1e3a8a",
       borderColor: "#bfdbfe",
       bg: "#eff6ff",
     },
   ]
+
+  const renderRoleTableCard = ({ title, subtitle, roleList, assignedCount, icon }) => (
+    <Paper
+      elevation={0}
+      sx={{
+        borderRadius: 3,
+        border: "1px solid #e2e8f0",
+        overflow: "hidden",
+      }}
+    >
+      <Box
+        sx={{
+          px: 2.5,
+          py: 1.75,
+          bgcolor: "#f8fafc",
+          borderBottom: "1px solid #e2e8f0",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 1.5,
+        }}
+      >
+        <Box sx={{ minWidth: 0 }}>
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: 1,
+              flexWrap: "wrap",
+            }}
+          >
+            {icon}
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+              {title}
+            </Typography>
+            <Chip
+              size="small"
+              color={assignedCount === roleList.length ? "success" : "primary"}
+              variant="outlined"
+              label={`${assignedCount} / ${roleList.length} පත් කර ඇත`}
+              sx={{ fontWeight: 700, bgcolor: "#fff" }}
+            />
+          </Box>
+          {subtitle && (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: "block", mt: 0.35 }}
+            >
+              {subtitle}
+            </Typography>
+          )}
+        </Box>
+        <Button
+          size="small"
+          variant="outlined"
+          startIcon={<EditIcon />}
+          onClick={() => navigate("/admin/role-management")}
+          sx={{
+            borderRadius: 2,
+            textTransform: "none",
+            fontWeight: 600,
+          }}
+        >
+          සංස්කරණය කරන්න
+        </Button>
+      </Box>
+
+      <TableContainer>
+        <Table size="small">
+          <TableHead>
+            <TableRow sx={{ bgcolor: "#f1f5f9" }}>
+              <TableCell sx={{ fontWeight: 700, py: 1.25 }}>තනතුර</TableCell>
+              <TableCell sx={{ fontWeight: 700, py: 1.25 }}>
+                පත් කළ සාමාජිකයා
+              </TableCell>
+              <TableCell
+                sx={{
+                  fontWeight: 700,
+                  py: 1.25,
+                  display: { xs: "none", sm: "table-cell" },
+                }}
+              >
+                වසම
+              </TableCell>
+              <TableCell
+                align="center"
+                sx={{
+                  fontWeight: 700,
+                  py: 1.25,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                අඛණ්ඩ වසර
+              </TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {roleList.map((roleDef) => {
+              const assigned = officerByRoleMap.get(roleDef.key)
+              const streakYears = assigned?.consecutiveYears || 1
+              return (
+                <TableRow key={roleDef.key} hover>
+                  <TableCell sx={{ py: 1.1 }}>
+                    <Box
+                      sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 1,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <Box
+                        sx={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: "50%",
+                          bgcolor: roleDef.color,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <Typography
+                        variant="body2"
+                        sx={{ fontWeight: 700, color: "#1e293b" }}
+                      >
+                        {roleDef.label}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ display: { xs: "none", md: "inline" } }}
+                      >
+                        ({roleDef.en})
+                      </Typography>
+                    </Box>
+                  </TableCell>
+                  <TableCell sx={{ py: 1.1 }}>
+                    {assigned ? (
+                      <Box
+                        sx={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 1,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <Chip
+                          label={`#${assigned.member_id}`}
+                          size="small"
+                          variant="outlined"
+                          sx={{
+                            height: 22,
+                            fontSize: "0.72rem",
+                            fontWeight: 700,
+                          }}
+                        />
+                        <Typography variant="body2" fontWeight={600}>
+                          {assigned.name}
+                        </Typography>
+                      </Box>
+                    ) : (
+                      <Chip
+                        label="පත් කර නැත"
+                        size="small"
+                        color="warning"
+                        variant="outlined"
+                        sx={{ fontSize: "0.72rem", fontWeight: 600 }}
+                      />
+                    )}
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      py: 1.1,
+                      display: { xs: "none", sm: "table-cell" },
+                      color: "text.secondary",
+                    }}
+                  >
+                    {assigned?.area || "-"}
+                  </TableCell>
+                  <TableCell
+                    align="center"
+                    sx={{ py: 1.1, whiteSpace: "nowrap" }}
+                  >
+                    {assigned ? (
+                      <Tooltip
+                        title={
+                          streakYears > 1
+                            ? `${assigned.consecutiveSinceYear} – ${currentYear} අඛණ්ඩව`
+                            : `${currentYear} (පළමු වසර)`
+                        }
+                      >
+                        <Chip
+                          label={`වසර ${streakYears}`}
+                          size="small"
+                          color={
+                            streakYears >= 3
+                              ? "warning"
+                              : streakYears >= 2
+                              ? "info"
+                              : "default"
+                          }
+                          variant="outlined"
+                          sx={{
+                            fontWeight: 700,
+                            fontSize: "0.75rem",
+                          }}
+                        />
+                      </Tooltip>
+                    ) : (
+                      "-"
+                    )}
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Paper>
+  )
 
   const quickNavCards = [
     {
@@ -654,221 +888,23 @@ const AdminDashboard = () => {
 
           {/* Main Content Grid */}
           <Grid2 container spacing={3}>
-            {/* Left: Current Year Committee Snapshot */}
+            {/* Left: Main Admin Roles + Supporting / Sub Roles Tables */}
             <Grid2 size={{ xs: 12, lg: 8 }}>
-              <Paper
-                elevation={0}
-                sx={{
-                  borderRadius: 3,
-                  border: "1px solid #e2e8f0",
-                  overflow: "hidden",
-                }}
-              >
-                <Box
-                  sx={{
-                    px: 2.5,
-                    py: 1.75,
-                    bgcolor: "#f8fafc",
-                    borderBottom: "1px solid #e2e8f0",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    flexWrap: "wrap",
-                    gap: 1.5,
-                  }}
-                >
-                  <Box
-                    sx={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 1,
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <GroupsIcon color="primary" fontSize="small" />
-                    <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                      {currentYear} ප්‍රධාන නිලධාරී මණ්ඩලය
-                    </Typography>
-                    <Chip
-                      size="small"
-                      color={
-                        mainOfficers.length === CANONICAL_OFFICER_ROLES.length
-                          ? "success"
-                          : "primary"
-                      }
-                      variant="outlined"
-                      label={`${mainOfficers.length} / ${CANONICAL_OFFICER_ROLES.length} පත් කර ඇත`}
-                      sx={{ fontWeight: 700, bgcolor: "#fff" }}
-                    />
-                  </Box>
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    startIcon={<EditIcon />}
-                    onClick={() => navigate("/admin/role-management")}
-                    sx={{
-                      borderRadius: 2,
-                      textTransform: "none",
-                      fontWeight: 600,
-                    }}
-                  >
-                    සංස්කරණය කරන්න
-                  </Button>
-                </Box>
-
-                <TableContainer>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow sx={{ bgcolor: "#f1f5f9" }}>
-                        <TableCell sx={{ fontWeight: 700, py: 1.25 }}>
-                          තනතුර
-                        </TableCell>
-                        <TableCell sx={{ fontWeight: 700, py: 1.25 }}>
-                          පත් කළ සාමාජිකයා
-                        </TableCell>
-                        <TableCell
-                          sx={{
-                            fontWeight: 700,
-                            py: 1.25,
-                            display: { xs: "none", sm: "table-cell" },
-                          }}
-                        >
-                          වසම
-                        </TableCell>
-                        <TableCell
-                          align="center"
-                          sx={{
-                            fontWeight: 700,
-                            py: 1.25,
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          අඛණ්ඩ වසර
-                        </TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {CANONICAL_OFFICER_ROLES.map((roleDef) => {
-                        const assigned = officerByRoleMap.get(roleDef.key)
-                        const streakYears = assigned?.consecutiveYears || 1
-                        return (
-                          <TableRow key={roleDef.key} hover>
-                            <TableCell sx={{ py: 1.1 }}>
-                              <Box
-                                sx={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: 1,
-                                  flexWrap: "wrap",
-                                }}
-                              >
-                                <Box
-                                  sx={{
-                                    width: 8,
-                                    height: 8,
-                                    borderRadius: "50%",
-                                    bgcolor: roleDef.color,
-                                    flexShrink: 0,
-                                  }}
-                                />
-                                <Typography
-                                  variant="body2"
-                                  sx={{ fontWeight: 700, color: "#1e293b" }}
-                                >
-                                  {roleDef.label}
-                                </Typography>
-                                <Typography
-                                  variant="caption"
-                                  color="text.secondary"
-                                  sx={{ display: { xs: "none", md: "inline" } }}
-                                >
-                                  ({roleDef.en})
-                                </Typography>
-                              </Box>
-                            </TableCell>
-                            <TableCell sx={{ py: 1.1 }}>
-                              {assigned ? (
-                                <Box
-                                  sx={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    gap: 1,
-                                    flexWrap: "wrap",
-                                  }}
-                                >
-                                  <Chip
-                                    label={`#${assigned.member_id}`}
-                                    size="small"
-                                    variant="outlined"
-                                    sx={{
-                                      height: 22,
-                                      fontSize: "0.72rem",
-                                      fontWeight: 700,
-                                    }}
-                                  />
-                                  <Typography variant="body2" fontWeight={600}>
-                                    {assigned.name}
-                                  </Typography>
-                                </Box>
-                              ) : (
-                                <Chip
-                                  label="පත් කර නැත"
-                                  size="small"
-                                  color="warning"
-                                  variant="outlined"
-                                  sx={{ fontSize: "0.72rem", fontWeight: 600 }}
-                                />
-                              )}
-                            </TableCell>
-                            <TableCell
-                              sx={{
-                                py: 1.1,
-                                display: { xs: "none", sm: "table-cell" },
-                                color: "text.secondary",
-                              }}
-                            >
-                              {assigned?.area || "-"}
-                            </TableCell>
-                            <TableCell
-                              align="center"
-                              sx={{ py: 1.1, whiteSpace: "nowrap" }}
-                            >
-                              {assigned ? (
-                                <Tooltip
-                                  title={
-                                    streakYears > 1
-                                      ? `${assigned.consecutiveSinceYear} – ${currentYear} අඛණ්ඩව`
-                                      : `${currentYear} (පළමු වසර)`
-                                  }
-                                >
-                                  <Chip
-                                    label={`වසර ${streakYears}`}
-                                    size="small"
-                                    color={
-                                      streakYears >= 3
-                                        ? "warning"
-                                        : streakYears >= 2
-                                        ? "info"
-                                        : "default"
-                                    }
-                                    variant="outlined"
-                                    sx={{
-                                      fontWeight: 700,
-                                      fontSize: "0.75rem",
-                                    }}
-                                  />
-                                </Tooltip>
-                              ) : (
-                                "-"
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </Paper>
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                {renderRoleTableCard({
+                  title: `${currentYear} ප්‍රධාන නිලධාරී මණ්ඩලය`,
+                  roleList: MAIN_ADMIN_ROLES,
+                  assignedCount: assignedMainCount,
+                  icon: <GroupsIcon color="primary" fontSize="small" />,
+                })}
+                {renderRoleTableCard({
+                  title: `${currentYear} සහායක / අනු නිලධාරීන්`,
+                  subtitle: "සාමාජිකයෙකුට සහායක / අනු තනතුරු කිහිපයක් දැරිය හැක",
+                  roleList: SUB_OFFICER_ROLES,
+                  assignedCount: assignedSubCount,
+                  icon: <PeopleIcon color="secondary" fontSize="small" />,
+                })}
+              </Box>
             </Grid2>
 
             {/* Right: Super Admin Account + Conditional Legacy Accounts */}

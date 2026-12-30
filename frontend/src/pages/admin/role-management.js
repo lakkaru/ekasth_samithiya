@@ -17,7 +17,9 @@ import {
   Alert,
   IconButton,
   FormControl,
+  FormHelperText,
   InputLabel,
+  ListSubheader,
   Select,
   MenuItem,
 } from "@mui/material"
@@ -66,18 +68,37 @@ const RoleManagement = () => {
 
   const baseUrl = process.env.GATSBY_API_BASE_URL
 
-  const officerRoles = [
-    { value: "chairman", label: "Chairman", color: "#1976d2" },
-    { value: "secretary", label: "Secretary", color: "#388e3c" },
-    { value: "treasurer", label: "Treasurer", color: "#f57c00" },
-    { value: "viceChairman", label: "Vice Chairman", color: "#7b1fa2" },
-    { value: "viceSecretary", label: "Vice Secretary", color: "#5d4037" },
-    { value: "loanTreasurer", label: "Loan Treasurer", color: "#c2185b" },
-    { value: "auditor", label: "Auditor", color: "#00796b" },
-    { value: "speakerHandler", label: "Speaker Handler", color: "#455a64" },
-    { value: "cemeteryInspector", label: "Cemetery Inspector", color: "#8e24aa" },
-    { value: "storeKeeper", label: "Store Keeper", color: "#00838f" },
+  const mainOfficerRoles = [
+    { value: "chairman", label: "සභාපති (Chairman)", color: "#1976d2" },
+    { value: "viceChairman", label: "උප සභාපති (Vice Chairman)", color: "#7b1fa2" },
+    { value: "secretary", label: "ලේකම් (Secretary)", color: "#388e3c" },
+    { value: "viceSecretary", label: "උප ලේකම් (Vice Secretary)", color: "#5d4037" },
+    { value: "treasurer", label: "භාණ්ඩාගාරික (Treasurer)", color: "#f57c00" },
+    { value: "loanTreasurer", label: "ණය භාණ්ඩාගාරික (Loan Treasurer)", color: "#c2185b" },
   ]
+
+  const subOfficerRoles = [
+    { value: "auditor", label: "විගණක (Auditor)", color: "#00796b" },
+    { value: "speakerHandler", label: "ශබ්ද විකාශන භාරකරු (Speaker Handler)", color: "#455a64" },
+    { value: "cemeteryInspector", label: "සුසන භුමි කටයුතු පරීක්ෂක (Cemetery Inspector)", color: "#8e24aa" },
+    { value: "storeKeeper", label: "ගබඩා භාරකරු (Store Keeper)", color: "#00838f" },
+  ]
+
+  const officerRoles = [...mainOfficerRoles, ...subOfficerRoles]
+  const mainRoleValues = mainOfficerRoles.map((r) => r.value)
+
+  const getMemberAssignedRoles = (memberId) => {
+    const numId = Number(memberId)
+    if (!Number.isFinite(numId)) return []
+    return Array.from(
+      new Set(
+        currentOfficers
+          .filter((o) => Number(o.member_id) === numId)
+          .map((o) => o.role)
+          .filter(Boolean)
+      )
+    )
+  }
 
   const areaRoles = [
     { value: "area-admin", label: "Area Admin", color: "#e65100" },
@@ -134,7 +155,7 @@ const RoleManagement = () => {
 
   const handleOpenDialog = (member = null) => {
     setSelectedMember(member)
-    setSelectedRoles(member ? member.roles || [] : [])
+    setSelectedRoles(member ? getMemberAssignedRoles(member.member_id) : [])
     setOpenDialog(true)
     setError("")
     setSuccess("")
@@ -224,8 +245,10 @@ const RoleManagement = () => {
     try {
       setLoading(true)
       
-      // Remove the specific role but keep others
-      const newRoles = (member.roles || []).filter(role => role !== roleToRemove)
+      // Remove only the clicked role while preserving any other roles held by this member
+      const newRoles = getMemberAssignedRoles(member.member_id).filter(
+        (role) => role !== roleToRemove
+      )
       
       await api.put(`${baseUrl}/admin-management/assign-role`, {
         member_id: member.member_id,
@@ -460,111 +483,230 @@ const RoleManagement = () => {
             </Button>
           </Box>
 
-        {/* Current Officers Overview */}
-        <Grid container spacing={3} sx={{ mb: 4 }}>
-          {officerRoles.map((role) => {
-            const officers = getOfficersByRole(role.value)
-            return (
-              <Grid item xs={12} sm={6} md={4} lg={3} key={role.value}>
-                <Card 
-                  sx={{ 
-                    height: '100%',
-                    borderLeft: `4px solid ${role.color}`,
-                    '&:hover': {
-                      boxShadow: 3,
-                      transform: 'translateY(-2px)',
-                      transition: 'all 0.2s ease-in-out'
-                    }
-                  }}
-                >
-                  <CardContent>
-                    <Typography variant="h6" color={role.color} gutterBottom>
-                      {role.label}
-                    </Typography>
-                    {officers.length > 0 ? (
-                      officers.map((officer) => (
-                        <Box key={officer.member_id} sx={{ mb: 1 }}>
-                          <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
-                            {officer.name}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            ID: {officer.member_id} • {officer.area}
-                          </Typography>
-                          {officer.consecutiveYears > 0 && (
-                            <Box sx={{ mt: 0.5 }}>
-                              <Chip
-                                label={`වසර ${officer.consecutiveYears} අඛණ්ඩව`}
-                                size="small"
-                                variant="outlined"
-                                color={
-                                  officer.consecutiveYears >= 3
-                                    ? "warning"
-                                    : officer.consecutiveYears >= 2
-                                    ? "info"
-                                    : "default"
-                                }
-                                sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600 }}
-                              />
-                            </Box>
-                          )}
-                          {/* Show contact information if available */}
-                          {(officer.mobile || officer.phone || officer.whatsApp) && (
-                            <Box sx={{ mt: 0.5 }}>
-                              {officer.mobile && (
-                                <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
-                                  📱 {officer.mobile}
-                                </Typography>
-                              )}
-                              {officer.phone && (
-                                <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
-                                  📞 {officer.phone}
-                                </Typography>
-                              )}
-                              {officer.whatsApp && (
-                                <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
-                                  💬 {officer.whatsApp}
-                                </Typography>
-                              )}
-                            </Box>
-                          )}
-                          <Box sx={{ mt: 0.5 }}>
-                            <IconButton 
-                              size="small" 
-                              onClick={() => handleOpenDialog(officer)}
-                              color="primary"
-                            >
-                              <EditIcon fontSize="small" />
-                            </IconButton>
-                            <IconButton 
-                              size="small" 
-                              onClick={() =>
-                                setRemoveConfirm({
-                                  open: true,
-                                  type: "officer",
-                                  member: officer,
-                                  roleValue: role.value,
-                                  roleLabel: role.label,
-                                  areaOfficer: null,
-                                })
-                              }
-                              color="error"
-                            >
-                              <DeleteIcon fontSize="small" />
-                            </IconButton>
-                          </Box>
-                        </Box>
-                      ))
-                    ) : (
-                      <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
-                        No one assigned
+        {/* Main Admin Officers Overview */}
+        <Box sx={{ mb: 4 }}>
+          <Typography variant="h6" sx={{ mb: 2, fontWeight: 700, display: "flex", alignItems: "center", gap: 1 }}>
+            <AdminIcon color="primary" fontSize="small" />
+            ප්‍රධාන නිලධාරී මණ්ඩලය (Main Admin Roles)
+          </Typography>
+          <Grid container spacing={3}>
+            {mainOfficerRoles.map((role) => {
+              const officers = getOfficersByRole(role.value)
+              return (
+                <Grid item xs={12} sm={6} md={4} lg={4} key={role.value}>
+                  <Card
+                    sx={{
+                      height: "100%",
+                      borderLeft: `4px solid ${role.color}`,
+                      "&:hover": {
+                        boxShadow: 3,
+                        transform: "translateY(-2px)",
+                        transition: "all 0.2s ease-in-out",
+                      },
+                    }}
+                  >
+                    <CardContent>
+                      <Typography variant="subtitle1" color={role.color} fontWeight={700} gutterBottom>
+                        {role.label}
                       </Typography>
-                    )}
-                  </CardContent>
-                </Card>
-              </Grid>
-            )
-          })}
-        </Grid>
+                      {officers.length > 0 ? (
+                        officers.map((officer) => (
+                          <Box key={officer.member_id} sx={{ mb: 1 }}>
+                            <Typography variant="body2" sx={{ fontWeight: "medium" }}>
+                              {officer.name}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              ID: {officer.member_id} • {officer.area}
+                            </Typography>
+                            {officer.consecutiveYears > 0 && (
+                              <Box sx={{ mt: 0.5 }}>
+                                <Chip
+                                  label={`වසර ${officer.consecutiveYears} අඛණ්ඩව`}
+                                  size="small"
+                                  variant="outlined"
+                                  color={
+                                    officer.consecutiveYears >= 3
+                                      ? "warning"
+                                      : officer.consecutiveYears >= 2
+                                      ? "info"
+                                      : "default"
+                                  }
+                                  sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600 }}
+                                />
+                              </Box>
+                            )}
+                            {(officer.mobile || officer.phone || officer.whatsApp) && (
+                              <Box sx={{ mt: 0.5 }}>
+                                {officer.mobile && (
+                                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                                    📱 {officer.mobile}
+                                  </Typography>
+                                )}
+                                {officer.phone && (
+                                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                                    📞 {officer.phone}
+                                  </Typography>
+                                )}
+                                {officer.whatsApp && (
+                                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                                    💬 {officer.whatsApp}
+                                  </Typography>
+                                )}
+                              </Box>
+                            )}
+                            <Box sx={{ mt: 0.5 }}>
+                              <IconButton
+                                size="small"
+                                onClick={() => handleOpenDialog(officer)}
+                                color="primary"
+                              >
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                              <IconButton
+                                size="small"
+                                onClick={() =>
+                                  setRemoveConfirm({
+                                    open: true,
+                                    type: "officer",
+                                    member: officer,
+                                    roleValue: role.value,
+                                    roleLabel: role.label,
+                                    areaOfficer: null,
+                                  })
+                                }
+                                color="error"
+                              >
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            </Box>
+                          </Box>
+                        ))
+                      ) : (
+                        <Typography variant="body2" color="text.secondary" sx={{ fontStyle: "italic" }}>
+                          No one assigned
+                        </Typography>
+                      )}
+                    </CardContent>
+                  </Card>
+                </Grid>
+              )
+            })}
+          </Grid>
+        </Box>
+
+        {/* Supporting / Sub Roles Overview */}
+        <Box sx={{ mb: 4 }}>
+          <Typography variant="h6" sx={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 1 }}>
+            <AdminIcon color="secondary" fontSize="small" />
+            සහායක / අනු නිලධාරීන් (Supporting / Sub Roles)
+          </Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 2 }}>
+            සාමාජිකයෙකුට අනු තනතුරු කිහිපයක් දැරිය හැක
+          </Typography>
+          <Grid container spacing={3}>
+            {subOfficerRoles.map((role) => {
+              const officers = getOfficersByRole(role.value)
+              return (
+                <Grid item xs={12} sm={6} md={4} lg={3} key={role.value}>
+                  <Card
+                    sx={{
+                      height: "100%",
+                      borderLeft: `4px solid ${role.color}`,
+                      "&:hover": {
+                        boxShadow: 3,
+                        transform: "translateY(-2px)",
+                        transition: "all 0.2s ease-in-out",
+                      },
+                    }}
+                  >
+                    <CardContent>
+                      <Typography variant="subtitle1" color={role.color} fontWeight={700} gutterBottom>
+                        {role.label}
+                      </Typography>
+                      {officers.length > 0 ? (
+                        officers.map((officer) => (
+                          <Box key={officer.member_id} sx={{ mb: 1 }}>
+                            <Typography variant="body2" sx={{ fontWeight: "medium" }}>
+                              {officer.name}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              ID: {officer.member_id} • {officer.area}
+                            </Typography>
+                            {officer.consecutiveYears > 0 && (
+                              <Box sx={{ mt: 0.5 }}>
+                                <Chip
+                                  label={`වසර ${officer.consecutiveYears} අඛණ්ඩව`}
+                                  size="small"
+                                  variant="outlined"
+                                  color={
+                                    officer.consecutiveYears >= 3
+                                      ? "warning"
+                                      : officer.consecutiveYears >= 2
+                                      ? "info"
+                                      : "default"
+                                  }
+                                  sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600 }}
+                                />
+                              </Box>
+                            )}
+                            {(officer.mobile || officer.phone || officer.whatsApp) && (
+                              <Box sx={{ mt: 0.5 }}>
+                                {officer.mobile && (
+                                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                                    📱 {officer.mobile}
+                                  </Typography>
+                                )}
+                                {officer.phone && (
+                                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                                    📞 {officer.phone}
+                                  </Typography>
+                                )}
+                                {officer.whatsApp && (
+                                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                                    💬 {officer.whatsApp}
+                                  </Typography>
+                                )}
+                              </Box>
+                            )}
+                            <Box sx={{ mt: 0.5 }}>
+                              <IconButton
+                                size="small"
+                                onClick={() => handleOpenDialog(officer)}
+                                color="primary"
+                              >
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                              <IconButton
+                                size="small"
+                                onClick={() =>
+                                  setRemoveConfirm({
+                                    open: true,
+                                    type: "officer",
+                                    member: officer,
+                                    roleValue: role.value,
+                                    roleLabel: role.label,
+                                    areaOfficer: null,
+                                  })
+                                }
+                                color="error"
+                              >
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            </Box>
+                          </Box>
+                        ))
+                      ) : (
+                        <Typography variant="body2" color="text.secondary" sx={{ fontStyle: "italic" }}>
+                          No one assigned
+                        </Typography>
+                      )}
+                    </CardContent>
+                  </Card>
+                </Grid>
+              )
+            })}
+          </Grid>
+        </Box>
 
         {/* Area Officers Grid */}
         {areas.map((area) => {
@@ -677,7 +819,10 @@ const RoleManagement = () => {
                   options={members}
                   getOptionLabel={(option) => `${option.name} (${option.member_id}) - ${option.area}`}
                   value={selectedMember}
-                  onChange={(event, newValue) => setSelectedMember(newValue)}
+                  onChange={(event, newValue) => {
+                    setSelectedMember(newValue)
+                    setSelectedRoles(newValue ? getMemberAssignedRoles(newValue.member_id) : [])
+                  }}
                   renderInput={(params) => (
                     <TextField
                       {...params}
@@ -695,7 +840,22 @@ const RoleManagement = () => {
                 <Select
                   multiple
                   value={selectedRoles}
-                  onChange={(e) => setSelectedRoles(e.target.value)}
+                  label="Officer Roles"
+                  onChange={(e) => {
+                    const nextValues = Array.isArray(e.target.value)
+                      ? e.target.value
+                      : []
+                    const added = nextValues.find((v) => !selectedRoles.includes(v))
+                    if (added && mainRoleValues.includes(added)) {
+                      // Allow only one main admin role at a time; keep all selected sub roles
+                      const keptSubs = nextValues.filter(
+                        (v) => !mainRoleValues.includes(v)
+                      )
+                      setSelectedRoles([added, ...keptSubs])
+                    } else {
+                      setSelectedRoles(nextValues)
+                    }
+                  }}
                   renderValue={(selected) => (
                     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
                       {selected.map((value) => (
@@ -712,12 +872,40 @@ const RoleManagement = () => {
                     </Box>
                   )}
                 >
-                  {officerRoles.map((role) => (
-                    <MenuItem key={role.value} value={role.value}>
+                  <ListSubheader
+                    sx={{
+                      fontWeight: 700,
+                      lineHeight: "32px",
+                      bgcolor: "#eef2ff",
+                      color: "#312e81",
+                    }}
+                  >
+                    ප්‍රධාන නිලධාරී තනතුරු (Main Admin Roles)
+                  </ListSubheader>
+                  {mainOfficerRoles.map((role) => (
+                    <MenuItem key={role.value} value={role.value} sx={{ pl: 3 }}>
+                      {role.label}
+                    </MenuItem>
+                  ))}
+                  <ListSubheader
+                    sx={{
+                      fontWeight: 700,
+                      lineHeight: "32px",
+                      bgcolor: "#f0fdfa",
+                      color: "#115e59",
+                    }}
+                  >
+                    සහායක / අනු නිලධාරී තනතුරු (Supporting / Sub Roles)
+                  </ListSubheader>
+                  {subOfficerRoles.map((role) => (
+                    <MenuItem key={role.value} value={role.value} sx={{ pl: 3 }}>
                       {role.label}
                     </MenuItem>
                   ))}
                 </Select>
+                <FormHelperText>
+                  ප්‍රධාන තනතුරක් එකක් පමණක් ද, සහායක / අනු තනතුරු කිහිපයක් ද සාමාජිකයෙකුට පැවරිය හැක.
+                </FormHelperText>
               </FormControl>
 
               {selectedMember && (

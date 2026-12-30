@@ -1,3 +1,19 @@
+const PRIMARY_ADMIN_FIELDS = [
+  "chairman",
+  "viceChairman",
+  "secretary",
+  "viceSecretary",
+  "treasurer",
+  "loanTreasurer",
+];
+
+const SUB_OFFICER_FIELDS = [
+  "auditor",
+  "speakerHandler",
+  "cemeteryInspector",
+  "storeKeeper",
+];
+
 const ADMIN_FIELD_TO_ROLE = {
   chairman: "chairman",
   secretary: "secretary",
@@ -74,6 +90,8 @@ async function syncMemberOfficerRolesFromAdmin(admin, Member) {
 }
 
 module.exports = {
+  PRIMARY_ADMIN_FIELDS,
+  SUB_OFFICER_FIELDS,
   ADMIN_FIELD_TO_ROLE,
   MANAGED_OFFICER_ROLES,
   resolveMemberRolesWithAdmin,

@@ -2,7 +2,10 @@ const express = require('express');
 const router = express.Router();
 const { Admin, AdminUser } = require('../models/Admin');
 const Member = require('../models/Member');
-const { syncMemberOfficerRolesFromAdmin } = require('../utils/officerRoleHelper');
+const {
+  PRIMARY_ADMIN_FIELDS,
+  syncMemberOfficerRolesFromAdmin,
+} = require('../utils/officerRoleHelper');
 const {
   MAIN_OFFICER_FIELDS,
   parseYearParam,
@@ -236,14 +239,30 @@ router.put('/assign-role', async (req, res) => {
       admin = new Admin({ year: targetYear });
     }
 
+    const officerRolesOnly = Array.from(
+      new Set((roles || []).filter((role) => role !== 'member'))
+    );
+    const primaryRolesSelected = officerRolesOnly.filter((role) =>
+      PRIMARY_ADMIN_FIELDS.includes(role)
+    );
+    if (primaryRolesSelected.length > 1) {
+      return res.status(400).json({
+        error: 'සාමාජිකයෙකුට ප්‍රධාන නිලධාරී තනතුරු එකකට වඩා පැවරිය නොහැක',
+      });
+    }
+
     // Remove member from all current positions for targetYear first
     MAIN_OFFICER_FIELDS.forEach((role) => {
-      if (admin[role] && admin[role].memberId === member_id) {
+      if (
+        admin[role] &&
+        admin[role].memberId !== null &&
+        admin[role].memberId !== undefined &&
+        Number(admin[role].memberId) === Number(member_id)
+      ) {
         admin[role] = { memberId: null, name: "" };
       }
     });
 
-    const officerRolesOnly = (roles || []).filter((role) => role !== 'member');
     for (const role of officerRolesOnly) {
       if (MAIN_OFFICER_FIELDS.includes(role)) {
         admin[role] = {
