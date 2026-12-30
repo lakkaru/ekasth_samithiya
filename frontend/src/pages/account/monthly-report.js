@@ -9,9 +9,14 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   FormControl,
   Grid2,
+  IconButton,
   InputLabel,
   LinearProgress,
   ListSubheader,
@@ -33,7 +38,9 @@ import {
   AccountBalance as BankIcon,
   AccountBalanceWallet as WalletIcon,
   Assessment as AssessmentIcon,
+  Close as CloseIcon,
   Delete as DeleteIcon,
+  Edit as EditIcon,
   FormatListBulleted as ListIcon,
   History as HistoryIcon,
   KeyboardArrowDown as ExpandMoreIcon,
@@ -159,6 +166,14 @@ export default function MonthlyReport() {
   const [loadingSavedReports, setLoadingSavedReports] = useState(false)
   const [deletingReport, setDeletingReport] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [updatingReport, setUpdatingReport] = useState(false)
+  const [editDatesDialog, setEditDatesDialog] = useState({
+    open: false,
+    startDate: null,
+    endDate: null,
+    initialStartKey: "",
+    initialEndKey: "",
+  })
   const [expandedYears, setExpandedYears] = useState(
     () => new Set([String(new Date().getFullYear())])
   )
@@ -267,19 +282,23 @@ export default function MonthlyReport() {
 
   // Fetch saved reports when switching to saved mode
   const fetchSavedReports = useCallback(async () => {
-    if (!isAuthenticated || !canView) return
+    if (!isAuthenticated || !canView) return []
 
     setLoadingSavedReports(true)
     try {
       const response = await api.get(`${baseUrl}/period-balance/all-balances`)
       if (response.data.success) {
-        setSavedReports(response.data.balances || [])
+        const list = response.data.balances || []
+        setSavedReports(list)
+        return list
       } else {
         showNotification("සුරකින ලද වාර්තා ලබා ගැනීමේදී දෝෂයක් සිදුවිය", "error")
+        return []
       }
     } catch (error) {
       console.error("Error fetching saved reports:", error)
       showNotification("සුරකින ලද වාර්තා ලබා ගැනීමේදී දෝෂයක් සිදුවිය", "error")
+      return []
     } finally {
       setLoadingSavedReports(false)
     }
@@ -301,7 +320,7 @@ export default function MonthlyReport() {
   }, [isAuthenticated, roles, viewMode, fetchSavedReports])
 
   // Load a saved report and regenerate full details
-  const loadSavedReport = async (savedReportId) => {
+  const loadSavedReport = async (savedReportId, reportsListOverride = null) => {
     if (!savedReportId) {
       setReportData(null)
       return
@@ -309,7 +328,10 @@ export default function MonthlyReport() {
 
     setLoading(true)
     try {
-      const selectedReport = savedReports.find(
+      const listToSearch = Array.isArray(reportsListOverride)
+        ? reportsListOverride
+        : savedReports
+      const selectedReport = listToSearch.find(
         (report) => report._id === savedReportId
       )
       if (!selectedReport) {
@@ -439,6 +461,16 @@ export default function MonthlyReport() {
             periodStartBankDeposit,
           },
           isRegeneratedFromSaved: true,
+          savedSnapshot: {
+            _id: selectedReport._id,
+            periodStartDate: selectedReport.periodStartDate,
+            periodEndDate: selectedReport.periodEndDate,
+            totalIncome: Number(selectedReport.totalIncome || 0),
+            totalExpense: Number(selectedReport.totalExpense || 0),
+            netCashFlow: Number(selectedReport.netCashFlow || 0),
+            endingCashOnHand: Number(selectedReport.endingCashOnHand || 0),
+            endingBankDeposit: Number(selectedReport.endingBankDeposit || 0),
+          },
         })
         showNotification(
           "සුරකින ලද වාර්තාව සම්පූර්ණ විස්තර සහිතව සාර්ථකව පූරණය විය",
@@ -711,6 +743,85 @@ export default function MonthlyReport() {
       setDeletingReport(false)
     }
   }
+
+  const handleOpenEditDates = () => {
+    const selectedReport = savedReports.find(
+      (r) => r._id === selectedSavedReport
+    )
+    if (!selectedReport) return
+    const sDate = selectedReport.periodStartDate
+      ? new Date(selectedReport.periodStartDate)
+      : new Date(selectedReport.periodEndDate)
+    const eDate = new Date(selectedReport.periodEndDate)
+    setEditDatesDialog({
+      open: true,
+      startDate: sDate,
+      endDate: eDate,
+      initialStartKey: toDateKey(sDate),
+      initialEndKey: toDateKey(eDate),
+    })
+  }
+
+  const handleUpdateSavedReport = async ({ startDate, endDate } = {}) => {
+    if (!selectedSavedReport || !isTreasurer) return
+    const payload = {}
+    if (startDate && endDate) {
+      const sKey = toDateKey(startDate)
+      const eKey = toDateKey(endDate)
+      if (!sKey || !eKey || sKey > eKey) {
+        showNotification(
+          "ආරම්භක දිනය අවසාන දිනයට වඩා පසු දිනයක් විය නොහැක.",
+          "error"
+        )
+        return
+      }
+      payload.periodStartDate = sKey
+      payload.periodEndDate = eKey
+    }
+
+    setUpdatingReport(true)
+    try {
+      const response = await api.put(
+        `${baseUrl}/period-balance/${selectedSavedReport}`,
+        payload
+      )
+      if (response.data?.success) {
+        setEditDatesDialog((prev) => ({ ...prev, open: false }))
+        showNotification(
+          response.data.message || "සුරකින ලද වාර්තාව සාර්ථකව යාවත්කාලීන කරන ලදී",
+          "success"
+        )
+        const freshList = await fetchSavedReports()
+        await loadSavedReport(selectedSavedReport, freshList)
+      } else {
+        showNotification("වාර්තාව යාවත්කාලීන කිරීමේදී දෝෂයක් සිදුවිය", "error")
+      }
+    } catch (error) {
+      console.error("Error updating saved report:", error)
+      const msg =
+        error.response?.data?.message ||
+        "වාර්තාව යාවත්කාලීන කිරීමේදී දෝෂයක් සිදුවිය"
+      showNotification(msg, error.response?.status === 409 ? "warning" : "error")
+    } finally {
+      setUpdatingReport(false)
+    }
+  }
+
+  const savedReportOutOfSync = useMemo(() => {
+    if (viewMode !== "saved" || !reportData?.savedSnapshot || !reportData?.totals) {
+      return false
+    }
+    const s = reportData.savedSnapshot
+    const t = reportData.totals
+    const diff = (a, b) => Math.abs(Number(a || 0) - Number(b || 0)) > 0.01
+    return (
+      diff(s.totalIncome, t.totalIncome) ||
+      diff(s.totalExpense, t.totalExpense) ||
+      diff(s.netCashFlow, t.netCashFlow) ||
+      diff(s.endingCashOnHand, t.currentCashOnHand) ||
+      diff(s.endingBankDeposit, t.currentBankDeposit)
+    )
+  }, [viewMode, reportData])
 
   const incomeSummaryRows = useMemo(
     () => summarizeByCategory(reportData?.incomes || []),
@@ -1121,25 +1232,46 @@ export default function MonthlyReport() {
                         </Button>
                       </Grid2>
                       {isTreasurer && selectedSavedReport && (
-                        <Grid2 size={{ xs: 12, sm: 4, md: 2.5 }}>
-                          <Button
-                            fullWidth
-                            variant="outlined"
-                            color="error"
-                            startIcon={<DeleteIcon />}
-                            onClick={() => setDeleteDialogOpen(true)}
-                            disabled={deletingReport}
-                            sx={{
-                              height: 40,
-                              borderRadius: 2,
-                              fontWeight: 700,
-                              textTransform: "none",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            ඉවත් කරන්න
-                          </Button>
-                        </Grid2>
+                        <>
+                          <Grid2 size={{ xs: 6, sm: 4, md: 2.25 }}>
+                            <Button
+                              fullWidth
+                              variant="outlined"
+                              color="primary"
+                              startIcon={<EditIcon />}
+                              onClick={handleOpenEditDates}
+                              disabled={updatingReport || deletingReport}
+                              sx={{
+                                height: 40,
+                                borderRadius: 2,
+                                fontWeight: 700,
+                                textTransform: "none",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              දින සංස්කරණය
+                            </Button>
+                          </Grid2>
+                          <Grid2 size={{ xs: 6, sm: 4, md: 2.25 }}>
+                            <Button
+                              fullWidth
+                              variant="outlined"
+                              color="error"
+                              startIcon={<DeleteIcon />}
+                              onClick={() => setDeleteDialogOpen(true)}
+                              disabled={deletingReport || updatingReport}
+                              sx={{
+                                height: 40,
+                                borderRadius: 2,
+                                fontWeight: 700,
+                                textTransform: "none",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              ඉවත් කරන්න
+                            </Button>
+                          </Grid2>
+                        </>
                       )}
                     </Grid2>
                   )}
@@ -1208,9 +1340,69 @@ export default function MonthlyReport() {
                       {savingBalance ? "සුරකිමින්..." : "ශේෂය සුරකින්න"}
                     </Button>
                   )}
+                  {isTreasurer &&
+                    viewMode === "saved" &&
+                    selectedSavedReport &&
+                    reportData &&
+                    !reportData.isSavedReport && (
+                      <Button
+                        variant="contained"
+                        color="warning"
+                        startIcon={
+                          updatingReport ? (
+                            <CircularProgress size={16} color="inherit" />
+                          ) : (
+                            <SaveIcon />
+                          )
+                        }
+                        onClick={() => handleUpdateSavedReport()}
+                        disabled={!savedReportOutOfSync || updatingReport}
+                        sx={{
+                          height: 38,
+                          borderRadius: 2,
+                          fontWeight: 700,
+                          textTransform: "none",
+                        }}
+                      >
+                        {updatingReport
+                          ? "යාවත්කාලීන වේ..."
+                          : "ශේෂය යාවත්කාලීන කරන්න"}
+                      </Button>
+                    )}
                 </Box>
               </CardContent>
             </Card>
+
+            {savedReportOutOfSync && reportData?.savedSnapshot && (
+              <Alert
+                severity="warning"
+                sx={{ mb: 2.5, borderRadius: 2 }}
+                action={
+                  isTreasurer && (
+                    <Button
+                      color="warning"
+                      size="small"
+                      variant="contained"
+                      onClick={() => handleUpdateSavedReport()}
+                      disabled={updatingReport}
+                      sx={{ whiteSpace: "nowrap", fontWeight: 700, textTransform: "none" }}
+                    >
+                      {updatingReport ? "යාවත්කාලීන වේ..." : "දැන් යාවත්කාලීන කරන්න"}
+                    </Button>
+                  )
+                }
+              >
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  සුරකින ලද ශේෂය සහ වත්මන් ගනුදෙනු අතර වෙනසක් හමුවී ඇත
+                </Typography>
+                <Typography variant="caption">
+                  සුරැකි ශුද්ධ: {formatCurrency(reportData.savedSnapshot.netCashFlow)} →
+                  නව ශුද්ධ: {formatCurrency(reportData.totals.netCashFlow)} | සුරැකි අත ඉතිරි:{" "}
+                  {formatCurrency(reportData.savedSnapshot.endingCashOnHand)} → නව:{" "}
+                  {formatCurrency(reportData.totals.currentCashOnHand)}
+                </Typography>
+              </Alert>
+            )}
 
             {loading && <LinearProgress sx={{ mb: 2.5, borderRadius: 1 }} />}
 
@@ -3035,6 +3227,98 @@ export default function MonthlyReport() {
           )}
         </Box>
       </section>
+
+      <Dialog
+        open={editDatesDialog.open}
+        onClose={() => setEditDatesDialog((prev) => ({ ...prev, open: false }))}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <span>වාර්තා දින පරාසය සංස්කරණය</span>
+          <IconButton
+            size="small"
+            onClick={() =>
+              setEditDatesDialog((prev) => ({ ...prev, open: false }))
+            }
+            disabled={updatingReport}
+          >
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers>
+          <LocalizationProvider dateAdapter={AdapterDateFns}>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 2, pt: 1 }}>
+              <DatePicker
+                label="ආරම්භක දිනය"
+                value={editDatesDialog.startDate}
+                onChange={(val) =>
+                  setEditDatesDialog((prev) => ({ ...prev, startDate: val }))
+                }
+                format="yyyy/MM/dd"
+                slotProps={{ textField: { fullWidth: true, size: "small" } }}
+              />
+              <DatePicker
+                label="අවසාන දිනය"
+                value={editDatesDialog.endDate}
+                onChange={(val) =>
+                  setEditDatesDialog((prev) => ({ ...prev, endDate: val }))
+                }
+                format="yyyy/MM/dd"
+                slotProps={{ textField: { fullWidth: true, size: "small" } }}
+              />
+              <Typography variant="caption" color="text.secondary">
+                දින වෙනස් කර සුරකින විට මෙම වාර්තාව සහ ඉන් පසු සුරැකි වාර්තා සියල්ල ස්වයංක්‍රීයව නැවත ගණනය වේ.
+              </Typography>
+            </Box>
+          </LocalizationProvider>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() =>
+              setEditDatesDialog((prev) => ({ ...prev, open: false }))
+            }
+            disabled={updatingReport}
+          >
+            අවලංගු කරන්න
+          </Button>
+          <Button
+            variant="contained"
+            startIcon={
+              updatingReport ? (
+                <CircularProgress size={16} color="inherit" />
+              ) : (
+                <SaveIcon />
+              )
+            }
+            disabled={
+              updatingReport ||
+              !editDatesDialog.startDate ||
+              !editDatesDialog.endDate ||
+              toDateKey(editDatesDialog.startDate) >
+                toDateKey(editDatesDialog.endDate) ||
+              (toDateKey(editDatesDialog.startDate) ===
+                editDatesDialog.initialStartKey &&
+                toDateKey(editDatesDialog.endDate) ===
+                  editDatesDialog.initialEndKey)
+            }
+            onClick={() =>
+              handleUpdateSavedReport({
+                startDate: editDatesDialog.startDate,
+                endDate: editDatesDialog.endDate,
+              })
+            }
+          >
+            යාවත්කාලීන කරන්න
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <ConfirmDialog
         open={deleteDialogOpen}
