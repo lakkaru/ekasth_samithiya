@@ -261,10 +261,10 @@ export default function LoanPaymentsReport() {
   return (
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
-      <section style={{ padding: "0", margin: "0 auto", width: "100%" }} className="no-print">
-        <Box sx={{ maxWidth: 1400, mx: "auto", py: 4 }}>
+      <section style={{ padding: "0", margin: "0 auto", width: "100%" }} className="loan-payments-report-section">
+        <Box sx={{ maxWidth: 1400, mx: "auto", py: 4 }} className="loan-payments-report-container">
           {/* Modern Header */}
-          <Paper elevation={4} sx={{ p: 4, borderRadius: 4, mb: 4, background: 'linear-gradient(135deg, #e0eafc 0%, #cfdef3 100%)' }}>
+          <Paper elevation={4} className="no-print" sx={{ p: 4, borderRadius: 4, mb: 4, background: 'linear-gradient(135deg, #e0eafc 0%, #cfdef3 100%)' }}>
             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2, mb: 2 }}>
               <DownloadIcon sx={{ fontSize: 40, color: '#1976d2' }} />
               <Typography variant="h4" sx={{ fontWeight: 'bold', color: '#1976d2' }}>
@@ -345,15 +345,35 @@ export default function LoanPaymentsReport() {
               </Grid2>
             </Grid2>
           </Paper>
+          {/* Print-only Header & Summary */}
+          <Box className="print-only print-report-header">
+            <Typography variant="h5" sx={{ fontWeight: 'bold', textAlign: 'center', color: '#000' }}>
+              එක්සත් අවමංගල්‍යාධාර සමිතිය
+            </Typography>
+            <Typography variant="h6" sx={{ fontWeight: 'bold', textAlign: 'center', color: '#000', mt: 0.5 }}>
+              ණය ගෙවීම් වාර්තාව
+            </Typography>
+            <Typography variant="body2" sx={{ textAlign: 'center', color: '#333', mt: 0.5 }}>
+              කාල සීමාව: {startDate ? startDate.format(LOAN_DATE_FORMAT) : "-"} සිට {endDate ? endDate.format(LOAN_DATE_FORMAT) : "-"} දක්වා
+            </Typography>
+            <Box className="print-summary-bar">
+              <span><strong>මුළු ගෙවීම් ගණන:</strong> {summary.totalPayments}</span>
+              <span><strong>මුළු ගෙවීම්:</strong> {formatCurrency(summary.totalAmount)}</span>
+              <span><strong>මුළු ණය මුදල:</strong> {formatCurrency(summary.totalPrincipal)}</span>
+              <span><strong>මුළු පොලිය:</strong> {formatCurrency(summary.totalInterest)}</span>
+              <span><strong>මුළු දඩ පොලිය:</strong> {formatCurrency(summary.totalPenaltyInterest)}</span>
+            </Box>
+          </Box>
+
           {/* Payments Table Section */}
-          <Paper elevation={2} sx={{ p: 3, borderRadius: 3, mb: 4 }}>
-            <Typography variant="h5" sx={{ mb: 2, color: '#1976d2', fontWeight: 'bold' }}>
+          <Paper elevation={2} className="print-table-paper" sx={{ p: 3, borderRadius: 3, mb: 4 }}>
+            <Typography variant="h5" className="no-print" sx={{ mb: 2, color: '#1976d2', fontWeight: 'bold' }}>
               ගෙවීම් විස්තර
             </Typography>
             {payments.length > 0 ? (
-              <Box sx={{ width: '100%', overflowX: 'auto', maxWidth: '100vw' }}>
-                <TableContainer sx={{ minWidth: 600, borderRadius: 2 }}>
-                  <Table size="small" sx={{ tableLayout: 'fixed', minWidth: 600 }}>
+              <Box className="print-table-wrapper" sx={{ width: '100%', overflowX: 'auto', maxWidth: '100vw' }}>
+                <TableContainer className="print-table-wrapper" sx={{ minWidth: 600, borderRadius: 2 }}>
+                  <Table size="small" className="print-table" sx={{ tableLayout: 'fixed', minWidth: 600 }}>
                     <TableHead>
                       <TableRow sx={{ backgroundColor: "#e3f2fd" }}>
                         <TableCell sx={{ fontWeight: "bold", minWidth: 85, fontSize: '0.75rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', px: 0.5 }}>දිනය</TableCell>
@@ -410,19 +430,19 @@ export default function LoanPaymentsReport() {
                         </TableRow>
                       ))}
                       <TableRow sx={{ backgroundColor: "#f5f5f5", fontWeight: "bold" }}>
-                        <TableCell colSpan={4} sx={{ fontWeight: "bold", fontSize: "1.1em" }}>
+                        <TableCell colSpan={4} sx={{ fontWeight: "bold", fontSize: "0.85rem" }}>
                           මුළු එකතුව
                         </TableCell>
-                        <TableCell align="right" sx={{ fontWeight: "bold", fontSize: "0.6em" }}>
+                        <TableCell align="right" sx={{ fontWeight: "bold", fontSize: "0.8rem" }}>
                           {formatCurrency(summary.totalAmount)}
                         </TableCell>
-                        <TableCell align="right" sx={{ fontWeight: "bold", fontSize: "0.6em" }}>
+                        <TableCell align="right" sx={{ fontWeight: "bold", fontSize: "0.8rem" }}>
                           {formatCurrency(summary.totalPrincipal)}
                         </TableCell>
-                        <TableCell align="right" sx={{ fontWeight: "bold", fontSize: "0.6em" }}>
+                        <TableCell align="right" sx={{ fontWeight: "bold", fontSize: "0.8rem" }}>
                           {formatCurrency(summary.totalInterest)}
                         </TableCell>
-                        <TableCell align="right" sx={{ fontWeight: "bold", fontSize: "0.6em" }}>
+                        <TableCell align="right" sx={{ fontWeight: "bold", fontSize: "0.8rem" }}>
                           {formatCurrency(summary.totalPenaltyInterest)}
                         </TableCell>
                         {isLoanTreasurer && <TableCell className="no-print"></TableCell>}
@@ -586,20 +606,112 @@ export default function LoanPaymentsReport() {
         </Alert>
       </Snackbar>
 
-      <style jsx global>{`
+      <style>{`
         @media print {
+          @page {
+            size: A4 portrait;
+            margin: 12mm;
+          }
+
+          header,
+          nav,
+          footer,
+          .site-header,
+          .site-nav,
+          .MuiAppBar-root,
           .no-print {
             display: none !important;
           }
+
           .print-only {
             display: block !important;
           }
+
           body {
+            background: #ffffff !important;
+            color: #000000 !important;
+            margin: 0 !important;
+            padding: 0 !important;
             print-color-adjust: exact;
             -webkit-print-color-adjust: exact;
           }
+
+          .loan-payments-report-section,
+          .loan-payments-report-container {
+            padding: 0 !important;
+            margin: 0 !important;
+            max-width: 100% !important;
+            width: 100% !important;
+          }
+
+          .print-report-header {
+            border-bottom: 2px solid #000;
+            padding-bottom: 8px;
+            margin-bottom: 12px;
+          }
+
+          .print-summary-bar {
+            display: flex !important;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 6px 12px;
+            margin-top: 8px;
+            padding: 6px 8px;
+            border: 1px solid #999;
+            background: #f5f5f5 !important;
+            font-size: 10px;
+          }
+
+          .print-table-paper {
+            box-shadow: none !important;
+            border: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            border-radius: 0 !important;
+            background: transparent !important;
+          }
+
+          .print-table-wrapper {
+            overflow: visible !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
+            width: 100% !important;
+            border-radius: 0 !important;
+          }
+
+          .print-table {
+            table-layout: auto !important;
+            min-width: 0 !important;
+            width: 100% !important;
+            border-collapse: collapse !important;
+          }
+
+          .print-table thead {
+            display: table-header-group;
+          }
+
+          .print-table tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
+          }
+
+          .print-table th,
+          .print-table td {
+            border: 1px solid #999 !important;
+            padding: 4px 6px !important;
+            font-size: 11px !important;
+            color: #000 !important;
+            white-space: normal !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+          }
+
+          .print-table thead th {
+            background-color: #e8e8e8 !important;
+            font-weight: bold !important;
+          }
         }
-        
+
         @media screen {
           .print-only {
             display: none !important;

@@ -20,9 +20,6 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  FormControl,
-  InputLabel,
-  Select,
   MenuItem,
   TextField,
   Pagination,
@@ -66,8 +63,12 @@ export default function CommonWorksIndex() {
   // Pagination and filtering
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
-  const [filterWorkType, setFilterWorkType] = useState("all")
   const [filterYear, setFilterYear] = useState(new Date().getFullYear())
+  const currentYear = new Date().getFullYear()
+  const yearOptions = Array.from(
+    { length: Math.max(currentYear - 2025 + 1, 1) },
+    (_, idx) => currentYear - idx
+  )
 
   // Delete confirmation dialog
   const [deleteDialog, setDeleteDialog] = useState({ open: false, workId: null, workTitle: "" })
@@ -85,16 +86,6 @@ export default function CommonWorksIndex() {
   })
   const [savingEdit, setSavingEdit] = useState(false)
 
-  const workTypeOptions = [
-    { value: "all", label: "සියලුම වර්ග" },
-    { value: "maintenance", label: "නඩත්තු කටයුතු" },
-    { value: "construction", label: "ඉදිකිරීම් කටයුතු" },
-    { value: "cleaning", label: "පිරිසිදු කිරීම" },
-    { value: "landscaping", label: "භූමි අලංකරණය" },
-    { value: "repair", label: "අලුත්වැඩියා කටයුතු" },
-    { value: "other", label: "වෙනත්" }
-  ]
-
   const isViceSecretary = roles.includes("vice-secretary")
 
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
@@ -110,7 +101,7 @@ export default function CommonWorksIndex() {
       loadCommonWorks()
       loadStats()
     }
-  }, [isAuthenticated, page, filterWorkType, filterYear])
+  }, [isAuthenticated, page, filterYear])
 
   const loadCommonWorks = async () => {
     setLoading(true)
@@ -120,7 +111,6 @@ export default function CommonWorksIndex() {
       const params = new URLSearchParams({
         page: page.toString(),
         limit: "10",
-        workType: filterWorkType,
         startDate: `${filterYear}-01-01`,
         endDate: `${filterYear}-12-31`
       })
@@ -138,8 +128,7 @@ export default function CommonWorksIndex() {
   const loadStats = async () => {
     try {
       const params = new URLSearchParams({
-        year: filterYear.toString(),
-        workType: filterWorkType
+        year: filterYear.toString()
       })
       
       const response = await api.get(`${baseUrl}/commonwork/stats?${params}`)
@@ -221,11 +210,6 @@ export default function CommonWorksIndex() {
     }
   }
 
-  const getWorkTypeLabel = (workType) => {
-    const option = workTypeOptions.find(opt => opt.value === workType)
-    return option ? option.label : workType
-  }
-
   const getAttendanceColor = (rate) => {
     if (rate >= 80) return "success"
     if (rate >= 60) return "warning"
@@ -236,19 +220,38 @@ export default function CommonWorksIndex() {
     <Layout>
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
       <section>
-        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 4 }}>
+        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 2, mb: 4 }}>
           <Typography variant="h4" component="h1">
             සාමූහික වැඩ කටයුතු
           </Typography>
-          {isViceSecretary && (
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={() => navigate("/commonworks/attendance")}
+          <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
+            <TextField
+              select
+              size="small"
+              label="වර්ෂය"
+              value={filterYear}
+              onChange={(e) => {
+                setPage(1)
+                setFilterYear(Number(e.target.value))
+              }}
+              sx={{ minWidth: 130, bgcolor: "#fff" }}
             >
-              නව වැඩ එකතු කරන්න
-            </Button>
-          )}
+              {yearOptions.map((yr) => (
+                <MenuItem key={yr} value={yr}>
+                  {yr}
+                </MenuItem>
+              ))}
+            </TextField>
+            {isViceSecretary && (
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={() => navigate("/commonworks/attendance")}
+              >
+                නව වැඩ එකතු කරන්න
+              </Button>
+            )}
+          </Box>
         </Box>
 
         {error && (
@@ -294,53 +297,6 @@ export default function CommonWorksIndex() {
           </Card>
         )}
 
-        {/* Filters */}
-        <Card sx={{ mb: 3 }}>
-          <CardContent>
-            <Grid container spacing={2} alignItems="center">
-              <Grid item xs={12} sm={4}>
-                <FormControl fullWidth>
-                  <InputLabel>වර්ගය</InputLabel>
-                  <Select
-                    value={filterWorkType}
-                    onChange={(e) => setFilterWorkType(e.target.value)}
-                    label="වර්ගය"
-                  >
-                    {workTypeOptions.map(option => (
-                      <MenuItem key={option.value} value={option.value}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  type="number"
-                  label="වර්ෂය"
-                  value={filterYear}
-                  onChange={(e) => setFilterYear(parseInt(e.target.value) || new Date().getFullYear())}
-                  inputProps={{ min: 2020, max: 2030 }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <Button
-                  variant="outlined"
-                  onClick={() => {
-                    setPage(1)
-                    loadCommonWorks()
-                    loadStats()
-                  }}
-                  fullWidth
-                >
-                  Filter අදාළ කරන්න
-                </Button>
-              </Grid>
-            </Grid>
-          </CardContent>
-        </Card>
-
         {/* Common Works Table */}
         <TableContainer component={Paper}>
           <Table>
@@ -348,8 +304,6 @@ export default function CommonWorksIndex() {
               <TableRow>
                 <TableCell>දිනය</TableCell>
                 <TableCell>මාතෘකාව</TableCell>
-                <TableCell>වර්ගය</TableCell>
-                <TableCell>ස්ථානය</TableCell>
                 <TableCell>පැමිණීම්</TableCell>
                 <TableCell>ක්‍රියාවන්</TableCell>
               </TableRow>
@@ -373,14 +327,6 @@ export default function CommonWorksIndex() {
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell>
-                      <Chip 
-                        label={getWorkTypeLabel(work.workType)} 
-                        size="small" 
-                        variant="outlined"
-                      />
-                    </TableCell>
-                    <TableCell>{work.location || "-"}</TableCell>
                     <TableCell>
                       {work.attendanceMarked === false ? (
                         <Chip
