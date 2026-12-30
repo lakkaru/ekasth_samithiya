@@ -155,6 +155,51 @@ router.get('/admin-structure', async (req, res) => {
       };
     });
 
+    // Build previous-year officer lookup (targetYear - 1) for per-role copy actions
+    const previousYear = targetYear - 1;
+    const prevAdminDoc =
+      allYearDocs.find((d) => Number(d?.year) === previousYear) || null;
+    const previousYearMainOfficers = {};
+    const previousYearAreaOfficers = [];
+
+    if (prevAdminDoc) {
+      for (const role of MAIN_OFFICER_FIELDS) {
+        if (prevAdminDoc[role] && prevAdminDoc[role].memberId) {
+          previousYearMainOfficers[role] = {
+            member_id: prevAdminDoc[role].memberId,
+            name: prevAdminDoc[role].name || "",
+          };
+        }
+      }
+      (prevAdminDoc.areaAdmins || []).forEach((aa) => {
+        if (!aa) return;
+        if (aa.memberId) {
+          previousYearAreaOfficers.push({
+            area: aa.area,
+            role: 'area-admin',
+            memberId: aa.memberId,
+            name: aa.name || "",
+          });
+        }
+        if (aa.helper1 && aa.helper1.memberId) {
+          previousYearAreaOfficers.push({
+            area: aa.area,
+            role: 'area-helper-1',
+            memberId: aa.helper1.memberId,
+            name: aa.helper1.name || "",
+          });
+        }
+        if (aa.helper2 && aa.helper2.memberId) {
+          previousYearAreaOfficers.push({
+            area: aa.area,
+            role: 'area-helper-2',
+            memberId: aa.helper2.memberId,
+            name: aa.helper2.name || "",
+          });
+        }
+      });
+    }
+
     res.json({
       year: targetYear,
       currentYear,
@@ -165,6 +210,9 @@ router.get('/admin-structure', async (req, res) => {
       admin,
       mainOfficers,
       areaOfficers,
+      previousYear,
+      previousYearMainOfficers,
+      previousYearAreaOfficers,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });

@@ -13,21 +13,26 @@ import {
   DialogActions,
   TextField,
   Autocomplete,
+  Checkbox,
   Chip,
   Alert,
+  Divider,
   IconButton,
   FormControl,
+  FormControlLabel,
+  FormGroup,
   FormHelperText,
   InputLabel,
-  ListSubheader,
   Select,
   MenuItem,
+  Tooltip,
 } from "@mui/material"
 import {
   Edit as EditIcon,
   Delete as DeleteIcon,
   Add as AddIcon,
   AdminPanelSettings as AdminIcon,
+  Close as CloseIcon,
   LocationOn as LocationIcon,
   ContentCopy as CopyIcon,
   CalendarMonth as CalendarIcon,
@@ -48,8 +53,12 @@ const RoleManagement = () => {
   const [members, setMembers] = useState([])
   const [currentOfficers, setCurrentOfficers] = useState([])
   const [areaOfficers, setAreaOfficers] = useState([])
+  const [previousYearMainOfficers, setPreviousYearMainOfficers] = useState({})
+  const [previousYearAreaOfficers, setPreviousYearAreaOfficers] = useState([])
   const [openDialog, setOpenDialog] = useState(false)
   const [openAreaDialog, setOpenAreaDialog] = useState(false)
+  const [presetRole, setPresetRole] = useState("")
+  const [isEditingMember, setIsEditingMember] = useState(false)
   const [selectedMember, setSelectedMember] = useState(null)
   const [selectedRoles, setSelectedRoles] = useState([])
   const [selectedArea, setSelectedArea] = useState("")
@@ -86,6 +95,16 @@ const RoleManagement = () => {
 
   const officerRoles = [...mainOfficerRoles, ...subOfficerRoles]
   const mainRoleValues = mainOfficerRoles.map((r) => r.value)
+  const selectedMainRole =
+    selectedRoles.find((r) => mainRoleValues.includes(r)) || ""
+
+  const toggleSubRole = (roleValue) => {
+    setSelectedRoles((prev) =>
+      prev.includes(roleValue)
+        ? prev.filter((r) => r !== roleValue)
+        : [...prev, roleValue]
+    )
+  }
 
   const getMemberAssignedRoles = (memberId) => {
     const numId = Number(memberId)
@@ -144,6 +163,10 @@ const RoleManagement = () => {
       
       // Set area officers from admin structure
       setAreaOfficers(adminResponse.data.areaOfficers || [])
+
+      // Set previous-year officers for individual copy-from-last-year actions
+      setPreviousYearMainOfficers(adminResponse.data.previousYearMainOfficers || {})
+      setPreviousYearAreaOfficers(adminResponse.data.previousYearAreaOfficers || [])
       
     } catch (error) {
       console.error("Error fetching data:", error)
@@ -153,9 +176,18 @@ const RoleManagement = () => {
     }
   }
 
-  const handleOpenDialog = (member = null) => {
-    setSelectedMember(member)
-    setSelectedRoles(member ? getMemberAssignedRoles(member.member_id) : [])
+  const handleOpenDialog = (member = null, roleKey = "") => {
+    if (member) {
+      setIsEditingMember(true)
+      setPresetRole("")
+      setSelectedMember(member)
+      setSelectedRoles(getMemberAssignedRoles(member.member_id))
+    } else {
+      setIsEditingMember(false)
+      setPresetRole(roleKey || "")
+      setSelectedMember(null)
+      setSelectedRoles(roleKey ? [roleKey] : [])
+    }
     setOpenDialog(true)
     setError("")
     setSuccess("")
@@ -163,8 +195,84 @@ const RoleManagement = () => {
 
   const handleCloseDialog = () => {
     setOpenDialog(false)
+    setIsEditingMember(false)
+    setPresetRole("")
     setSelectedMember(null)
     setSelectedRoles([])
+  }
+
+  const handleCopyRoleFromPreviousYear = async (roleKey, roleLabel) => {
+    const prev = previousYearMainOfficers?.[roleKey]
+    if (!prev?.member_id) return
+    const prevYear = selectedYear - 1
+    setError("")
+    setSuccess("")
+
+    const existing = getMemberAssignedRoles(prev.member_id)
+    if (mainRoleValues.includes(roleKey)) {
+      const otherMain = existing.find(
+        (r) => mainRoleValues.includes(r) && r !== roleKey
+      )
+      if (otherMain) {
+        setError(
+          `#${prev.member_id} ${prev.name} දැනටමත් ${selectedYear} සඳහා වෙනත් ප්‍රධාන තනතුරක් (${getRoleLabel(otherMain)}) දරයි.`
+        )
+        return
+      }
+    }
+
+    const mergedRoles = Array.from(new Set([...existing, roleKey]))
+    try {
+      setLoading(true)
+      await api.put(`${baseUrl}/admin-management/assign-role`, {
+        member_id: prev.member_id,
+        roles: ["member", ...mergedRoles],
+        name: prev.name,
+        year: selectedYear,
+      })
+      setSuccess(
+        `${prevYear} වසරෙන් ${roleLabel} තනතුර #${prev.member_id} ${prev.name} වෙත පිටපත් කරන ලදී.`
+      )
+      fetchData()
+    } catch (err) {
+      console.error("Error copying role from previous year:", err)
+      setError(
+        "Failed to copy role: " + (err.response?.data?.error || err.message)
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleCopyAreaRoleFromPreviousYear = async (area, roleValue, roleLabel) => {
+    const prev = previousYearAreaOfficers.find(
+      (o) => o.area === area && o.role === roleValue
+    )
+    if (!prev?.memberId) return
+    const prevYear = selectedYear - 1
+    setError("")
+    setSuccess("")
+    try {
+      setLoading(true)
+      await api.put(`${baseUrl}/admin-management/assign-area-role`, {
+        member_id: prev.memberId,
+        name: prev.name,
+        area,
+        role: roleValue,
+        year: selectedYear,
+      })
+      setSuccess(
+        `${prevYear} වසරෙන් ${area} - ${roleLabel} තනතුර #${prev.memberId} ${prev.name} වෙත පිටපත් කරන ලදී.`
+      )
+      fetchData()
+    } catch (err) {
+      console.error("Error copying area role from previous year:", err)
+      setError(
+        "Failed to copy area role: " + (err.response?.data?.error || err.message)
+      )
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleOpenAreaDialog = (area = "", role = "", currentOfficer = null) => {
@@ -492,6 +600,8 @@ const RoleManagement = () => {
           <Grid container spacing={3}>
             {mainOfficerRoles.map((role) => {
               const officers = getOfficersByRole(role.value)
+              const prevOfficer = previousYearMainOfficers?.[role.value]
+              const prevYear = selectedYear - 1
               return (
                 <Grid item xs={12} sm={6} md={4} lg={4} key={role.value}>
                   <Card
@@ -510,81 +620,136 @@ const RoleManagement = () => {
                         {role.label}
                       </Typography>
                       {officers.length > 0 ? (
-                        officers.map((officer) => (
-                          <Box key={officer.member_id} sx={{ mb: 1 }}>
-                            <Typography variant="body2" sx={{ fontWeight: "medium" }}>
-                              {officer.name}
-                            </Typography>
+                        officers.map((officer) => {
+                          const canCopyDifferent =
+                            prevOfficer &&
+                            Number(prevOfficer.member_id) !== Number(officer.member_id)
+                          return (
+                            <Box key={officer.member_id} sx={{ mb: 1 }}>
+                              <Typography variant="body2" sx={{ fontWeight: "medium" }}>
+                                {officer.name}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                ID: {officer.member_id} • {officer.area}
+                              </Typography>
+                              {officer.consecutiveYears > 0 && (
+                                <Box sx={{ mt: 0.5 }}>
+                                  <Chip
+                                    label={`වසර ${officer.consecutiveYears} අඛණ්ඩව`}
+                                    size="small"
+                                    variant="outlined"
+                                    color={
+                                      officer.consecutiveYears >= 3
+                                        ? "warning"
+                                        : officer.consecutiveYears >= 2
+                                        ? "info"
+                                        : "default"
+                                    }
+                                    sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600 }}
+                                  />
+                                </Box>
+                              )}
+                              {(officer.mobile || officer.phone || officer.whatsApp) && (
+                                <Box sx={{ mt: 0.5 }}>
+                                  {officer.mobile && (
+                                    <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                                      📱 {officer.mobile}
+                                    </Typography>
+                                  )}
+                                  {officer.phone && (
+                                    <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                                      📞 {officer.phone}
+                                    </Typography>
+                                  )}
+                                  {officer.whatsApp && (
+                                    <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                                      💬 {officer.whatsApp}
+                                    </Typography>
+                                  )}
+                                </Box>
+                              )}
+                              <Box sx={{ mt: 0.5, display: "flex", alignItems: "center", gap: 0.25 }}>
+                                <Tooltip title="සංස්කරණය කරන්න">
+                                  <IconButton
+                                    size="small"
+                                    onClick={() => handleOpenDialog(officer)}
+                                    color="primary"
+                                  >
+                                    <EditIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                                {canCopyDifferent && (
+                                  <Tooltip title={`${prevYear} පිටපත් කරන්න: #${prevOfficer.member_id} ${prevOfficer.name}`}>
+                                    <IconButton
+                                      size="small"
+                                      color="secondary"
+                                      disabled={loading}
+                                      onClick={() => handleCopyRoleFromPreviousYear(role.value, role.label)}
+                                    >
+                                      <CopyIcon fontSize="small" />
+                                    </IconButton>
+                                  </Tooltip>
+                                )}
+                                <Tooltip title="ඉවත් කරන්න">
+                                  <IconButton
+                                    size="small"
+                                    onClick={() =>
+                                      setRemoveConfirm({
+                                        open: true,
+                                        type: "officer",
+                                        member: officer,
+                                        roleValue: role.value,
+                                        roleLabel: role.label,
+                                        areaOfficer: null,
+                                      })
+                                    }
+                                    color="error"
+                                  >
+                                    <DeleteIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              </Box>
+                            </Box>
+                          )
+                        })
+                      ) : (
+                        <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                          <Typography variant="body2" color="text.secondary" sx={{ fontStyle: "italic" }}>
+                            No one assigned
+                          </Typography>
+                          {prevOfficer && (
                             <Typography variant="caption" color="text.secondary">
-                              ID: {officer.member_id} • {officer.area}
+                              {prevYear}: #{prevOfficer.member_id} {prevOfficer.name}
                             </Typography>
-                            {officer.consecutiveYears > 0 && (
-                              <Box sx={{ mt: 0.5 }}>
-                                <Chip
-                                  label={`වසර ${officer.consecutiveYears} අඛණ්ඩව`}
+                          )}
+                          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 0.5 }}>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              startIcon={<AddIcon />}
+                              onClick={() => handleOpenDialog(null, role.value)}
+                              disabled={loading}
+                              sx={{ textTransform: "none", fontWeight: 600 }}
+                            >
+                              පත් කරන්න
+                            </Button>
+                            {prevOfficer && (
+                              <Tooltip title={`${prevYear}: #${prevOfficer.member_id} ${prevOfficer.name}`}>
+                                <Button
                                   size="small"
                                   variant="outlined"
-                                  color={
-                                    officer.consecutiveYears >= 3
-                                      ? "warning"
-                                      : officer.consecutiveYears >= 2
-                                      ? "info"
-                                      : "default"
-                                  }
-                                  sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600 }}
-                                />
-                              </Box>
+                                  color="secondary"
+                                  startIcon={<CopyIcon />}
+                                  onClick={() => handleCopyRoleFromPreviousYear(role.value, role.label)}
+                                  disabled={loading}
+                                  sx={{ textTransform: "none", fontWeight: 600 }}
+                                >
+                                  {prevYear} පිටපත් කරන්න
+                                </Button>
+                              </Tooltip>
                             )}
-                            {(officer.mobile || officer.phone || officer.whatsApp) && (
-                              <Box sx={{ mt: 0.5 }}>
-                                {officer.mobile && (
-                                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
-                                    📱 {officer.mobile}
-                                  </Typography>
-                                )}
-                                {officer.phone && (
-                                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
-                                    📞 {officer.phone}
-                                  </Typography>
-                                )}
-                                {officer.whatsApp && (
-                                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
-                                    💬 {officer.whatsApp}
-                                  </Typography>
-                                )}
-                              </Box>
-                            )}
-                            <Box sx={{ mt: 0.5 }}>
-                              <IconButton
-                                size="small"
-                                onClick={() => handleOpenDialog(officer)}
-                                color="primary"
-                              >
-                                <EditIcon fontSize="small" />
-                              </IconButton>
-                              <IconButton
-                                size="small"
-                                onClick={() =>
-                                  setRemoveConfirm({
-                                    open: true,
-                                    type: "officer",
-                                    member: officer,
-                                    roleValue: role.value,
-                                    roleLabel: role.label,
-                                    areaOfficer: null,
-                                  })
-                                }
-                                color="error"
-                              >
-                                <DeleteIcon fontSize="small" />
-                              </IconButton>
-                            </Box>
                           </Box>
-                        ))
-                      ) : (
-                        <Typography variant="body2" color="text.secondary" sx={{ fontStyle: "italic" }}>
-                          No one assigned
-                        </Typography>
+                        </Box>
                       )}
                     </CardContent>
                   </Card>
@@ -606,6 +771,8 @@ const RoleManagement = () => {
           <Grid container spacing={3}>
             {subOfficerRoles.map((role) => {
               const officers = getOfficersByRole(role.value)
+              const prevOfficer = previousYearMainOfficers?.[role.value]
+              const prevYear = selectedYear - 1
               return (
                 <Grid item xs={12} sm={6} md={4} lg={3} key={role.value}>
                   <Card
@@ -624,81 +791,136 @@ const RoleManagement = () => {
                         {role.label}
                       </Typography>
                       {officers.length > 0 ? (
-                        officers.map((officer) => (
-                          <Box key={officer.member_id} sx={{ mb: 1 }}>
-                            <Typography variant="body2" sx={{ fontWeight: "medium" }}>
-                              {officer.name}
-                            </Typography>
+                        officers.map((officer) => {
+                          const canCopyDifferent =
+                            prevOfficer &&
+                            Number(prevOfficer.member_id) !== Number(officer.member_id)
+                          return (
+                            <Box key={officer.member_id} sx={{ mb: 1 }}>
+                              <Typography variant="body2" sx={{ fontWeight: "medium" }}>
+                                {officer.name}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                ID: {officer.member_id} • {officer.area}
+                              </Typography>
+                              {officer.consecutiveYears > 0 && (
+                                <Box sx={{ mt: 0.5 }}>
+                                  <Chip
+                                    label={`වසර ${officer.consecutiveYears} අඛණ්ඩව`}
+                                    size="small"
+                                    variant="outlined"
+                                    color={
+                                      officer.consecutiveYears >= 3
+                                        ? "warning"
+                                        : officer.consecutiveYears >= 2
+                                        ? "info"
+                                        : "default"
+                                    }
+                                    sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600 }}
+                                  />
+                                </Box>
+                              )}
+                              {(officer.mobile || officer.phone || officer.whatsApp) && (
+                                <Box sx={{ mt: 0.5 }}>
+                                  {officer.mobile && (
+                                    <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                                      📱 {officer.mobile}
+                                    </Typography>
+                                  )}
+                                  {officer.phone && (
+                                    <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                                      📞 {officer.phone}
+                                    </Typography>
+                                  )}
+                                  {officer.whatsApp && (
+                                    <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                                      💬 {officer.whatsApp}
+                                    </Typography>
+                                  )}
+                                </Box>
+                              )}
+                              <Box sx={{ mt: 0.5, display: "flex", alignItems: "center", gap: 0.25 }}>
+                                <Tooltip title="සංස්කරණය කරන්න">
+                                  <IconButton
+                                    size="small"
+                                    onClick={() => handleOpenDialog(officer)}
+                                    color="primary"
+                                  >
+                                    <EditIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                                {canCopyDifferent && (
+                                  <Tooltip title={`${prevYear} පිටපත් කරන්න: #${prevOfficer.member_id} ${prevOfficer.name}`}>
+                                    <IconButton
+                                      size="small"
+                                      color="secondary"
+                                      disabled={loading}
+                                      onClick={() => handleCopyRoleFromPreviousYear(role.value, role.label)}
+                                    >
+                                      <CopyIcon fontSize="small" />
+                                    </IconButton>
+                                  </Tooltip>
+                                )}
+                                <Tooltip title="ඉවත් කරන්න">
+                                  <IconButton
+                                    size="small"
+                                    onClick={() =>
+                                      setRemoveConfirm({
+                                        open: true,
+                                        type: "officer",
+                                        member: officer,
+                                        roleValue: role.value,
+                                        roleLabel: role.label,
+                                        areaOfficer: null,
+                                      })
+                                    }
+                                    color="error"
+                                  >
+                                    <DeleteIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              </Box>
+                            </Box>
+                          )
+                        })
+                      ) : (
+                        <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                          <Typography variant="body2" color="text.secondary" sx={{ fontStyle: "italic" }}>
+                            No one assigned
+                          </Typography>
+                          {prevOfficer && (
                             <Typography variant="caption" color="text.secondary">
-                              ID: {officer.member_id} • {officer.area}
+                              {prevYear}: #{prevOfficer.member_id} {prevOfficer.name}
                             </Typography>
-                            {officer.consecutiveYears > 0 && (
-                              <Box sx={{ mt: 0.5 }}>
-                                <Chip
-                                  label={`වසර ${officer.consecutiveYears} අඛණ්ඩව`}
+                          )}
+                          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 0.5 }}>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              startIcon={<AddIcon />}
+                              onClick={() => handleOpenDialog(null, role.value)}
+                              disabled={loading}
+                              sx={{ textTransform: "none", fontWeight: 600 }}
+                            >
+                              පත් කරන්න
+                            </Button>
+                            {prevOfficer && (
+                              <Tooltip title={`${prevYear}: #${prevOfficer.member_id} ${prevOfficer.name}`}>
+                                <Button
                                   size="small"
                                   variant="outlined"
-                                  color={
-                                    officer.consecutiveYears >= 3
-                                      ? "warning"
-                                      : officer.consecutiveYears >= 2
-                                      ? "info"
-                                      : "default"
-                                  }
-                                  sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600 }}
-                                />
-                              </Box>
+                                  color="secondary"
+                                  startIcon={<CopyIcon />}
+                                  onClick={() => handleCopyRoleFromPreviousYear(role.value, role.label)}
+                                  disabled={loading}
+                                  sx={{ textTransform: "none", fontWeight: 600 }}
+                                >
+                                  {prevYear} පිටපත් කරන්න
+                                </Button>
+                              </Tooltip>
                             )}
-                            {(officer.mobile || officer.phone || officer.whatsApp) && (
-                              <Box sx={{ mt: 0.5 }}>
-                                {officer.mobile && (
-                                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
-                                    📱 {officer.mobile}
-                                  </Typography>
-                                )}
-                                {officer.phone && (
-                                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
-                                    📞 {officer.phone}
-                                  </Typography>
-                                )}
-                                {officer.whatsApp && (
-                                  <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
-                                    💬 {officer.whatsApp}
-                                  </Typography>
-                                )}
-                              </Box>
-                            )}
-                            <Box sx={{ mt: 0.5 }}>
-                              <IconButton
-                                size="small"
-                                onClick={() => handleOpenDialog(officer)}
-                                color="primary"
-                              >
-                                <EditIcon fontSize="small" />
-                              </IconButton>
-                              <IconButton
-                                size="small"
-                                onClick={() =>
-                                  setRemoveConfirm({
-                                    open: true,
-                                    type: "officer",
-                                    member: officer,
-                                    roleValue: role.value,
-                                    roleLabel: role.label,
-                                    areaOfficer: null,
-                                  })
-                                }
-                                color="error"
-                              >
-                                <DeleteIcon fontSize="small" />
-                              </IconButton>
-                            </Box>
                           </Box>
-                        ))
-                      ) : (
-                        <Typography variant="body2" color="text.secondary" sx={{ fontStyle: "italic" }}>
-                          No one assigned
-                        </Typography>
+                        </Box>
                       )}
                     </CardContent>
                   </Card>
@@ -711,6 +933,7 @@ const RoleManagement = () => {
         {/* Area Officers Grid */}
         {areas.map((area) => {
           const areaOfficersForArea = areaOfficers.filter(officer => officer.area === area)
+          const prevYear = selectedYear - 1
           
           return (
             <Box key={area} sx={{ mb: 4 }}>
@@ -721,6 +944,12 @@ const RoleManagement = () => {
               <Grid container spacing={2} sx={{ mb: 3 }}>
                 {areaRoles.map((role) => {
                   const officer = areaOfficersForArea.find(o => o.role === role.value)
+                  const prevAreaOfficer = previousYearAreaOfficers.find(
+                    (o) => o.area === area && o.role === role.value
+                  )
+                  const canCopyAreaDifferent =
+                    prevAreaOfficer &&
+                    Number(prevAreaOfficer.memberId) !== Number(officer?.memberId)
                   return (
                     <Grid item xs={12} sm={4} key={role.value}>
                       <Card 
@@ -746,7 +975,6 @@ const RoleManagement = () => {
                               <Typography variant="caption" color="text.secondary">
                                 ID: {officer.memberId}
                               </Typography>
-                              {/* Show phone numbers if available */}
                               {(officer.mobile || officer.phone || officer.whatsApp) && (
                                 <Box sx={{ mt: 0.5 }}>
                                   {officer.mobile && (
@@ -766,36 +994,90 @@ const RoleManagement = () => {
                                   )}
                                 </Box>
                               )}
-                              <Box sx={{ mt: 0.5 }}>
-                                <IconButton 
-                                  size="small" 
-                                  onClick={() => handleOpenAreaDialog(area, role.value, officer)}
-                                  color="primary"
-                                >
-                                  <EditIcon fontSize="small" />
-                                </IconButton>
-                                <IconButton 
-                                  size="small" 
-                                  onClick={() =>
-                                    setRemoveConfirm({
-                                      open: true,
-                                      type: "area",
-                                      member: null,
-                                      roleValue: role.value,
-                                      roleLabel: role.label,
-                                      areaOfficer: officer,
-                                    })
-                                  }
-                                  color="error"
-                                >
-                                  <DeleteIcon fontSize="small" />
-                                </IconButton>
+                              <Box sx={{ mt: 0.5, display: "flex", alignItems: "center", gap: 0.25 }}>
+                                <Tooltip title="සංස්කරණය කරන්න">
+                                  <IconButton 
+                                    size="small" 
+                                    onClick={() => handleOpenAreaDialog(area, role.value, officer)}
+                                    color="primary"
+                                  >
+                                    <EditIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                                {canCopyAreaDifferent && (
+                                  <Tooltip title={`${prevYear} පිටපත් කරන්න: #${prevAreaOfficer.memberId} ${prevAreaOfficer.name}`}>
+                                    <IconButton
+                                      size="small"
+                                      color="secondary"
+                                      disabled={loading}
+                                      onClick={() =>
+                                        handleCopyAreaRoleFromPreviousYear(area, role.value, role.label)
+                                      }
+                                    >
+                                      <CopyIcon fontSize="small" />
+                                    </IconButton>
+                                  </Tooltip>
+                                )}
+                                <Tooltip title="ඉවත් කරන්න">
+                                  <IconButton 
+                                    size="small" 
+                                    onClick={() =>
+                                      setRemoveConfirm({
+                                        open: true,
+                                        type: "area",
+                                        member: null,
+                                        roleValue: role.value,
+                                        roleLabel: role.label,
+                                        areaOfficer: officer,
+                                      })
+                                    }
+                                    color="error"
+                                  >
+                                    <DeleteIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
                               </Box>
                             </Box>
                           ) : (
-                            <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
-                              No one assigned
-                            </Typography>
+                            <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                              <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
+                                No one assigned
+                              </Typography>
+                              {prevAreaOfficer && (
+                                <Typography variant="caption" color="text.secondary">
+                                  {prevYear}: #{prevAreaOfficer.memberId} {prevAreaOfficer.name}
+                                </Typography>
+                              )}
+                              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 0.5 }}>
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  startIcon={<AddIcon />}
+                                  onClick={() => handleOpenAreaDialog(area, role.value, null)}
+                                  disabled={loading}
+                                  sx={{ textTransform: "none", fontWeight: 600 }}
+                                >
+                                  පත් කරන්න
+                                </Button>
+                                {prevAreaOfficer && (
+                                  <Tooltip title={`${prevYear}: #${prevAreaOfficer.memberId} ${prevAreaOfficer.name}`}>
+                                    <Button
+                                      size="small"
+                                      variant="outlined"
+                                      color="secondary"
+                                      startIcon={<CopyIcon />}
+                                      onClick={() =>
+                                        handleCopyAreaRoleFromPreviousYear(area, role.value, role.label)
+                                      }
+                                      disabled={loading}
+                                      sx={{ textTransform: "none", fontWeight: 600 }}
+                                    >
+                                      {prevYear} පිටපත් කරන්න
+                                    </Button>
+                                  </Tooltip>
+                                )}
+                              </Box>
+                            </Box>
                           )}
                         </CardContent>
                       </Card>
@@ -809,104 +1091,197 @@ const RoleManagement = () => {
 
         {/* Role Assignment Dialog */}
         <Dialog open={openDialog} onClose={handleCloseDialog} maxWidth="sm" fullWidth>
-          <DialogTitle>
-            {selectedMember ? `Edit Roles for ${selectedMember.name}` : "Assign Officer Roles"}
+          <DialogTitle
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 1,
+            }}
+          >
+            <span>
+              {isEditingMember && selectedMember
+                ? `Edit Roles for ${selectedMember.name}`
+                : presetRole
+                ? `Assign: ${getRoleLabel(presetRole)}`
+                : "Assign Officer Roles"}
+            </span>
+            <IconButton
+              onClick={handleCloseDialog}
+              aria-label="Close"
+              size="small"
+              disabled={loading}
+            >
+              <CloseIcon fontSize="small" />
+            </IconButton>
           </DialogTitle>
-          <DialogContent>
-            <Box sx={{ pt: 2 }}>
-              {!selectedMember && (
+          <DialogContent dividers>
+            <Box sx={{ pt: 1 }}>
+              {!isEditingMember && (
                 <Autocomplete
                   options={members}
                   getOptionLabel={(option) => `${option.name} (${option.member_id}) - ${option.area}`}
                   value={selectedMember}
                   onChange={(event, newValue) => {
                     setSelectedMember(newValue)
-                    setSelectedRoles(newValue ? getMemberAssignedRoles(newValue.member_id) : [])
+                    if (!newValue) {
+                      setSelectedRoles(presetRole ? [presetRole] : [])
+                      return
+                    }
+                    const existing = getMemberAssignedRoles(newValue.member_id)
+                    if (!presetRole) {
+                      setSelectedRoles(existing)
+                    } else if (mainRoleValues.includes(presetRole)) {
+                      const keptSubs = existing.filter((r) => !mainRoleValues.includes(r))
+                      setSelectedRoles([presetRole, ...keptSubs])
+                    } else {
+                      setSelectedRoles(Array.from(new Set([...existing, presetRole])))
+                    }
                   }}
                   renderInput={(params) => (
                     <TextField
                       {...params}
                       label="Select Member"
                       variant="outlined"
+                      size="small"
                       fullWidth
-                      sx={{ mb: 3 }}
+                      sx={{ mb: 2.5 }}
                     />
                   )}
                 />
               )}
 
-              <FormControl fullWidth sx={{ mt: 2 }}>
-                <InputLabel>Officer Roles</InputLabel>
+              {/* Main Admin Role (Single Select) */}
+              <FormControl fullWidth size="small" sx={{ mt: 1 }}>
+                <InputLabel id="main-admin-role-label">
+                  ප්‍රධාන නිලධාරී තනතුර (Main Admin Role)
+                </InputLabel>
                 <Select
-                  multiple
-                  value={selectedRoles}
-                  label="Officer Roles"
+                  labelId="main-admin-role-label"
+                  value={selectedMainRole}
+                  label="ප්‍රධාන නිලධාරී තනතුර (Main Admin Role)"
                   onChange={(e) => {
-                    const nextValues = Array.isArray(e.target.value)
-                      ? e.target.value
-                      : []
-                    const added = nextValues.find((v) => !selectedRoles.includes(v))
-                    if (added && mainRoleValues.includes(added)) {
-                      // Allow only one main admin role at a time; keep all selected sub roles
-                      const keptSubs = nextValues.filter(
-                        (v) => !mainRoleValues.includes(v)
-                      )
-                      setSelectedRoles([added, ...keptSubs])
-                    } else {
-                      setSelectedRoles(nextValues)
-                    }
+                    const nextMain = e.target.value
+                    const keptSubs = selectedRoles.filter(
+                      (r) => !mainRoleValues.includes(r)
+                    )
+                    setSelectedRoles(nextMain ? [nextMain, ...keptSubs] : keptSubs)
                   }}
-                  renderValue={(selected) => (
-                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-                      {selected.map((value) => (
-                        <Chip 
-                          key={value} 
-                          label={getRoleLabel(value)} 
-                          size="small"
-                          sx={{ 
-                            backgroundColor: getRoleColor(value),
-                            color: 'white'
+                >
+                  <MenuItem value="">
+                    <em>නැත (None)</em>
+                  </MenuItem>
+                  {mainOfficerRoles.map((role) => (
+                    <MenuItem key={role.value} value={role.value}>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                        <Box
+                          sx={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: "50%",
+                            bgcolor: role.color,
+                            flexShrink: 0,
                           }}
                         />
-                      ))}
-                    </Box>
-                  )}
-                >
-                  <ListSubheader
-                    sx={{
-                      fontWeight: 700,
-                      lineHeight: "32px",
-                      bgcolor: "#eef2ff",
-                      color: "#312e81",
-                    }}
-                  >
-                    ප්‍රධාන නිලධාරී තනතුරු (Main Admin Roles)
-                  </ListSubheader>
-                  {mainOfficerRoles.map((role) => (
-                    <MenuItem key={role.value} value={role.value} sx={{ pl: 3 }}>
-                      {role.label}
-                    </MenuItem>
-                  ))}
-                  <ListSubheader
-                    sx={{
-                      fontWeight: 700,
-                      lineHeight: "32px",
-                      bgcolor: "#f0fdfa",
-                      color: "#115e59",
-                    }}
-                  >
-                    සහායක / අනු නිලධාරී තනතුරු (Supporting / Sub Roles)
-                  </ListSubheader>
-                  {subOfficerRoles.map((role) => (
-                    <MenuItem key={role.value} value={role.value} sx={{ pl: 3 }}>
-                      {role.label}
+                        <span>{role.label}</span>
+                      </Box>
                     </MenuItem>
                   ))}
                 </Select>
                 <FormHelperText>
-                  ප්‍රධාන තනතුරක් එකක් පමණක් ද, සහායක / අනු තනතුරු කිහිපයක් ද සාමාජිකයෙකුට පැවරිය හැක.
+                  සාමාජිකයෙකුට ප්‍රධාන තනතුරක් එකක් පමණක් පැවරිය හැක.
                 </FormHelperText>
               </FormControl>
+
+              {/* Supporting / Sub Roles (Checkboxes - Multiple Allowed) */}
+              <Box
+                sx={{
+                  mt: 2.5,
+                  p: 2,
+                  borderRadius: 2,
+                  border: "1px solid #e2e8f0",
+                  bgcolor: "#f8fafc",
+                }}
+              >
+                <Typography
+                  variant="subtitle2"
+                  sx={{ fontWeight: 700, color: "#0f766e" }}
+                >
+                  සහායක / අනු නිලධාරී තනතුරු (Supporting / Sub Roles)
+                </Typography>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ display: "block", mb: 1 }}
+                >
+                  සාමාජිකයෙකුට අනු තනතුරු කිහිපයක් තෝරාගත හැක
+                </Typography>
+                <Divider sx={{ mb: 1 }} />
+                <FormGroup>
+                  {subOfficerRoles.map((role) => {
+                    const checked = selectedRoles.includes(role.value)
+                    return (
+                      <FormControlLabel
+                        key={role.value}
+                        control={
+                          <Checkbox
+                            size="small"
+                            checked={checked}
+                            onChange={() => toggleSubRole(role.value)}
+                            sx={{
+                              color: role.color,
+                              "&.Mui-checked": { color: role.color },
+                            }}
+                          />
+                        }
+                        label={
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                            <Box
+                              sx={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: "50%",
+                                bgcolor: role.color,
+                                flexShrink: 0,
+                              }}
+                            />
+                            <Typography variant="body2" fontWeight={checked ? 700 : 500}>
+                              {role.label}
+                            </Typography>
+                          </Box>
+                        }
+                      />
+                    )
+                  })}
+                </FormGroup>
+              </Box>
+
+              {/* Selected Roles Preview */}
+              {selectedRoles.length > 0 && (
+                <Box sx={{ mt: 2 }}>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ display: "block", mb: 0.75, fontWeight: 600 }}
+                  >
+                    තෝරාගත් තනතුරු ({selectedRoles.length}):
+                  </Typography>
+                  <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+                    {selectedRoles.map((value) => (
+                      <Chip
+                        key={value}
+                        label={getRoleLabel(value)}
+                        size="small"
+                        sx={{
+                          backgroundColor: getRoleColor(value),
+                          color: "white",
+                          fontWeight: 600,
+                        }}
+                      />
+                    ))}
+                  </Box>
+                </Box>
+              )}
 
               {selectedMember && (
                 <Box sx={{ mt: 2, p: 2, backgroundColor: 'grey.50', borderRadius: 1 }}>
@@ -931,8 +1306,10 @@ const RoleManagement = () => {
               )}
             </Box>
           </DialogContent>
-          <DialogActions>
-            <Button onClick={handleCloseDialog}>Cancel</Button>
+          <DialogActions sx={{ px: 3, py: 1.5 }}>
+            <Button onClick={handleCloseDialog} disabled={loading}>
+              Cancel
+            </Button>
             <Button
               onClick={handleAssignRoles}
               variant="contained"
@@ -945,8 +1322,25 @@ const RoleManagement = () => {
 
         {/* Area Role Assignment Dialog */}
         <Dialog open={openAreaDialog} onClose={handleCloseAreaDialog} maxWidth="sm" fullWidth>
-          <DialogTitle>
-            {selectedMember ? `Edit Area Role for ${selectedMember.name}` : "Assign Area Role"}
+          <DialogTitle
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 1,
+            }}
+          >
+            <span>
+              {selectedMember ? `Edit Area Role for ${selectedMember.name}` : "Assign Area Role"}
+            </span>
+            <IconButton
+              onClick={handleCloseAreaDialog}
+              aria-label="Close"
+              size="small"
+              disabled={loading}
+            >
+              <CloseIcon fontSize="small" />
+            </IconButton>
           </DialogTitle>
           <DialogContent>
             <Box sx={{ pt: 2 }}>
