@@ -118,6 +118,7 @@ export default function ChairmanMobileMenu({
   sectionTitle = "සභාපති",
   accentColor = "#e91e63",
   canEditMembership = false,
+  canEditExtraDonation = false,
 }) {
   if (!isChairman) return null
 
@@ -137,6 +138,29 @@ export default function ChairmanMobileMenu({
       >
         {sectionTitle}
       </Typography>
+
+      {canEditExtraDonation && (
+        <Button
+          color="inherit"
+          onClick={() => onMenuItemClick("/funeral/extraDue")}
+          startIcon={<WarningIcon />}
+          sx={{
+            textTransform: "none",
+            width: "100%",
+            mb: 1,
+            justifyContent: "flex-start",
+            fontWeight: 700,
+            backgroundColor: "rgba(233, 30, 99, 0.14)",
+            border: "1px solid rgba(233, 30, 99, 0.35)",
+            "&:hover": { backgroundColor: "rgba(233, 30, 99, 0.22)" },
+            borderRadius: 2,
+            py: 1.25,
+            color: "#880e4f",
+          }}
+        >
+          ද්‍රව්‍ය ආධාර (අවමංගල්‍ය)
+        </Button>
+      )}
 
       {CHAIRMAN_MOBILE_CATEGORIES.map((category) => (
         <Box key={category.key}>

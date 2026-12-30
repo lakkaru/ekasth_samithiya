@@ -6,13 +6,13 @@ const { addIncome, getIncomes, getIncomeById, updateIncome, deleteIncome, getInc
 const authMiddleware = require("../middleware/authMiddleware");
 
 // Get receipts by date
-router.get("/receipts", authMiddleware(['treasurer', 'auditor', 'chairman', 'super-admin', 'secretary']), getReceiptsByDate);
+router.get("/receipts", authMiddleware(['treasurer', 'auditor', 'chairman', 'super-admin', 'secretary', 'vice-chairman']), getReceiptsByDate);
 
 // Get distinct recorded payment dates
-router.get("/receipt-dates", authMiddleware(['treasurer', 'auditor', 'chairman', 'super-admin', 'secretary']), getReceiptDates);
+router.get("/receipt-dates", authMiddleware(['treasurer', 'auditor', 'chairman', 'super-admin', 'secretary', 'vice-chairman']), getReceiptDates);
 
 // Search receipts across all dates by member ID
-router.get("/receipts/by-member", authMiddleware(['treasurer', 'auditor', 'chairman', 'super-admin', 'secretary']), getReceiptsByMember);
+router.get("/receipts/by-member", authMiddleware(['treasurer', 'auditor', 'chairman', 'super-admin', 'secretary', 'vice-chairman']), getReceiptsByMember);
 
 // Create new receipt
 router.post("/receipts", authMiddleware(['treasurer']), createReceipts);
@@ -28,16 +28,16 @@ router.delete("/receipts/:id/:memberId", authMiddleware(['treasurer']), deleteRe
 router.post("/expense", authMiddleware(["treasurer"]), addExpense);
 
 // Get expenses with pagination and filtering
-router.get("/expenses", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary"]), getExpenses);
+router.get("/expenses", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary", "vice-chairman"]), getExpenses);
 
 // Get all expenses without pagination (for reports and views)
-router.get("/expenses/all", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary"]), getAllExpenses);
+router.get("/expenses/all", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary", "vice-chairman"]), getAllExpenses);
 
 // Get expense summary by category
-router.get("/expense-summary", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary"]), getExpenseSummary);
+router.get("/expense-summary", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary", "vice-chairman"]), getExpenseSummary);
 
 // Get a single expense by ID
-router.get("/expense/:id", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary"]), getExpenseById);
+router.get("/expense/:id", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary", "vice-chairman"]), getExpenseById);
 
 // Update an expense
 router.put("/expense/:id", authMiddleware(["treasurer"]), updateExpense);
@@ -50,13 +50,13 @@ router.delete("/expense/:id", authMiddleware(["treasurer"]), deleteExpense);
 router.post("/income", authMiddleware(["treasurer"]), addIncome);
 
 // Get incomes with pagination and filtering
-router.get("/incomes", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary"]), getIncomes);
+router.get("/incomes", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary", "vice-chairman"]), getIncomes);
 
 // Get income statistics
-router.get("/income-stats", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary"]), getIncomeStats);
+router.get("/income-stats", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary", "vice-chairman"]), getIncomeStats);
 
 // Get a single income by ID
-router.get("/income/:id", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary"]), getIncomeById);
+router.get("/income/:id", authMiddleware(["treasurer", "auditor", "chairman", "super-admin", "secretary", "vice-chairman"]), getIncomeById);
 
 // Update an income
 router.put("/income/:id", authMiddleware(["treasurer"]), updateIncome);

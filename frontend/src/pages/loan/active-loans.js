@@ -145,7 +145,7 @@ export default function ActiveLoans() {
   const handleAuthStateChange = ({ isAuthenticated, roles }) => {
     setIsAuthenticated(isAuthenticated)
     setRoles(roles)
-    if (!isAuthenticated || (!roles.includes("loan-treasurer") && !roles.includes("treasurer") && !roles.includes("chairman") && !roles.includes("auditor") && !roles.includes("super-admin") && !roles.includes("secretary"))) {
+    if (!isAuthenticated || (!roles.includes("loan-treasurer") && !roles.includes("treasurer") && !roles.includes("chairman") && !roles.includes("auditor") && !roles.includes("super-admin") && !roles.includes("secretary") && !roles.includes("vice-chairman"))) {
       navigate("/login/user-login")
     }
   }

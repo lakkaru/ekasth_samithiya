@@ -9,12 +9,12 @@ const {
 const router = express.Router()
 
 // Get the last period balance before a specific date
-router.get('/last-balance', authMiddleware(['treasurer', 'auditor', 'chairman', 'super-admin', 'secretary']), getLastBalance)
+router.get('/last-balance', authMiddleware(['treasurer', 'auditor', 'chairman', 'super-admin', 'secretary', 'vice-chairman']), getLastBalance)
 
 // Save period balance
 router.post('/save-balance', authMiddleware(['treasurer']), saveBalance)
 
 // Get all period balances (for history/debugging)
-router.get('/all-balances', authMiddleware(['treasurer', 'auditor', 'chairman', 'super-admin', 'secretary']), getAllBalances)
+router.get('/all-balances', authMiddleware(['treasurer', 'auditor', 'chairman', 'super-admin', 'secretary', 'vice-chairman']), getAllBalances)
 
 module.exports = router

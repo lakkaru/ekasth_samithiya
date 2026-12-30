@@ -87,7 +87,11 @@ const MEMBERSHIP_EDIT_ITEMS = [
 /**
  * Categorized read-only desktop dropdown menus for the Chairman role (and Secretary with membership editing).
  */
-export default function ChairmanMenu({ isChairman, canEditMembership = false }) {
+export default function ChairmanMenu({
+  isChairman,
+  canEditMembership = false,
+  canEditExtraDonation = false,
+}) {
   const [anchorState, setAnchorState] = useState({ key: null, el: null })
 
   if (!isChairman) return null
@@ -107,6 +111,23 @@ export default function ChairmanMenu({ isChairman, canEditMembership = false }) 
 
   return (
     <>
+      {canEditExtraDonation && (
+        <Button
+          color="inherit"
+          onClick={() => handleNavigate("/funeral/extraDue")}
+          sx={{
+            ...buttonSx,
+            backgroundColor: "rgba(255,255,255,0.22)",
+            border: "1px solid rgba(255,255,255,0.45)",
+            fontWeight: 700,
+            "&:hover": {
+              backgroundColor: "rgba(255,255,255,0.32)",
+            },
+          }}
+        >
+          ද්‍රව්‍ය ආධාර
+        </Button>
+      )}
       {CHAIRMAN_MENU_CATEGORIES.map((category) => (
         <React.Fragment key={category.key}>
           <Button

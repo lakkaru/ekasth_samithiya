@@ -89,7 +89,8 @@ export default function LoanPaymentsReport() {
         !roles.includes("auditor") &&
         !roles.includes("chairman") &&
         !roles.includes("super-admin") &&
-        !roles.includes("secretary"))
+        !roles.includes("secretary") &&
+        !roles.includes("vice-chairman"))
     ) {
       navigate("/login/user-login")
     }

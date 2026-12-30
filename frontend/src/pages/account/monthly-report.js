@@ -218,7 +218,8 @@ export default function MonthlyReport() {
     roles.includes("auditor") ||
     roles.includes("chairman") ||
     roles.includes("super-admin") ||
-    roles.includes("secretary")
+    roles.includes("secretary") ||
+    roles.includes("vice-chairman")
 
   const showNotification = useCallback((message, severity = "info") => {
     setNotification({ open: true, message, severity })
@@ -240,7 +241,8 @@ export default function MonthlyReport() {
       !safeRoles.includes("auditor") &&
       !safeRoles.includes("chairman") &&
       !safeRoles.includes("super-admin") &&
-      !safeRoles.includes("secretary")
+      !safeRoles.includes("secretary") &&
+      !safeRoles.includes("vice-chairman")
     ) {
       showNotification(
         "ඔබට මෙම පිටුව බැලීමට අවසර නැත. භාණ්ඩාගාරික, ගණකාධිකාරී හෝ සභාපතිවරුන්ට පමණක් මෙම තොරතුරු ප්‍රවේශ විය හැක.",
@@ -252,7 +254,8 @@ export default function MonthlyReport() {
       (safeRoles.includes("auditor") ||
         safeRoles.includes("chairman") ||
         safeRoles.includes("super-admin") ||
-        safeRoles.includes("secretary"))
+        safeRoles.includes("secretary") ||
+        safeRoles.includes("vice-chairman"))
     ) {
       setViewMode("saved")
     }
@@ -284,7 +287,8 @@ export default function MonthlyReport() {
       (roles.includes("auditor") ||
         roles.includes("chairman") ||
         roles.includes("super-admin") ||
-        roles.includes("secretary")) &&
+        roles.includes("secretary") ||
+        roles.includes("vice-chairman")) &&
       !roles.includes("treasurer") &&
       viewMode === "saved"
     ) {

@@ -127,7 +127,9 @@ export default function ExtraDue() {
   const tableWrapperRef = useRef(null)
 
   const canEditExtraDue =
-    roles.includes("vice-secretary") || roles.includes("treasurer")
+    roles.includes("vice-secretary") ||
+    roles.includes("treasurer") ||
+    roles.includes("vice-chairman")
 
   const groupedFunerals = useMemo(
     () => groupByYear(availableFunerals),
@@ -169,7 +171,8 @@ export default function ExtraDue() {
         nextRoles.includes("auditor") ||
         nextRoles.includes("chairman") ||
         nextRoles.includes("super-admin") ||
-        nextRoles.includes("secretary")
+        nextRoles.includes("secretary") ||
+        nextRoles.includes("vice-chairman")
       )
     ) {
       navigate("/login/user-login")

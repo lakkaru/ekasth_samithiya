@@ -44,6 +44,7 @@ export default function MobileMenuButtons({
   const isLoanTreasurer = roles.includes("loan-treasurer")
   const isTreasurer = roles.includes("treasurer")
   const isChairman = roles.includes("chairman")
+  const isViceChairman = roles.includes("vice-chairman")
   const isSecretary = roles.includes("secretary")
   const isAuditor = roles.includes("auditor")
   const isSuperAdmin = roles.includes("super-admin")
@@ -131,15 +132,18 @@ export default function MobileMenuButtons({
                       onMenuItemClick={handleMenuItemClick}
                     />
 
-                    {/* Chairman / Secretary / Super Admin Society Info Menu */}
+                    {/* Chairman / Vice Chairman / Secretary / Super Admin Society Info Menu */}
                     <ChairmanMobileMenu
-                      isChairman={isChairman || isSecretary || isSuperAdmin}
+                      isChairman={isChairman || isViceChairman || isSecretary || isSuperAdmin}
                       canEditMembership={isSecretary}
+                      canEditExtraDonation={isViceChairman}
                       sectionTitle={
                         isSecretary
                           ? "ලේකම්"
                           : isChairman
                           ? "සභාපති"
+                          : isViceChairman
+                          ? "උප සභාපති"
                           : "සමිති තොරතුරු (බැලීමට පමණි)"
                       }
                       onMenuItemClick={handleMenuItemClick}

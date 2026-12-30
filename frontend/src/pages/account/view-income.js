@@ -167,7 +167,8 @@ export default function ViewIncome() {
     roles.includes("auditor") ||
     roles.includes("chairman") ||
     roles.includes("super-admin") ||
-    roles.includes("secretary")
+    roles.includes("secretary") ||
+    roles.includes("vice-chairman")
 
   const showAlert = useCallback((message, severity = "success") => {
     setAlert({ open: true, message, severity })
@@ -187,7 +188,8 @@ export default function ViewIncome() {
       !userRoles?.includes("auditor") &&
       !userRoles?.includes("chairman") &&
       !userRoles?.includes("super-admin") &&
-      !userRoles?.includes("secretary")
+      !userRoles?.includes("secretary") &&
+      !userRoles?.includes("vice-chairman")
     ) {
       showAlert(
         "ඔබට මෙම පිටුව බැලීමට අවසර නැත. භාණ්ඩාගාරික, විගණක හෝ සභාපතිවරුන්ට පමණක් මෙම තොරතුරු ප්‍රවේශ විය හැක.",
