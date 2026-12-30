@@ -68,7 +68,7 @@ router.get('/years', authMiddleware(['super-admin', 'vice-secretary']), async (r
 
 // Read-only society officers directory (main roles, sub roles, adjudication panel, area admins & helpers)
 // Available to chairman and super-admin; does NOT expose AdminUser accounts or password hashes.
-router.get('/officers-view', authMiddleware(['super-admin', 'chairman', 'secretary']), async (req, res) => {
+router.get('/officers-view', authMiddleware(['super-admin', 'chairman', 'secretary', 'auditor']), async (req, res) => {
   try {
     const currentYear = new Date().getFullYear();
     const targetYear = parseYearParam(req.query.year, currentYear);

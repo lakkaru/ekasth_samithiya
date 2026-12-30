@@ -213,7 +213,6 @@ export default function MonthlyReport() {
   const [lastFetchedPeriod, setLastFetchedPeriod] = useState(null)
 
   const isTreasurer = roles.includes("treasurer")
-  const isAuditorOnly = roles.includes("auditor") && !isTreasurer
   const canView =
     roles.includes("treasurer") ||
     roles.includes("auditor") ||
@@ -847,37 +846,27 @@ export default function MonthlyReport() {
                     mb: 2,
                   }}
                 >
-                  {!isAuditorOnly ? (
-                    <ToggleButtonGroup
-                      size="small"
-                      color="primary"
-                      exclusive
-                      value={viewMode}
-                      onChange={handleViewModeChange}
+                  <ToggleButtonGroup
+                    size="small"
+                    color="primary"
+                    exclusive
+                    value={viewMode}
+                    onChange={handleViewModeChange}
+                  >
+                    <ToggleButton
+                      value="new"
+                      sx={{ textTransform: "none", fontWeight: 600, px: 1.75 }}
                     >
-                      <ToggleButton
-                        value="new"
-                        sx={{ textTransform: "none", fontWeight: 600, px: 1.75 }}
-                      >
-                        නව වාර්තාවක්
-                      </ToggleButton>
-                      <ToggleButton
-                        value="saved"
-                        sx={{ textTransform: "none", fontWeight: 600, px: 1.75 }}
-                      >
-                        <HistoryIcon fontSize="small" sx={{ mr: 0.75 }} />
-                        සුරකින ලද වාර්තා
-                      </ToggleButton>
-                    </ToggleButtonGroup>
-                  ) : (
-                    <Chip
-                      icon={<HistoryIcon fontSize="small" />}
-                      label="සුරකින ලද වාර්තා"
-                      color="primary"
-                      variant="outlined"
-                      sx={{ fontWeight: 600 }}
-                    />
-                  )}
+                      නව වාර්තාවක්
+                    </ToggleButton>
+                    <ToggleButton
+                      value="saved"
+                      sx={{ textTransform: "none", fontWeight: 600, px: 1.75 }}
+                    >
+                      <HistoryIcon fontSize="small" sx={{ mr: 0.75 }} />
+                      සුරකින ලද වාර්තා
+                    </ToggleButton>
+                  </ToggleButtonGroup>
 
                   {viewMode === "new" && (
                     <Box

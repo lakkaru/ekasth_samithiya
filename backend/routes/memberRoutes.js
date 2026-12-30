@@ -118,7 +118,7 @@ router.get("/blacklist", authMiddleware(["loan-treasurer"]), blacklistDueLoanMem
 //create member
 router.post("/create", authMiddleware(["secretary"]), createMember);
 //get member for update
-router.get("/get/:member_id", authMiddleware(["vice-secretary", "chairman", "super-admin", "secretary"]), getMemberForUpdate);
+router.get("/get/:member_id", authMiddleware(["vice-secretary", "chairman", "super-admin", "secretary", "auditor"]), getMemberForUpdate);
 router.post("/transfer/:member_id", authMiddleware(["secretary"]), transferMembershipToDependent);
 router.post("/nominal/:member_id", authMiddleware(["secretary"]), assignNominalMember);
 //update member
@@ -128,7 +128,7 @@ router.put("/opening2024Balance/:member_id", authMiddleware(["treasurer"]), upda
 //delete member
 router.delete("/delete/:member_id", authMiddleware(["secretary"]), deleteMember);
 //get all members with membership status
-router.get("/allWithStatus", authMiddleware(["vice-secretary", "chairman", "super-admin", "secretary"]), getAllMembersWithStatus);
+router.get("/allWithStatus", authMiddleware(["vice-secretary", "chairman", "super-admin", "secretary", "auditor"]), getAllMembersWithStatus);
 //search members by area
 router.get("/searchByArea", authMiddleware(["vice-secretary", "chairman", "super-admin", "secretary"]), searchMembersByArea);
 //search members by name
@@ -142,7 +142,7 @@ router.get("/forCollectionMarking", authMiddleware(), getMembersForCollectionMar
 // public free members list for landing page
 router.get("/freePublic", getMembersStatusPublic);
 //get all members with their due/remaining amounts
-router.get("/getAllMembersDue", authMiddleware(["vice-secretary", "treasurer", "chairman", "super-admin", "secretary"]), getAllMembersDue);
+router.get("/getAllMembersDue", authMiddleware(["vice-secretary", "treasurer", "chairman", "super-admin", "secretary", "auditor"]), getAllMembersDue);
 // get all members that have siblings in their dependent list (available to all logged-in members)
 router.get("/withSiblings", authMiddleware(), getMembersWithSiblings);
 // non-sensitive member & dependent directory search (available to all logged-in members)

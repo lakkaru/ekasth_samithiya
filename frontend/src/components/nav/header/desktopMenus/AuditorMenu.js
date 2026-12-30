@@ -1,12 +1,52 @@
 import React, { useState } from "react"
 import { navigate } from "gatsby"
-import {
-  Button,
-  Menu,
-  MenuItem,
-  Divider,
-} from "@mui/material"
-// Icons removed from startIcon props to simplify menu buttons
+import { Button, Menu, MenuItem, Divider } from "@mui/material"
+
+const AUDITOR_MENU_CATEGORIES = [
+  {
+    key: "member",
+    label: "සාමාජිකයින්",
+    items: [
+      { label: "සාමාජික මුල්‍ය තොරතුරු", path: "/member/fullDetails" },
+      { label: "සාමාජික හිඟ ලැයිස්තුව", path: "/member/due-list" },
+      { label: "සියලුම සාමාජිකයින්", path: "/member/all-members" },
+    ],
+  },
+  {
+    key: "loan",
+    label: "ණය",
+    items: [
+      { label: "සක්‍රීය ණය", path: "/loan/active-loans" },
+      { label: "ණය සෙවීම", path: "/loan/search" },
+      { label: "ණය ගෙවීම් වාර්තාව", path: "/loan/payments-report" },
+    ],
+  },
+  {
+    key: "account",
+    label: "ගිණුම්",
+    items: [
+      { label: "මාසික වාර්තාව", path: "/account/monthly-report" },
+      { label: "ලදුපත්", path: "/account/receipts", dividerBefore: true },
+      { label: "ආදායම් දර්ශනය", path: "/account/view-income" },
+      { label: "වියදම් දර්ශනය", path: "/account/view-expenses" },
+    ],
+  },
+  {
+    key: "society",
+    label: "සමිති කටයුතු",
+    items: [
+      { label: "මහා සභා පැමිණීම් වාර්තාව", path: "/reports/meetingAttendance" },
+      { label: "මහා සභා පැමිණීම (දඩ විස්තර)", path: "/meeting/Attendance" },
+      { label: "අවමංගල්‍ය උත්සව පැමිණීම", path: "/funeral/funeralAttendance" },
+      { label: "සුසන භූමි / අවමංගල්‍ය කටයුතු පැමිණීම", path: "/funeral/funeralWorkAttendance" },
+      { label: "සාමූහික වැඩ පැමිණීම", path: "/commonworks/attendance" },
+      { label: "සාමූහික වැඩ ලැයිස්තුව", path: "/commonworks", dividerBefore: true },
+      { label: "ද්‍රව්‍ය ආධාර", path: "/funeral/extraDue" },
+      { label: "මරණ ප්‍රතිලාභ", path: "/funeral/benefits" },
+      { label: "නිලධාරී මණ්ඩලය", path: "/info/officers", dividerBefore: true },
+    ],
+  },
+]
 
 const menuButtonSx = {
   textTransform: "none",
@@ -18,188 +58,68 @@ const menuButtonSx = {
   px: 2,
 }
 
-const AuditorMenu = ({ isAuditor }) => {
-  const [accountAnchorEl, setAccountAnchorEl] = useState(null)
-  const [loanAnchorEl, setLoanAnchorEl] = useState(null)
-  const [funeralAnchorEl, setFuneralAnchorEl] = useState(null)
+const menuPaperSx = {
+  mt: 1,
+  borderRadius: 2,
+  boxShadow: "0 8px 25px rgba(0,0,0,0.15)",
+  "& .MuiMenuItem-root": {
+    py: 1.5,
+    px: 2,
+    borderRadius: 1,
+    mx: 1,
+    my: 0.5,
+    "&:hover": {
+      backgroundColor: "rgba(102, 126, 234, 0.1)",
+    },
+  },
+}
 
-  const handleAccountMenuOpen = event => setAccountAnchorEl(event.currentTarget)
-  const handleAccountMenuClose = () => setAccountAnchorEl(null)
-  const handleLoanMenuOpen = event => setLoanAnchorEl(event.currentTarget)
-  const handleLoanMenuClose = () => setLoanAnchorEl(null)
-  const handleFuneralMenuOpen = event => setFuneralAnchorEl(event.currentTarget)
-  const handleFuneralMenuClose = () => setFuneralAnchorEl(null)
+const AuditorMenu = ({ isAuditor }) => {
+  const [anchorState, setAnchorState] = useState({ key: null, el: null })
 
   if (!isAuditor) return null
 
+  const handleOpen = (key, event) => {
+    setAnchorState({ key, el: event.currentTarget })
+  }
+
+  const handleClose = () => {
+    setAnchorState({ key: null, el: null })
+  }
+
+  const handleNavigate = (path) => {
+    navigate(path)
+    handleClose()
+  }
+
   return (
     <>
-      <Button
-        color="inherit"
-        onClick={() => navigate("/member/fullDetails")}
-        sx={menuButtonSx}
-      >
-        මුල්‍ය තොරතුරු
-      </Button>
-
-      <Button
-        color="inherit"
-        onClick={handleLoanMenuOpen}
-        sx={menuButtonSx}
-      >
-        ණය
-      </Button>
-      <Menu
-        anchorEl={loanAnchorEl}
-        open={Boolean(loanAnchorEl)}
-        onClose={handleLoanMenuClose}
-        PaperProps={{
-          sx: {
-            mt: 1,
-            borderRadius: 2,
-            boxShadow: "0 8px 25px rgba(0,0,0,0.15)",
-            "& .MuiMenuItem-root": {
-              py: 1.5,
-              px: 2,
-              borderRadius: 1,
-              mx: 1,
-              my: 0.5,
-              "&:hover": {
-                backgroundColor: "rgba(102, 126, 234, 0.1)",
-              },
-            },
-          },
-        }}
-      >
-        <MenuItem
-          onClick={() => {
-            navigate("/loan/search")
-            handleLoanMenuClose()
-          }}
-        >
-          ණය සෙවීම
-        </MenuItem>
-        <MenuItem
-          onClick={() => {
-            navigate("/loan/active-loans")
-            handleLoanMenuClose()
-          }}
-        >
-          සක්‍රීය ණය
-        </MenuItem>
-      </Menu>
-
-      <Button
-        color="inherit"
-        onClick={handleAccountMenuOpen}
-        sx={menuButtonSx}
-      >
-        ගිණුම්
-      </Button>
-      <Menu
-        anchorEl={accountAnchorEl}
-        open={Boolean(accountAnchorEl)}
-        onClose={handleAccountMenuClose}
-        PaperProps={{
-          sx: {
-            mt: 1,
-            borderRadius: 2,
-            boxShadow: "0 8px 25px rgba(0,0,0,0.15)",
-            "& .MuiMenuItem-root": {
-              py: 1.5,
-              px: 2,
-              borderRadius: 1,
-              mx: 1,
-              my: 0.5,
-              "&:hover": {
-                backgroundColor: "rgba(102, 126, 234, 0.1)",
-              },
-            },
-          },
-        }}
-      >
-        <MenuItem
-          onClick={() => {
-            navigate("/account/receipts")
-            handleAccountMenuClose()
-          }}
-        >
-          ලදුපත්
-        </MenuItem>
-        <Divider sx={{ my: 1 }} />
-        <MenuItem
-          onClick={() => {
-            navigate("/account/view-income")
-            handleAccountMenuClose()
-          }}
-        >
-          ආදායම් දර්ශනය
-        </MenuItem>
-        <MenuItem
-          onClick={() => {
-            navigate("/account/view-expenses")
-            handleAccountMenuClose()
-          }}
-        >
-          වියදම් දර්ශනය
-        </MenuItem>
-        <Divider sx={{ my: 1 }} />
-        <MenuItem
-          onClick={() => {
-            navigate("/account/monthly-report")
-            handleAccountMenuClose()
-          }}
-        >
-          මාසික වාර්තාව
-        </MenuItem>
-      </Menu>
-
-      <Button
-        color="inherit"
-        onClick={handleFuneralMenuOpen}
-        sx={menuButtonSx}
-      >
-        අවමංගල්‍ය
-      </Button>
-      <Menu
-        anchorEl={funeralAnchorEl}
-        open={Boolean(funeralAnchorEl)}
-        onClose={handleFuneralMenuClose}
-        PaperProps={{
-          sx: {
-            mt: 1,
-            borderRadius: 2,
-            boxShadow: "0 8px 25px rgba(0,0,0,0.15)",
-            "& .MuiMenuItem-root": {
-              py: 1.5,
-              px: 2,
-              borderRadius: 1,
-              mx: 1,
-              my: 0.5,
-              "&:hover": {
-                backgroundColor: "rgba(102, 126, 234, 0.1)",
-              },
-            },
-          },
-        }}
-      >
-        <MenuItem
-          onClick={() => {
-            navigate("/funeral/extraDue")
-            handleFuneralMenuClose()
-          }}
-        >
-          ද්‍රව්‍ය ආධාර
-        </MenuItem>
-        <MenuItem
-          onClick={() => {
-            navigate("/funeral/benefits")
-            handleFuneralMenuClose()
-          }}
-        >
-          මරණ ප්‍රතිලාභ
-        </MenuItem>
-      </Menu>
+      {AUDITOR_MENU_CATEGORIES.map((category) => (
+        <React.Fragment key={category.key}>
+          <Button
+            color="inherit"
+            onClick={(event) => handleOpen(category.key, event)}
+            sx={menuButtonSx}
+          >
+            {category.label}
+          </Button>
+          <Menu
+            anchorEl={anchorState.key === category.key ? anchorState.el : null}
+            open={anchorState.key === category.key && Boolean(anchorState.el)}
+            onClose={handleClose}
+            PaperProps={{ sx: menuPaperSx }}
+          >
+            {category.items.map((item) => (
+              <React.Fragment key={item.path}>
+                {item.dividerBefore && <Divider sx={{ my: 1 }} />}
+                <MenuItem onClick={() => handleNavigate(item.path)}>
+                  {item.label}
+                </MenuItem>
+              </React.Fragment>
+            ))}
+          </Menu>
+        </React.Fragment>
+      ))}
 
       <Divider
         orientation="vertical"

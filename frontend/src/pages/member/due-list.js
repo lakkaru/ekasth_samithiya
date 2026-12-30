@@ -39,7 +39,7 @@ export default function DueList() {
     const handleAuthStateChange = ({ isAuthenticated, roles }) => {
         setIsAuthenticated(isAuthenticated)
         setRoles(roles)
-        const allowedRoles = ["vice-secretary", "treasurer", "chairman", "super-admin", "secretary"]
+        const allowedRoles = ["vice-secretary", "treasurer", "chairman", "super-admin", "secretary", "auditor"]
         if (!isAuthenticated || !roles.some(role => allowedRoles.includes(role))) {
             navigate("/login/user-login")
         }
