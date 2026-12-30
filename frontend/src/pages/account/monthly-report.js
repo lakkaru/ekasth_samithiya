@@ -182,9 +182,9 @@ export default function MonthlyReport() {
     report.periodStartDate
       ? `${formatDate(report.periodStartDate)} – ${formatDate(
           report.periodEndDate
-        )} (ශුද්ධ: ${formatCurrency(report.netCashFlow || 0)})`
-      : `${formatDate(report.periodEndDate)} (ශුද්ධ: ${formatCurrency(
-          report.netCashFlow || 0
+        )} (අත ඉතිරි: ${formatCurrency(report.endingCashOnHand || 0)})`
+      : `${formatDate(report.periodEndDate)} (අත ඉතිරි: ${formatCurrency(
+          report.endingCashOnHand || 0
         )}) [සීමිත දත්ත]`
 
   const groupedSavedReports = useMemo(
