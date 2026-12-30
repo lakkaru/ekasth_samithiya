@@ -7,6 +7,7 @@ const {
   MAIN_OFFICER_FIELDS,
   parseYearParam,
   cloneAdminStructureFields,
+  getMainOfficerConsecutiveYears,
 } = require('../utils/adminHelper');
 
 // Get all configured effective years for admin structures
@@ -63,6 +64,13 @@ router.get('/admin-structure', async (req, res) => {
     const existsForYear = Boolean(adminDoc);
     const admin = adminDoc || { year: targetYear, areaAdmins: [] };
 
+    const docsForStreak = existsForYear
+      ? [
+          ...allYearDocs.filter((d) => Number(d?.year) !== targetYear),
+          admin,
+        ]
+      : allYearDocs;
+
     // Get main officers from Admin collection for targetYear
     const mainOfficers = [];
     for (const role of MAIN_OFFICER_FIELDS) {
@@ -70,6 +78,12 @@ router.get('/admin-structure', async (req, res) => {
         const memberData = await Member.findOne({ member_id: admin[role].memberId })
           .select('member_id name area phone mobile whatsApp')
           .lean();
+        const { consecutiveYears, sinceYear } = getMainOfficerConsecutiveYears(
+          docsForStreak,
+          role,
+          admin[role].memberId,
+          targetYear
+        );
 
         mainOfficers.push({
           role: role,
@@ -81,6 +95,8 @@ router.get('/admin-structure', async (req, res) => {
           whatsApp: memberData?.whatsApp,
           roles: [role], // For compatibility with frontend
           year: targetYear,
+          consecutiveYears,
+          consecutiveSinceYear: sinceYear,
         });
       }
     }

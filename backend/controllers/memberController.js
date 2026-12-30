@@ -2158,6 +2158,7 @@ exports.getAdminsForFuneral = async (req, res) => {
         result.auditor?.memberId,
         result.speakerHandler?.memberId,
         result.cemeteryInspector?.memberId,
+        result.storeKeeper?.memberId,
       ];
 
       // If an areaAdmin is found, add its memberId and helpers' memberIds

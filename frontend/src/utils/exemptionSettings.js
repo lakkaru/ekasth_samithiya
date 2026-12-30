@@ -17,6 +17,7 @@ export const OFFICER_ADMIN_FIELD_MAP = {
   auditor: "auditor",
   "speaker-handler": "speakerHandler",
   "cemetery-inspector": "cemeteryInspector",
+  "store-keeper": "storeKeeper",
 }
 
 export const OFFICER_EXEMPTION_OPTIONS = [
@@ -28,7 +29,8 @@ export const OFFICER_EXEMPTION_OPTIONS = [
   { value: "loan-treasurer", label: "ණය භාණ්ඩාගාරික (loan-treasurer)", shortLabel: "ණය භාණ්ඩාගාරික" },
   { value: "auditor", label: "විගණක(auditor)", shortLabel: "විගණකරු" },
   { value: "speaker-handler", label: "ශබ්ද විකාශන භාරකරු (speaker-handler)", shortLabel: "ශබ්ද විකාශන භාරකරු" },
-  { value: "cemetery-inspector", label: "සුසාන භූමි පරීක්ෂක (cemetery-inspector)", shortLabel: "සුසාන භූමි පරීක්ෂක" },
+  { value: "cemetery-inspector", label: "සුසන භුමි කටයුතු පරීක්ෂක (cemetery-inspector)", shortLabel: "සුසන භුමි කටයුතු පරීක්ෂක" },
+  { value: "store-keeper", label: "ගබඩා භාරකරු (store-keeper)", shortLabel: "ගබඩා භාරකරු" },
   { value: "area-admin", label: "කාරක සභික / ප්‍රදේශ නියෝජිත (area-admin)", shortLabel: "කාරක සභික" },
   { value: "area-helper", label: "ප්‍රදේශ නියෝජිත සහායක (area-helper)", shortLabel: "සහායක" },
 ]
@@ -71,6 +73,7 @@ export const DEFAULT_EXEMPTION_SETTINGS = {
     "auditor",
     "speaker-handler",
     "cemetery-inspector",
+    "store-keeper",
     "area-admin",
     "area-helper",
   ],

@@ -8,6 +8,7 @@ const ADMIN_FIELD_TO_ROLE = {
   auditor: "auditor",
   speakerHandler: "speaker-handler",
   cemeteryInspector: "cemetery-inspector",
+  storeKeeper: "store-keeper",
 };
 
 const MANAGED_OFFICER_ROLES = Object.values(ADMIN_FIELD_TO_ROLE);

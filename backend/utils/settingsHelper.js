@@ -15,6 +15,7 @@ const OFFICER_ADMIN_FIELD_MAP = {
   auditor: 'auditor',
   'speaker-handler': 'speakerHandler',
   'cemetery-inspector': 'cemeteryInspector',
+  'store-keeper': 'storeKeeper',
 };
 
 const ALLOWED_EXEMPTION_STATUSES = [

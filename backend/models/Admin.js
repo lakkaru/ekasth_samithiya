@@ -58,7 +58,8 @@ const adminUserSchema = new mongoose.Schema(
         "loan-treasurer",
         "auditor",
         "speaker-handler",
-        "cemetery-inspector"
+        "cemetery-inspector",
+        "store-keeper"
       ],
       required: true,
     },
@@ -102,6 +103,7 @@ const adminSchema = new mongoose.Schema(
     auditor: { type: mainAdminSchema, default: () => ({}) }, // Added auditor role
     speakerHandler: { type: mainAdminSchema, default: () => ({}) },
     cemeteryInspector: { type: mainAdminSchema, default: () => ({}) },
+    storeKeeper: { type: mainAdminSchema, default: () => ({}) },
     areaAdmins: { type: [areaAdminSchema], default: [] },
   },
   {

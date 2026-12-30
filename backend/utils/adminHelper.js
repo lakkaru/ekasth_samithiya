@@ -195,6 +195,43 @@ function cloneAdminStructureFields(sourceDoc = {}) {
   return cloned;
 }
 
+/**
+ * Computes how many consecutive calendar years `memberId` has held `roleField`
+ * ending at `targetYear` (inclusive).
+ */
+function getMainOfficerConsecutiveYears(allAdminDocs = [], roleField, memberId, targetYear) {
+  const numId = Number(memberId);
+  const startYr = Number(targetYear);
+  if (!Number.isFinite(numId) || !Number.isInteger(startYr) || !roleField) {
+    return { consecutiveYears: 0, sinceYear: null };
+  }
+
+  const docByYear = new Map();
+  if (Array.isArray(allAdminDocs)) {
+    for (const doc of allAdminDocs) {
+      if (doc && Number.isInteger(Number(doc.year))) {
+        docByYear.set(Number(doc.year), doc);
+      }
+    }
+  }
+
+  let consecutiveYears = 0;
+  let sinceYear = null;
+  let yr = startYr;
+  while (docByYear.has(yr)) {
+    const assignedId = docByYear.get(yr)?.[roleField]?.memberId;
+    if (assignedId !== null && assignedId !== undefined && Number(assignedId) === numId) {
+      consecutiveYears += 1;
+      sinceYear = yr;
+      yr -= 1;
+    } else {
+      break;
+    }
+  }
+
+  return { consecutiveYears, sinceYear };
+}
+
 module.exports = {
   MAIN_OFFICER_FIELDS,
   parseYearParam,
@@ -203,4 +240,5 @@ module.exports = {
   getAdminByYearContext,
   getMemberOfficerHistory,
   cloneAdminStructureFields,
+  getMainOfficerConsecutiveYears,
 };

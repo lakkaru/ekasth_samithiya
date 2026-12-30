@@ -76,6 +76,7 @@ const RoleManagement = () => {
     { value: "auditor", label: "Auditor", color: "#00796b" },
     { value: "speakerHandler", label: "Speaker Handler", color: "#455a64" },
     { value: "cemeteryInspector", label: "Cemetery Inspector", color: "#8e24aa" },
+    { value: "storeKeeper", label: "Store Keeper", color: "#00838f" },
   ]
 
   const areaRoles = [
@@ -489,6 +490,23 @@ const RoleManagement = () => {
                           <Typography variant="caption" color="text.secondary">
                             ID: {officer.member_id} • {officer.area}
                           </Typography>
+                          {officer.consecutiveYears > 0 && (
+                            <Box sx={{ mt: 0.5 }}>
+                              <Chip
+                                label={`වසර ${officer.consecutiveYears} අඛණ්ඩව`}
+                                size="small"
+                                variant="outlined"
+                                color={
+                                  officer.consecutiveYears >= 3
+                                    ? "warning"
+                                    : officer.consecutiveYears >= 2
+                                    ? "info"
+                                    : "default"
+                                }
+                                sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600 }}
+                              />
+                            </Box>
+                          )}
                           {/* Show contact information if available */}
                           {(officer.mobile || officer.phone || officer.whatsApp) && (
                             <Box sx={{ mt: 0.5 }}>

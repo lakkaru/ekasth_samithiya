@@ -37,7 +37,8 @@ export const OFFICER_ROLE_LABELS = {
   "loan-treasurer": "ණය භාණ්ඩාගාරික",
   auditor: "විගණකරු",
   "speaker-handler": "ශබ්ද විකාශන භාරකරු",
-  "cemetery-inspector": "සුසාන භූමි පරීක්ෂක",
+  "cemetery-inspector": "සුසන භුමි කටයුතු පරීක්ෂක",
+  "store-keeper": "ගබඩා භාරකරු",
   "area-admin": "ප්‍රදේශ පරිපාලක",
   "area-helper": "ප්‍රදේශ සහායක",
 }

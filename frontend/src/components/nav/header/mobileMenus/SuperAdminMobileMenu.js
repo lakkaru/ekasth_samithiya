@@ -6,6 +6,7 @@ import {
   People as PeopleIcon,
   Settings as SettingsIcon,
   Logout as LogoutIcon,
+  WhatsApp as WhatsAppIcon,
 } from "@mui/icons-material"
 
 export default function SuperAdminMobileMenu({ isSuperAdmin, handleMenuItemClick, handleLogout }) {
@@ -65,6 +66,25 @@ export default function SuperAdminMobileMenu({ isSuperAdmin, handleMenuItemClick
           }}
         >
           Officer Management
+        </Button>
+
+        <Button
+          fullWidth
+          variant="outlined"
+          startIcon={<WhatsAppIcon />}
+          onClick={() => handleMenuItemClick("/admin/whatsapp-bot")}
+          sx={{
+            justifyContent: "flex-start",
+            mb: 1,
+            textTransform: "none",
+            borderColor: "#25D366",
+            color: "#15803d",
+            "&:hover": {
+              backgroundColor: "rgba(37, 211, 102, 0.08)",
+            },
+          }}
+        >
+          WhatsApp Bot
         </Button>
         
         <Button
