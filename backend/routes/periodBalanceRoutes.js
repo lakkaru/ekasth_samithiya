@@ -3,7 +3,8 @@ const authMiddleware = require('../middleware/authMiddleware')
 const {
   getLastBalance,
   saveBalance,
-  getAllBalances
+  getAllBalances,
+  deleteBalance
 } = require('../controllers/periodBalanceController')
 
 const router = express.Router()
@@ -16,5 +17,8 @@ router.post('/save-balance', authMiddleware(['treasurer']), saveBalance)
 
 // Get all period balances (for history/debugging)
 router.get('/all-balances', authMiddleware(['treasurer', 'auditor', 'chairman', 'super-admin', 'secretary', 'vice-chairman']), getAllBalances)
+
+// Delete a saved period balance record (treasurer only)
+router.delete('/:id', authMiddleware(['treasurer']), deleteBalance)
 
 module.exports = router

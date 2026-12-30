@@ -33,6 +33,7 @@ import {
   AccountBalance as BankIcon,
   AccountBalanceWallet as WalletIcon,
   Assessment as AssessmentIcon,
+  Delete as DeleteIcon,
   FormatListBulleted as ListIcon,
   History as HistoryIcon,
   KeyboardArrowDown as ExpandMoreIcon,
@@ -52,6 +53,7 @@ import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns"
 
 import Layout from "../../components/layout"
 import AuthComponent from "../../components/common/AuthComponent"
+import ConfirmDialog from "../../components/common/ConfirmDialog"
 import api from "../../utils/api"
 import { groupByYear } from "../../utils/groupByYear"
 
@@ -155,6 +157,8 @@ export default function MonthlyReport() {
   const [savedReports, setSavedReports] = useState([])
   const [selectedSavedReport, setSelectedSavedReport] = useState("")
   const [loadingSavedReports, setLoadingSavedReports] = useState(false)
+  const [deletingReport, setDeletingReport] = useState(false)
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [expandedYears, setExpandedYears] = useState(
     () => new Set([String(new Date().getFullYear())])
   )
@@ -664,13 +668,47 @@ export default function MonthlyReport() {
       }
     } catch (error) {
       console.error("Error saving balance:", error)
+      const backendMsg = error.response?.data?.message
       const errorMessage =
+        backendMsg ||
         error.response?.data?.error ||
-        error.response?.data?.message ||
         error.message
-      showNotification(`ශේෂය සුරැකීමේදී දෝෂයක් සිදුවිය: ${errorMessage}`, "error")
+      showNotification(
+        backendMsg ? backendMsg : `ශේෂය සුරැකීමේදී දෝෂයක් සිදුවිය: ${errorMessage}`,
+        error.response?.status === 409 ? "warning" : "error"
+      )
     } finally {
       setSavingBalance(false)
+    }
+  }
+
+  const handleDeleteSavedReport = async () => {
+    if (!selectedSavedReport || !isTreasurer) return
+    setDeletingReport(true)
+    try {
+      const response = await api.delete(
+        `${baseUrl}/period-balance/${selectedSavedReport}`
+      )
+      if (response.data?.success) {
+        setDeleteDialogOpen(false)
+        setSelectedSavedReport("")
+        setReportData(null)
+        showNotification(
+          response.data.message || "සුරකින ලද වාර්තාව සාර්ථකව ඉවත් කරන ලදී",
+          "success"
+        )
+        fetchSavedReports()
+      } else {
+        showNotification("වාර්තාව ඉවත් කිරීමේදී දෝෂයක් සිදුවිය", "error")
+      }
+    } catch (error) {
+      console.error("Error deleting saved report:", error)
+      showNotification(
+        error.response?.data?.message || "වාර්තාව ඉවත් කිරීමේදී දෝෂයක් සිදුවිය",
+        "error"
+      )
+    } finally {
+      setDeletingReport(false)
     }
   }
 
@@ -1082,6 +1120,27 @@ export default function MonthlyReport() {
                           {loadingSavedReports ? "පූරණය වේ..." : "යළි පූරණය"}
                         </Button>
                       </Grid2>
+                      {isTreasurer && selectedSavedReport && (
+                        <Grid2 size={{ xs: 12, sm: 4, md: 2.5 }}>
+                          <Button
+                            fullWidth
+                            variant="outlined"
+                            color="error"
+                            startIcon={<DeleteIcon />}
+                            onClick={() => setDeleteDialogOpen(true)}
+                            disabled={deletingReport}
+                            sx={{
+                              height: 40,
+                              borderRadius: 2,
+                              fontWeight: 700,
+                              textTransform: "none",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            ඉවත් කරන්න
+                          </Button>
+                        </Grid2>
+                      )}
                     </Grid2>
                   )}
                 </LocalizationProvider>
@@ -2976,6 +3035,22 @@ export default function MonthlyReport() {
           )}
         </Box>
       </section>
+
+      <ConfirmDialog
+        open={deleteDialogOpen}
+        title="සුරකින ලද මාසික වාර්තාව ඉවත් කරන්නද?"
+        message={(() => {
+          const target = savedReports.find((r) => r._id === selectedSavedReport)
+          const label = target ? formatSavedReportLabel(target) : ""
+          return `මෙම සුරකින ලද වාර්තාව (${label}) ස්ථිරවම ඉවත් වේ. මෙම ක්‍රියාව ආපසු හැරවිය නොහැක.`
+        })()}
+        confirmLabel="ඔව්, ඉවත් කරන්න"
+        cancelLabel="අවලංගු කරන්න"
+        confirmColor="error"
+        loading={deletingReport}
+        onConfirm={handleDeleteSavedReport}
+        onClose={() => setDeleteDialogOpen(false)}
+      />
 
       <style>{`
         @media print {
