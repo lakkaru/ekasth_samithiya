@@ -15,10 +15,17 @@ import {
   MenuItem,
   ListSubheader,
   Chip,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
 } from "@mui/material"
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth"
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore"
 import ExpandLessIcon from "@mui/icons-material/ExpandLess"
+import CompactGridIcon from "@mui/icons-material/Apps"
+import CheckCircleIcon from "@mui/icons-material/CheckCircle"
+import ColumnsViewIcon from "@mui/icons-material/ViewAgenda"
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOff"
 
 import dayjs from "dayjs"
 import Axios from "axios"
@@ -60,9 +67,50 @@ export default function AttendanceChart({
   const [message, setMessage] = useState({ type: '', text: '' })
   const [finedMemberIds, setFinedMemberIds] = useState(new Set())
   const [reconciledMismatchIds, setReconciledMismatchIds] = useState(new Set())
+  const [layoutMode, setLayoutMode] = useState("columns") // "columns" | "compact"
+  const [hideInactive, setHideInactive] = useState(false)
+  const [quickMemberId, setQuickMemberId] = useState("")
+  const [quickHint, setQuickHint] = useState("")
+  const [highlightedId, setHighlightedId] = useState(null)
   const requestSeqRef = useRef(0)
   const membersReqSeqRef = useRef(0)
   const exemptMemberIdSetRef = useRef(new Set())
+  const highlightTimeoutRef = useRef(null)
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    try {
+      const saved = window.localStorage.getItem("meetingAttendanceLayoutMode")
+      if (saved === "compact" || saved === "columns") {
+        setLayoutMode(saved)
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return () => {
+      if (highlightTimeoutRef.current) {
+        clearTimeout(highlightTimeoutRef.current)
+      }
+    }
+  }, [])
+
+  const handleLayoutModeChange = (_, nextMode) => {
+    if (!nextMode) return
+    setLayoutMode(nextMode)
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("meetingAttendanceLayoutMode", nextMode)
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }
+
+  const memberIndexMap = useMemo(() => {
+    const map = new Map()
+    memberIds.forEach((id, idx) => map.set(Number(id), idx))
+    return map
+  }, [memberIds])
 
   const fetchMeetingDates = useCallback((selectLatest = false) => {
     api
@@ -272,11 +320,35 @@ export default function AttendanceChart({
 
   // Toggle individual checkbox
   const handleToggle = index => {
-    if (readOnly) return
+    if (readOnly || index === undefined || index < 0) return
     const updatedAttendance = [...attendance]
     updatedAttendance[index] = !updatedAttendance[index]
     setAttendance(updatedAttendance)
     setMessage({ type: '', text: '' }) // Clear messages when user interacts
+  }
+
+  const handleQuickToggleSubmit = (e) => {
+    e.preventDefault()
+    if (readOnly || isLoading) return
+    const parsedId = parseInt(quickMemberId.trim(), 10)
+    if (!Number.isInteger(parsedId) || parsedId <= 0 || !memberIndexMap.has(parsedId)) {
+      setQuickHint("වලංගු / සක්‍රීය සාමාජික අංකයක් ඇතුළත් කරන්න")
+      return
+    }
+    handleToggle(memberIndexMap.get(parsedId))
+    setQuickMemberId("")
+    setQuickHint("")
+    setHighlightedId(parsedId)
+    if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current)
+    highlightTimeoutRef.current = setTimeout(() => {
+      setHighlightedId(null)
+    }, 1500)
+    if (typeof document !== "undefined") {
+      const cellEl = document.querySelector(`[data-member-cell="${parsedId}"]`)
+      if (cellEl) {
+        cellEl.scrollIntoView({ behavior: "smooth", block: "nearest" })
+      }
+    }
   }
 
   // Check all checkboxes (only for enabled cells)
@@ -402,14 +474,16 @@ export default function AttendanceChart({
   const maxMemberId = memberIds.length ? Math.max(...memberIds) : 0
   const totalCells = Math.max(COLUMN_SIZE, Math.ceil(maxMemberId / COLUMN_SIZE) * COLUMN_SIZE)
   
-  const cells = Array.from({ length: totalCells }, (_, i) => ({
-    id: i + 1,
-    isEnabled: memberIdMap[i + 1] || false,
-    isExempt: exemptMemberIdSet.has(i + 1),
-    isChecked: memberIdMap[i + 1]
-      ? attendance[memberIds.indexOf(i + 1)]
-      : false,
-  }))
+  const cells = Array.from({ length: totalCells }, (_, i) => {
+    const id = i + 1
+    const idx = memberIndexMap.get(id)
+    return {
+      id,
+      isEnabled: memberIdMap[id] || false,
+      isExempt: exemptMemberIdSet.has(id),
+      isChecked: idx !== undefined ? Boolean(attendance[idx]) : false,
+    }
+  })
 
   const columnChunks = Array.from(
     { length: Math.ceil(cells.length / COLUMN_SIZE) },
@@ -665,205 +739,433 @@ export default function AttendanceChart({
         </Typography>
       </Box>
 
-      {/* Buttons to check/uncheck all */}
-      {!readOnly && (
-        <Box sx={{ display: "flex", justifyContent: "center", marginBottom: 2 }}>
-          <Button
-            onClick={handleCheckAll}
-            variant="contained"
-            color="primary"
-            sx={{ marginRight: 2 }}
-            disabled={isLoading}
+      {/* Arrangement Switcher & Check/Uncheck All Toolbar */}
+      <Box
+        sx={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 1.5,
+          marginBottom: 2,
+        }}
+      >
+        <ToggleButtonGroup
+          size="small"
+          color="primary"
+          exclusive
+          value={layoutMode}
+          onChange={handleLayoutModeChange}
+        >
+          <ToggleButton
+            value="columns"
+            sx={{ textTransform: "none", fontWeight: 600, px: 1.5 }}
           >
-            Check All
-          </Button>
-          <Button 
-            onClick={handleUncheckAll} 
-            variant="outlined" 
-            color="secondary"
-            disabled={isLoading}
+            <ColumnsViewIcon fontSize="small" sx={{ mr: 0.75 }} />
+            මුද්‍රිත තීරු (28 බැගින්)
+          </ToggleButton>
+          <ToggleButton
+            value="compact"
+            sx={{ textTransform: "none", fontWeight: 600, px: 1.5 }}
           >
-            Uncheck All
-          </Button>
-        </Box>
-      )}
+            <CompactGridIcon fontSize="small" sx={{ mr: 0.75 }} />
+            සංයුක්ත ජාලය (මාර්ගගත)
+          </ToggleButton>
+        </ToggleButtonGroup>
 
-      {/* Render groups matching 28-member printing columns */}
-      {columnChunks.map(chunk => (
+        {!readOnly && (
+          <Box sx={{ display: "flex", gap: 1.5 }}>
+            <Button
+              onClick={handleCheckAll}
+              variant="contained"
+              color="primary"
+              disabled={isLoading}
+            >
+              Check All
+            </Button>
+            <Button
+              onClick={handleUncheckAll}
+              variant="outlined"
+              color="secondary"
+              disabled={isLoading}
+            >
+              Uncheck All
+            </Button>
+          </Box>
+        )}
+      </Box>
+
+      {layoutMode === "columns" ? (
+        /* Render groups matching 28-member printing columns */
+        columnChunks.map(chunk => (
+          <Paper
+            key={chunk.colIndex}
+            elevation={2}
+            sx={{
+              padding: 2,
+              marginBottom: 2.5,
+              borderRadius: 2,
+              border: '1px solid #e0e0e0',
+              backgroundColor: '#ffffff',
+            }}
+          >
+            <Box
+              sx={{
+                display: 'flex',
+                flexDirection: { xs: 'column', md: 'row' },
+                alignItems: { xs: 'stretch', md: 'flex-start' },
+                gap: 2,
+              }}
+            >
+              {/* Left-Side Column Attendance Summary Box */}
+              <Box
+                sx={{
+                  minWidth: { xs: '100%', md: 175 },
+                  maxWidth: { md: 195 },
+                  backgroundColor: '#f8fafc',
+                  border: '2px solid #1976d2',
+                  borderRadius: 2,
+                  padding: 1.5,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  boxShadow: '0 2px 8px rgba(25, 118, 210, 0.08)',
+                  flexShrink: 0,
+                }}
+              >
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#1565c0', textAlign: 'center' }}>
+                  තීරුව {chunk.colIndex} ({chunk.startId} - {chunk.endId})
+                </Typography>
+                <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.72rem', mb: 0.5 }}>
+                  Printing Column {chunk.colIndex}
+                </Typography>
+
+                <Box
+                  sx={{
+                    backgroundColor: '#e8f5e9',
+                    border: '1px solid #a5d6a7',
+                    borderRadius: 1.5,
+                    padding: '4px 10px',
+                    textAlign: 'center',
+                    width: '100%',
+                    my: 0.5,
+                  }}
+                >
+                  <Typography variant="caption" display="block" sx={{ color: '#2e7d32', fontWeight: 700, fontSize: '0.72rem' }}>
+                    පැමිණීම (Present)
+                  </Typography>
+                  <Typography variant="h5" sx={{ fontWeight: 800, color: '#1b5e20', lineHeight: 1.2 }}>
+                    {chunk.presentCount} <Typography component="span" variant="body2" sx={{ color: '#388e3c', fontWeight: 700 }}>/ {chunk.activeCount}</Typography>
+                  </Typography>
+                </Box>
+
+                {chunk.absentCount > 0 && (
+                  <Typography variant="caption" sx={{ color: '#d32f2f', fontWeight: 700, mt: 0.3 }}>
+                    නොපැමිණි (Absent): {chunk.absentCount}
+                  </Typography>
+                )}
+
+                {/* Quick toggle controls for column */}
+                {!readOnly && (
+                  <Box sx={{ display: 'flex', gap: 0.5, mt: 1, width: '100%' }}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="primary"
+                      onClick={() => handleCheckColumn(chunk.startId, chunk.endId)}
+                      disabled={isLoading}
+                      sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0, fontWeight: 700 }}
+                    >
+                      Check
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="secondary"
+                      onClick={() => handleUncheckColumn(chunk.startId, chunk.endId)}
+                      disabled={isLoading}
+                      sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0 }}
+                    >
+                      Uncheck
+                    </Button>
+                  </Box>
+                )}
+              </Box>
+
+              {/* Member Cells Grid (28 cells per block) */}
+              <Box sx={{ flexGrow: 1 }}>
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 1,
+                    pb: 0.75,
+                    mb: 1.25,
+                    borderBottom: '1px solid #e2e8f0',
+                  }}
+                >
+                  <CalendarMonthIcon fontSize="small" color="primary" />
+                  <Typography variant="body2" sx={{ fontWeight: 700, color: '#1e293b' }}>
+                    මහා සභා දිනය: {selectedDate ? selectedDate.format('YYYY/MM/DD') : '-'}
+                  </Typography>
+                  <Chip
+                    label={existingMeeting ? 'සටහන් කළ රැස්වීමක්' : 'නව රැස්වීමක්'}
+                    color={existingMeeting ? 'info' : 'success'}
+                    size="small"
+                    variant="outlined"
+                    sx={{ height: 22, fontSize: '0.72rem', fontWeight: 600 }}
+                  />
+                </Box>
+                <Grid2 container spacing={1} justifyContent="flex-start">
+                  {chunk.cells.map(cell => {
+                    const isLastInCol = cell.id % COLUMN_SIZE === 0
+                    const isReconciledMismatch = reconciledMismatchIds.has(cell.id)
+                    return (
+                      <Grid2 key={cell.id}>
+                        <Box
+                          sx={{
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "center",
+                            border: isReconciledMismatch
+                              ? "2px dashed #9c27b0"
+                              : isLastInCol
+                              ? "2px solid #1976d2"
+                              : "2px solid #ddd",
+                            padding: 0.5,
+                            width: 48,
+                            height: 52,
+                            justifyContent: "center",
+                            borderRadius: "4px",
+                            backgroundColor: getCellBackgroundColor(cell),
+                            opacity: isLoading ? 0.6 : 1,
+                            boxShadow: isLastInCol ? '0 0 4px rgba(25, 118, 210, 0.4)' : 'none'
+                          }}
+                        >
+                          <Typography
+                            variant="body2"
+                            sx={{
+                              marginBottom: 0.2,
+                              fontWeight: isLastInCol ? 800 : 500,
+                              fontSize: '0.8rem',
+                              color: isLastInCol ? '#1565c0' : 'inherit'
+                            }}
+                          >
+                            {cell.id}
+                          </Typography>
+                          <Checkbox
+                            checked={cell.isChecked}
+                            disabled={!cell.isEnabled || isLoading || readOnly}
+                            onChange={() => handleToggle(memberIndexMap.get(cell.id))}
+                            size="small"
+                            color="primary"
+                            sx={{ p: 0 }}
+                          />
+                        </Box>
+                      </Grid2>
+                    )
+                  })}
+                </Grid2>
+              </Box>
+            </Box>
+          </Paper>
+        ))
+      ) : (
+        /* Compact unified online marking grid */
         <Paper
-          key={chunk.colIndex}
           elevation={2}
           sx={{
-            padding: 2,
-            marginBottom: 2.5,
+            p: { xs: 1.25, sm: 2 },
+            mb: 2.5,
             borderRadius: 2,
-            border: '1px solid #e0e0e0',
-            backgroundColor: '#ffffff',
+            border: "1px solid #e0e0e0",
+            bgcolor: "#ffffff",
           }}
         >
           <Box
             sx={{
-              display: 'flex',
-              flexDirection: { xs: 'column', md: 'row' },
-              alignItems: { xs: 'stretch', md: 'flex-start' },
-              gap: 2,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 1.25,
+              pb: 1.25,
+              mb: 1.5,
+              borderBottom: "1px solid #e2e8f0",
             }}
           >
-            {/* Left-Side Column Attendance Summary Box */}
             <Box
               sx={{
-                minWidth: { xs: '100%', md: 175 },
-                maxWidth: { md: 195 },
-                backgroundColor: '#f8fafc',
-                border: '2px solid #1976d2',
-                borderRadius: 2,
-                padding: 1.5,
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                boxShadow: '0 2px 8px rgba(25, 118, 210, 0.08)',
-                flexShrink: 0,
+                display: "flex",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 1,
               }}
             >
-              <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#1565c0', textAlign: 'center' }}>
-                තීරුව {chunk.colIndex} ({chunk.startId} - {chunk.endId})
+              <CalendarMonthIcon fontSize="small" color="primary" />
+              <Typography variant="body2" sx={{ fontWeight: 700, color: "#1e293b" }}>
+                මහා සභා දිනය: {selectedDate ? selectedDate.format("YYYY/MM/DD") : "-"}
               </Typography>
-              <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.72rem', mb: 0.5 }}>
-                Printing Column {chunk.colIndex}
-              </Typography>
+              <Chip
+                label={existingMeeting ? "සටහන් කළ රැස්වීමක්" : "නව රැස්වීමක්"}
+                color={existingMeeting ? "info" : "success"}
+                size="small"
+                variant="outlined"
+                sx={{ height: 22, fontSize: "0.72rem", fontWeight: 600 }}
+              />
+              <Chip
+                label={`පැමිණි: ${totalAttendance} / ${memberIds.length}`}
+                color="success"
+                size="small"
+                sx={{ height: 22, fontSize: "0.72rem", fontWeight: 700 }}
+              />
+            </Box>
 
-              <Box
-                sx={{
-                  backgroundColor: '#e8f5e9',
-                  border: '1px solid #a5d6a7',
-                  borderRadius: 1.5,
-                  padding: '4px 10px',
-                  textAlign: 'center',
-                  width: '100%',
-                  my: 0.5,
-                }}
-              >
-                <Typography variant="caption" display="block" sx={{ color: '#2e7d32', fontWeight: 700, fontSize: '0.72rem' }}>
-                  පැමිණීම (Present)
-                </Typography>
-                <Typography variant="h5" sx={{ fontWeight: 800, color: '#1b5e20', lineHeight: 1.2 }}>
-                  {chunk.presentCount} <Typography component="span" variant="body2" sx={{ color: '#388e3c', fontWeight: 700 }}>/ {chunk.activeCount}</Typography>
-                </Typography>
-              </Box>
-
-              {chunk.absentCount > 0 && (
-                <Typography variant="caption" sx={{ color: '#d32f2f', fontWeight: 700, mt: 0.3 }}>
-                  නොපැමිණි (Absent): {chunk.absentCount}
-                </Typography>
-              )}
-
-              {/* Quick toggle controls for column */}
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 1,
+              }}
+            >
               {!readOnly && (
-                <Box sx={{ display: 'flex', gap: 0.5, mt: 1, width: '100%' }}>
-                  <Button
+                <Box component="form" onSubmit={handleQuickToggleSubmit}>
+                  <TextField
                     size="small"
-                    variant="outlined"
-                    color="primary"
-                    onClick={() => handleCheckColumn(chunk.startId, chunk.endId)}
+                    type="number"
+                    placeholder="අංකය (Enter)"
+                    value={quickMemberId}
+                    onChange={(e) => {
+                      setQuickMemberId(e.target.value)
+                      if (quickHint) setQuickHint("")
+                    }}
                     disabled={isLoading}
-                    sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0, fontWeight: 700 }}
-                  >
-                    Check
-                  </Button>
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    color="secondary"
-                    onClick={() => handleUncheckColumn(chunk.startId, chunk.endId)}
-                    disabled={isLoading}
-                    sx={{ fontSize: '0.65rem', py: 0.3, px: 0.5, flex: 1, minWidth: 0 }}
-                  >
-                    Uncheck
-                  </Button>
+                    inputProps={{ min: 1, "aria-label": "සාමාජික අංකය" }}
+                    sx={{ width: 145 }}
+                  />
                 </Box>
               )}
-            </Box>
-
-            {/* Member Cells Grid (28 cells per block) */}
-            <Box sx={{ flexGrow: 1 }}>
-              <Box
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 1,
-                  pb: 0.75,
-                  mb: 1.25,
-                  borderBottom: '1px solid #e2e8f0',
-                }}
-              >
-                <CalendarMonthIcon fontSize="small" color="primary" />
-                <Typography variant="body2" sx={{ fontWeight: 700, color: '#1e293b' }}>
-                  මහා සභා දිනය: {selectedDate ? selectedDate.format('YYYY/MM/DD') : '-'}
-                </Typography>
-                <Chip
-                  label={existingMeeting ? 'සටහන් කළ රැස්වීමක්' : 'නව රැස්වීමක්'}
-                  color={existingMeeting ? 'info' : 'success'}
-                  size="small"
-                  variant="outlined"
-                  sx={{ height: 22, fontSize: '0.72rem', fontWeight: 600 }}
-                />
-              </Box>
-              <Grid2 container spacing={1} justifyContent="flex-start">
-                {chunk.cells.map(cell => {
-                  const isLastInCol = cell.id % COLUMN_SIZE === 0
-                  const isReconciledMismatch = reconciledMismatchIds.has(cell.id)
-                  return (
-                    <Grid2 key={cell.id}>
-                      <Box
-                        sx={{
-                          display: "flex",
-                          flexDirection: "column",
-                          alignItems: "center",
-                          border: isReconciledMismatch
-                            ? "2px dashed #9c27b0"
-                            : isLastInCol
-                            ? "2px solid #1976d2"
-                            : "2px solid #ddd",
-                          padding: 0.5,
-                          width: 48,
-                          height: 52,
-                          justifyContent: "center",
-                          borderRadius: "4px",
-                          backgroundColor: getCellBackgroundColor(cell),
-                          opacity: isLoading ? 0.6 : 1,
-                          boxShadow: isLastInCol ? '0 0 4px rgba(25, 118, 210, 0.4)' : 'none'
-                        }}
-                      >
-                        <Typography
-                          variant="body2"
-                          sx={{
-                            marginBottom: 0.2,
-                            fontWeight: isLastInCol ? 800 : 500,
-                            fontSize: '0.8rem',
-                            color: isLastInCol ? '#1565c0' : 'inherit'
-                          }}
-                        >
-                          {cell.id}
-                        </Typography>
-                        <Checkbox
-                          checked={cell.isChecked}
-                          disabled={!cell.isEnabled || isLoading || readOnly}
-                          onChange={() => handleToggle(memberIds.indexOf(cell.id))}
-                          size="small"
-                          color="primary"
-                          sx={{ p: 0 }}
-                        />
-                      </Box>
-                    </Grid2>
-                  )
-                })}
-              </Grid2>
+              <Chip
+                icon={<VisibilityOffIcon fontSize="small" />}
+                label="අක්‍රීය සඟවන්න"
+                clickable
+                size="small"
+                color={hideInactive ? "primary" : "default"}
+                variant={hideInactive ? "filled" : "outlined"}
+                onClick={() => setHideInactive((prev) => !prev)}
+                sx={{ fontWeight: 600 }}
+              />
             </Box>
           </Box>
+
+          {quickHint && (
+            <Typography
+              variant="caption"
+              color="warning.main"
+              sx={{ display: "block", mb: 1, fontWeight: 600 }}
+            >
+              {quickHint}
+            </Typography>
+          )}
+
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: {
+                xs: "repeat(auto-fill, minmax(44px, 1fr))",
+                sm: "repeat(auto-fill, minmax(50px, 1fr))",
+              },
+              gap: "4px",
+            }}
+          >
+            {(hideInactive ? cells.filter((c) => c.isEnabled) : cells).map((cell) => {
+              const isInteractive = cell.isEnabled && !isLoading && !readOnly
+              const isAbsentFined =
+                cell.isEnabled && !cell.isExempt && finedMemberIds.has(cell.id) && !cell.isChecked
+              const isReconciledMismatch = reconciledMismatchIds.has(cell.id)
+              const isHighlighted = highlightedId === cell.id
+
+              return (
+                <Box
+                  key={cell.id}
+                  data-member-cell={cell.id}
+                  role="button"
+                  tabIndex={isInteractive ? 0 : -1}
+                  aria-pressed={cell.isChecked}
+                  aria-disabled={!isInteractive}
+                  onClick={() => {
+                    if (isInteractive) handleToggle(memberIndexMap.get(cell.id))
+                  }}
+                  onKeyDown={(e) => {
+                    if (isInteractive && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault()
+                      handleToggle(memberIndexMap.get(cell.id))
+                    }
+                  }}
+                  sx={{
+                    height: { xs: 42, sm: 44 },
+                    borderRadius: "5px",
+                    userSelect: "none",
+                    backgroundColor: getCellBackgroundColor(cell),
+                    color: isAbsentFined
+                      ? "#ffffff"
+                      : !cell.isEnabled
+                      ? "#9e9e9e"
+                      : "#0f172a",
+                    border: isHighlighted
+                      ? "2px solid #2563eb"
+                      : isReconciledMismatch
+                      ? "2px dashed #9c27b0"
+                      : cell.isChecked
+                      ? "1.5px solid #15803d"
+                      : "1px solid rgba(0,0,0,0.2)",
+                    boxShadow: isHighlighted
+                      ? "0 0 0 3px rgba(37, 99, 235, 0.35)"
+                      : "none",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "2px",
+                    cursor: isInteractive ? "pointer" : "default",
+                    opacity: isLoading ? 0.6 : 1,
+                    transition: "transform 0.08s ease, box-shadow 0.15s ease",
+                    "&:active": isInteractive ? { transform: "scale(0.95)" } : undefined,
+                  }}
+                >
+                  <Typography
+                    component="span"
+                    sx={{
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      lineHeight: 1.05,
+                    }}
+                  >
+                    {cell.id}
+                  </Typography>
+                  {cell.isChecked ? (
+                    <CheckCircleIcon sx={{ fontSize: 13, color: "#15803d" }} />
+                  ) : cell.isEnabled ? (
+                    <Box
+                      sx={{
+                        width: 11,
+                        height: 11,
+                        borderRadius: "2px",
+                        border: isAbsentFined
+                          ? "1.5px solid rgba(255,255,255,0.85)"
+                          : "1.5px solid rgba(15,23,42,0.5)",
+                      }}
+                    />
+                  ) : null}
+                </Box>
+              )
+            })}
+          </Box>
         </Paper>
-      ))}
+      )}
 
       {/* Submit Button */}
       {!readOnly && (

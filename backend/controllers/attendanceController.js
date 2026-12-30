@@ -3,7 +3,7 @@ const Meeting = require("../models/Meeting");
 const Member = require("../models/Member");
 require("../models/Dependent");
 const { Admin } = require("../models/Admin");
-const { getAdminForYear, getAdminByYearContext } = require("../utils/adminHelper");
+const { getAdminForYear, getAdminByYearContext, resolveAdminDocForYear } = require("../utils/adminHelper");
 const {
   getExemptionSettings,
   getFineSettings,
@@ -344,7 +344,7 @@ exports.getAttendance = async (req, res) => {
     const officerDataByYear = new Map();
     const getOfficerDataForYear = (year) => {
       if (!officerDataByYear.has(year)) {
-        const adminDoc = getAdminByYearContext(allAdmins, year);
+        const adminDoc = resolveAdminDocForYear(allAdmins, year);
         officerDataByYear.set(year, getExemptOfficerData(adminDoc, meetingExemptStatuses));
       }
       return officerDataByYear.get(year);
