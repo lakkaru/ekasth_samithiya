@@ -516,12 +516,6 @@ router.put('/assign-role', authMiddleware(['super-admin']), async (req, res) => 
       admin = new Admin({ year: targetYear });
     }
 
-    if (role === 'area-admin' && isMemberInAdjudicationPanel(admin, member_id)) {
-      return res.status(400).json({
-        error: 'විනිශ්චය මණ්ඩලයේ සාමාජිකයෙකුට ප්‍රධාන වසම් පරිපාලක (කාරක සභික) තනතුරක් පැවරිය නොහැක',
-      });
-    }
-
     const officerRolesOnly = Array.from(
       new Set((roles || []).filter((role) => role !== 'member'))
     );

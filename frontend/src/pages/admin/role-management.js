@@ -652,12 +652,27 @@ const RoleManagement = () => {
             }}
           >
             <Box sx={{ minWidth: 0 }}>
-              <Typography
-                variant="subtitle2"
-                sx={{ fontWeight: 700, color: role.color, lineHeight: 1.25 }}
-              >
-                {role.label}
-              </Typography>
+              <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
+                <Typography
+                  variant="subtitle2"
+                  sx={{ fontWeight: 700, color: role.color, lineHeight: 1.25 }}
+                >
+                  {role.label}
+                </Typography>
+                <Chip
+                  size="small"
+                  label={selectedYear}
+                  variant="outlined"
+                  sx={{
+                    height: 20,
+                    fontSize: "0.68rem",
+                    fontWeight: 700,
+                    borderColor: role.color,
+                    color: role.color,
+                    bgcolor: "#fff",
+                  }}
+                />
+              </Box>
               <Typography variant="caption" color="text.secondary">
                 {role.en}
               </Typography>
@@ -1249,9 +1264,24 @@ const RoleManagement = () => {
                             mb: 1,
                           }}
                         >
-                          <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "#6d28d9" }}>
-                            සාමාජික {slotIdx + 1}
-                          </Typography>
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "#6d28d9" }}>
+                              සාමාජික {slotIdx + 1}
+                            </Typography>
+                            <Chip
+                              size="small"
+                              label={selectedYear}
+                              variant="outlined"
+                              sx={{
+                                height: 20,
+                                fontSize: "0.68rem",
+                                fontWeight: 700,
+                                borderColor: "#6d28d9",
+                                color: "#6d28d9",
+                                bgcolor: "#fff",
+                              }}
+                            />
+                          </Box>
                           {member && (
                             <Tooltip title="ඉවත් කරන්න">
                               <IconButton
@@ -1426,11 +1456,23 @@ const RoleManagement = () => {
                       mb: 1.5,
                     }}
                   >
-                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
                       <LocationIcon color="primary" fontSize="small" />
                       <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#1e293b" }}>
                         {area}
                       </Typography>
+                      <Chip
+                        size="small"
+                        label={selectedYear}
+                        color="primary"
+                        variant="outlined"
+                        sx={{
+                          height: 22,
+                          fontSize: "0.72rem",
+                          fontWeight: 700,
+                          bgcolor: "#fff",
+                        }}
+                      />
                     </Box>
                     <Chip
                       size="small"
@@ -1662,6 +1704,13 @@ const RoleManagement = () => {
                   : presetRole
                   ? `පත් කරන්න: ${getRoleLabel(presetRole)}`
                   : "නිලධාරී තනතුරු පැවරීම"}
+                <Chip
+                  size="small"
+                  color="primary"
+                  variant="outlined"
+                  label={selectedYear}
+                  sx={{ ml: 1, fontWeight: 700, verticalAlign: "middle" }}
+                />
               </span>
               <IconButton
                 onClick={handleCloseDialog}
@@ -1673,6 +1722,11 @@ const RoleManagement = () => {
               </IconButton>
             </DialogTitle>
             <DialogContent dividers>
+              {error && (
+                <Alert severity="error" sx={{ mb: 2 }}>
+                  {error}
+                </Alert>
+              )}
               <Box sx={{ pt: 1 }}>
                 {!isEditingMember && (
                   <Autocomplete
@@ -1906,6 +1960,13 @@ const RoleManagement = () => {
                   : selectedArea && selectedAreaRole
                   ? `${selectedArea} — ${getRoleLabel(selectedAreaRole)}`
                   : "වසම් තනතුර පැවරීම"}
+                <Chip
+                  size="small"
+                  color="primary"
+                  variant="outlined"
+                  label={selectedYear}
+                  sx={{ ml: 1, fontWeight: 700, verticalAlign: "middle" }}
+                />
               </span>
               <IconButton
                 onClick={handleCloseAreaDialog}
@@ -1917,6 +1978,11 @@ const RoleManagement = () => {
               </IconButton>
             </DialogTitle>
             <DialogContent dividers>
+              {error && (
+                <Alert severity="error" sx={{ mb: 2 }}>
+                  {error}
+                </Alert>
+              )}
               <Box sx={{ pt: 1, display: "flex", flexDirection: "column", gap: 2.5 }}>
                 <FormControl fullWidth size="small">
                   <InputLabel>වසම (Area)</InputLabel>
@@ -2008,7 +2074,16 @@ const RoleManagement = () => {
                 fontWeight: 700,
               }}
             >
-              <span>විනිශ්චය මණ්ඩලයට සාමාජිකයෙකු එක් කරන්න</span>
+              <span>
+                විනිශ්චය මණ්ඩලයට සාමාජිකයෙකු එක් කරන්න
+                <Chip
+                  size="small"
+                  color="primary"
+                  variant="outlined"
+                  label={selectedYear}
+                  sx={{ ml: 1, fontWeight: 700, verticalAlign: "middle" }}
+                />
+              </span>
               <IconButton
                 onClick={handleClosePanelDialog}
                 aria-label="Close"
@@ -2019,6 +2094,11 @@ const RoleManagement = () => {
               </IconButton>
             </DialogTitle>
             <DialogContent dividers>
+              {error && (
+                <Alert severity="error" sx={{ mb: 2 }}>
+                  {error}
+                </Alert>
+              )}
               <Box sx={{ pt: 1 }}>
                 <Autocomplete
                   options={eligiblePanelMembers}
@@ -2082,6 +2162,11 @@ const RoleManagement = () => {
               </IconButton>
             </DialogTitle>
             <DialogContent dividers>
+              {error && (
+                <Alert severity="error" sx={{ mb: 2 }}>
+                  {error}
+                </Alert>
+              )}
               <Box sx={{ pt: 1, display: "flex", flexDirection: "column", gap: 2.5 }}>
                 <FormControl fullWidth size="small">
                   <InputLabel>මූලාශ්‍ර වසර (Source Year)</InputLabel>
