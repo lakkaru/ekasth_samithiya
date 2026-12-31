@@ -9,6 +9,13 @@ const TRACKED_MEMBER_STATUSES = [
   "canceled",
 ];
 
+const SPECIAL_MEMBER_STATUSES = [
+  "free",
+  "paid-free",
+  "attendance-free",
+  "funeral-free",
+];
+
 const TRACKED_STATUS_SET = new Set(TRACKED_MEMBER_STATUSES);
 const IMMEDIATE_STATUSES = new Set(["suspended", "canceled"]);
 
@@ -159,6 +166,127 @@ function upsertStatusHistoryEntry({
 }
 
 /**
+ * Collapse consecutive entries that share the same status, keeping the earliest entry of each run.
+ */
+function compactStatusHistory(history = []) {
+  const normalized = normalizeStatusHistory(history);
+  if (normalized.length <= 1) return normalized;
+  const compacted = [normalized[0]];
+  for (let i = 1; i < normalized.length; i += 1) {
+    const entry = normalized[i];
+    if (entry.status !== compacted[compacted.length - 1].status) {
+      compacted.push(entry);
+    }
+  }
+  return compacted;
+}
+
+/**
+ * Strictly assign a tracked status to `year` (Jan..Dec), preserving earlier years
+ * and auto-reverting to 'regular' at Jan of `year + 1` unless `year + 1`-01 already has an entry.
+ */
+function setStatusForYear(member, year, newStatus, { changedAt = new Date() } = {}) {
+  const targetYear = Number(year);
+  const existing = normalizeStatusHistory(member?.statusHistory);
+  if (!Number.isInteger(targetYear) || !TRACKED_STATUS_SET.has(newStatus)) {
+    return existing;
+  }
+
+  const safeTracked = (s) => (TRACKED_STATUS_SET.has(s) ? s : "regular");
+  const statusBeforeYear = safeTracked(getStatusForMonth(member, targetYear - 1, 12));
+  const yearStartKey = toYearMonthKey(targetYear, 1);
+  const hasEarlierThanYear = existing.some(
+    (e) => toYearMonthKey(e.effectiveYear, e.effectiveMonth) < yearStartKey
+  );
+  const hasJanNextYear = existing.some(
+    (e) => e.effectiveYear === targetYear + 1 && e.effectiveMonth === 1
+  );
+
+  const next = existing.filter((e) => e.effectiveYear !== targetYear);
+  if (!hasEarlierThanYear && yearStartKey > toYearMonthKey(2024, 1)) {
+    next.push({
+      effectiveYear: 2024,
+      effectiveMonth: 1,
+      status: statusBeforeYear,
+      changedAt,
+    });
+  }
+
+  next.push({
+    effectiveYear: targetYear,
+    effectiveMonth: 1,
+    status: newStatus,
+    changedAt,
+  });
+
+  if (!hasJanNextYear) {
+    next.push({
+      effectiveYear: targetYear + 1,
+      effectiveMonth: 1,
+      status: "regular",
+      changedAt,
+    });
+  }
+
+  return compactStatusHistory(next);
+}
+
+/**
+ * Strictly clear `year` to 'regular', preserving earlier years and any explicit future-year entries
+ * while preventing legacy/ongoing statuses from reactivating in `year + 1`.
+ */
+function clearStatusForYear(member, year, { changedAt = new Date() } = {}) {
+  const targetYear = Number(year);
+  const existing = normalizeStatusHistory(member?.statusHistory);
+  if (!Number.isInteger(targetYear)) {
+    return existing;
+  }
+
+  const safeTracked = (s) => (TRACKED_STATUS_SET.has(s) ? s : "regular");
+  const statusBeforeYear = safeTracked(getStatusForMonth(member, targetYear - 1, 12));
+  const yearStartKey = toYearMonthKey(targetYear, 1);
+  const yearEndKey = toYearMonthKey(targetYear, 12);
+  const hasEarlierThanYear = existing.some(
+    (e) => toYearMonthKey(e.effectiveYear, e.effectiveMonth) < yearStartKey
+  );
+  const hasEntryAfterYear = existing.some(
+    (e) => toYearMonthKey(e.effectiveYear, e.effectiveMonth) > yearEndKey
+  );
+  const hasJanNextYear = existing.some(
+    (e) => e.effectiveYear === targetYear + 1 && e.effectiveMonth === 1
+  );
+  const statusInNextYearJan = safeTracked(getStatusForMonth(member, targetYear + 1, 1));
+
+  const next = existing.filter((e) => e.effectiveYear !== targetYear);
+  if (!hasEarlierThanYear && yearStartKey > toYearMonthKey(2024, 1)) {
+    next.push({
+      effectiveYear: 2024,
+      effectiveMonth: 1,
+      status: statusBeforeYear,
+      changedAt,
+    });
+  }
+
+  next.push({
+    effectiveYear: targetYear,
+    effectiveMonth: 1,
+    status: "regular",
+    changedAt,
+  });
+
+  if (hasEntryAfterYear && !hasJanNextYear && statusInNextYearJan !== "regular") {
+    next.push({
+      effectiveYear: targetYear + 1,
+      effectiveMonth: 1,
+      status: statusInNextYearJan,
+      changedAt,
+    });
+  }
+
+  return compactStatusHistory(next);
+}
+
+/**
  * Returns the earliest scheduled status change strictly after (currentYear, currentMonth1Based), or null.
  */
 function getNextScheduledStatusChange(member, currentYear, currentMonth1Based) {
@@ -175,13 +303,17 @@ function getNextScheduledStatusChange(member, currentYear, currentMonth1Based) {
 
 module.exports = {
   TRACKED_MEMBER_STATUSES,
+  SPECIAL_MEMBER_STATUSES,
   IMMEDIATE_STATUSES,
   parseYearMonthString,
   getCurrentYearMonth,
   getDefaultEffectiveYearMonthForStatus,
   normalizeStatusHistory,
+  compactStatusHistory,
   getStatusForMonth,
   getStatusForDate,
   upsertStatusHistoryEntry,
+  setStatusForYear,
+  clearStatusForYear,
   getNextScheduledStatusChange,
 };

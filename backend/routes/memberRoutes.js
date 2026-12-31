@@ -42,6 +42,10 @@ const {
   getMembersWithSiblings,
   searchMemberDirectory,
   updateOpening2024Balance,
+  getSpecialStatusesByYear,
+  assignSpecialStatusForYear,
+  removeSpecialStatusForYear,
+  copySpecialStatusesFromPreviousYear,
 } = require("../controllers/memberController");
 const authMiddleware = require("../middleware/authMiddleware");
 
@@ -147,5 +151,35 @@ router.get("/getAllMembersDue", authMiddleware(["vice-secretary", "treasurer", "
 router.get("/withSiblings", authMiddleware(), getMembersWithSiblings);
 // non-sensitive member & dependent directory search (available to all logged-in members)
 router.get("/directory", authMiddleware(), searchMemberDirectory);
+
+// year-based special member status management
+router.get(
+  "/special-statuses",
+  authMiddleware([
+    "secretary",
+    "chairman",
+    "super-admin",
+    "auditor",
+    "vice-chairman",
+    "vice-secretary",
+    "treasurer",
+  ]),
+  getSpecialStatusesByYear
+);
+router.post(
+  "/special-statuses/assign",
+  authMiddleware(["secretary"]),
+  assignSpecialStatusForYear
+);
+router.post(
+  "/special-statuses/remove",
+  authMiddleware(["secretary"]),
+  removeSpecialStatusForYear
+);
+router.post(
+  "/special-statuses/copy-previous",
+  authMiddleware(["secretary"]),
+  copySpecialStatusesFromPreviousYear
+);
 
 module.exports = router;

@@ -22,11 +22,13 @@ import {
   Edit as EditIcon,
   SwapHoriz as SwapHorizIcon,
   HowToReg as HowToRegIcon,
+  Star as StarIcon,
 } from "@mui/icons-material"
 
 const MEMBERSHIP_EDIT_MOBILE_ITEMS = [
   { label: "සාමාජිකයෙකු ඇතුලත් කිරීම", path: "/member/add-member", icon: <PersonAddIcon /> },
   { label: "සාමාජික තොරතුරු යාවත්කාලීන කිරීම", path: "/member/update-member", icon: <EditIcon /> },
+  { label: "විශේෂ සාමාජික තත්ත්ව කළමනාකරණය", path: "/member/special-status-management", icon: <StarIcon /> },
   { label: "යැපෙන්නෙකු වෙත සාමාජිකත්වය මාරු කිරීම", path: "/member/transfer-membership", icon: <SwapHorizIcon /> },
   { label: "නාමික සාමාජිකත්වය නම් කිරීම", path: "/member/nominal-membership", icon: <HowToRegIcon /> },
 ]

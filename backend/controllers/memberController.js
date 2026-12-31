@@ -45,10 +45,13 @@ const {
 } = require("../utils/siblingsHelper");
 const {
   TRACKED_MEMBER_STATUSES,
+  SPECIAL_MEMBER_STATUSES,
   normalizeStatusHistory,
   getStatusForMonth,
   getStatusForDate,
   upsertStatusHistoryEntry,
+  setStatusForYear,
+  clearStatusForYear,
   getNextScheduledStatusChange,
   getDefaultEffectiveYearMonthForStatus,
 } = require("../utils/statusHelper");
@@ -5481,5 +5484,525 @@ exports.updateOpening2024Balance = async (req, res) => {
   } catch (error) {
     console.error("Error updating 2024 starting balance:", error);
     return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+// --- Year-based Special Member Status Management ---
+
+function buildActiveMemberFilter(continuingMemberIds = []) {
+  return {
+    $and: [
+      {
+        $or: [
+          { deactivated_at: { $exists: false } },
+          { deactivated_at: null },
+          { deactivated_at: { $type: "string" } },
+        ],
+      },
+      {
+        $or: [
+          { dateOfDeath: { $exists: false } },
+          { dateOfDeath: null },
+          { member_id: { $in: continuingMemberIds } },
+        ],
+      },
+    ],
+  };
+}
+
+function isMemberActiveDoc(member, continuingSet) {
+  if (!member) return false;
+  const isDeactivated =
+    member.deactivated_at !== undefined &&
+    member.deactivated_at !== null &&
+    typeof member.deactivated_at !== "string";
+  if (isDeactivated) return false;
+  if (member.dateOfDeath && !continuingSet.has(member.member_id)) {
+    return false;
+  }
+  return true;
+}
+
+const HISTORY_SPECIAL_STATUSES = ["free", "attendance-free", "funeral-free"];
+
+function resolveMemberSpecialStatusForYear(member, year, now = new Date()) {
+  const targetYear = Number(year);
+  if (Array.isArray(member.paidFreeYears) && member.paidFreeYears.length > 0) {
+    const entry = member.paidFreeYears.find((e) => Number(e.year) === targetYear);
+    if (entry) {
+      return { status: "paid-free", paidFreeAmount: Number(entry.amount || 0) };
+    }
+  } else if (member.status === "paid-free" && targetYear === now.getFullYear()) {
+    return { status: "paid-free", paidFreeAmount: null };
+  }
+
+  const checkMonth = targetYear === now.getFullYear() ? now.getMonth() + 1 : 12;
+  const eff = getStatusForMonth(member, targetYear, checkMonth);
+  if (HISTORY_SPECIAL_STATUSES.includes(eff)) {
+    return { status: eff, paidFreeAmount: null };
+  }
+  if (eff === "suspended" || eff === "canceled") {
+    return { status: eff, paidFreeAmount: null };
+  }
+  return { status: "regular", paidFreeAmount: null };
+}
+
+function computeCurrentScalarStatus(memberLike, now = new Date()) {
+  const currYear = now.getFullYear();
+  const trackedNow = getStatusForDate(memberLike, now);
+  const safeTracked = TRACKED_MEMBER_STATUSES.includes(trackedNow)
+    ? trackedNow
+    : "regular";
+  const isPaidFreeNow =
+    Array.isArray(memberLike.paidFreeYears) &&
+    memberLike.paidFreeYears.some((e) => Number(e.year) === currYear);
+  if (isPaidFreeNow && safeTracked === "regular") {
+    return "paid-free";
+  }
+  return safeTracked;
+}
+
+function applySpecialStatusMutationForMember(
+  member,
+  year,
+  targetStatus,
+  paidFreeAmount,
+  defaultPaidFreeFee,
+  removeStatus = null,
+  now = new Date()
+) {
+  const targetYear = Number(year);
+  let nextStatusHistory = normalizeStatusHistory(member.statusHistory);
+  let nextPaidFreeYears = normalizePaidFreeYears(
+    member.paidFreeYears || [],
+    defaultPaidFreeFee
+  );
+
+  if (targetStatus === "paid-free") {
+    const amount =
+      Number.isFinite(Number(paidFreeAmount)) && Number(paidFreeAmount) >= 0
+        ? Number(paidFreeAmount)
+        : defaultPaidFreeFee;
+    nextPaidFreeYears = normalizePaidFreeYears(
+      [
+        ...nextPaidFreeYears.filter((e) => Number(e.year) !== targetYear),
+        { year: targetYear, amount, recordedDate: now },
+      ],
+      defaultPaidFreeFee
+    );
+
+    const checkMonth = targetYear === now.getFullYear() ? now.getMonth() + 1 : 12;
+    const eff = getStatusForMonth(member, targetYear, checkMonth);
+    const hasYearSpecialEntry = nextStatusHistory.some(
+      (e) =>
+        Number(e.effectiveYear) === targetYear &&
+        HISTORY_SPECIAL_STATUSES.includes(e.status)
+    );
+    if (HISTORY_SPECIAL_STATUSES.includes(eff) || hasYearSpecialEntry) {
+      nextStatusHistory = clearStatusForYear(member, targetYear, { changedAt: now });
+    }
+  } else if (HISTORY_SPECIAL_STATUSES.includes(targetStatus)) {
+    nextStatusHistory = setStatusForYear(member, targetYear, targetStatus, {
+      changedAt: now,
+    });
+    nextPaidFreeYears = nextPaidFreeYears.filter(
+      (e) => Number(e.year) !== targetYear
+    );
+  } else if (targetStatus === "regular") {
+    if (removeStatus === "paid-free") {
+      nextPaidFreeYears = nextPaidFreeYears.filter(
+        (e) => Number(e.year) !== targetYear
+      );
+    } else {
+      nextStatusHistory = clearStatusForYear(member, targetYear, {
+        changedAt: now,
+      });
+    }
+  }
+
+  const nextStatus = computeCurrentScalarStatus(
+    {
+      status: member.status,
+      statusHistory: nextStatusHistory,
+      paidFreeYears: nextPaidFreeYears,
+    },
+    now
+  );
+
+  return {
+    status: nextStatus,
+    statusHistory: nextStatusHistory,
+    paidFreeYears: nextPaidFreeYears,
+  };
+}
+
+function parseUniquePositiveMemberIds(rawIds) {
+  if (!Array.isArray(rawIds)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const val of rawIds) {
+    const n = parseInt(val, 10);
+    if (Number.isInteger(n) && n > 0 && !seen.has(n)) {
+      seen.add(n);
+      result.push(n);
+    }
+  }
+  return result;
+}
+
+exports.getSpecialStatusesByYear = async (req, res) => {
+  try {
+    const now = new Date();
+    const rawYear = req.query.year;
+    const year = rawYear !== undefined ? parseInt(rawYear, 10) : now.getFullYear();
+    if (!Number.isInteger(year) || year < 2024 || year > 2100) {
+      return res.status(400).json({ error: "Invalid year (must be between 2024 and 2100)" });
+    }
+
+    const [continuingMemberIds, paidFreeAnnualFee] = await Promise.all([
+      getDeceasedMembersWithLivingDependents(),
+      getPaidFreeAnnualFee(),
+    ]);
+
+    const allActiveDocs = await Member.find(buildActiveMemberFilter(continuingMemberIds))
+      .select("member_id name area status statusHistory paidFreeYears")
+      .sort({ member_id: 1 })
+      .lean();
+
+    const free = [];
+    const paidFree = [];
+    const attendanceFree = [];
+    const funeralFree = [];
+    const activeMembers = [];
+
+    for (const m of allActiveDocs) {
+      const resolved = resolveMemberSpecialStatusForYear(m, year, now);
+      activeMembers.push({
+        member_id: m.member_id,
+        name: m.name || "",
+        area: m.area || "",
+        yearStatus: resolved.status,
+        paidFreeAmount: resolved.paidFreeAmount,
+      });
+
+      const row = {
+        member_id: m.member_id,
+        name: m.name || "",
+        area: m.area || "",
+        status: resolved.status,
+        paidFreeAmount: resolved.paidFreeAmount,
+      };
+
+      if (resolved.status === "free") free.push(row);
+      else if (resolved.status === "paid-free") paidFree.push(row);
+      else if (resolved.status === "attendance-free") attendanceFree.push(row);
+      else if (resolved.status === "funeral-free") funeralFree.push(row);
+    }
+
+    const totalSpecial =
+      free.length + paidFree.length + attendanceFree.length + funeralFree.length;
+
+    return res.status(200).json({
+      success: true,
+      year,
+      paidFreeAnnualFee,
+      counts: {
+        free: free.length,
+        paidFree: paidFree.length,
+        attendanceFree: attendanceFree.length,
+        funeralFree: funeralFree.length,
+        totalSpecial,
+        totalActive: allActiveDocs.length,
+      },
+      free,
+      paidFree,
+      attendanceFree,
+      funeralFree,
+      activeMembers,
+    });
+  } catch (error) {
+    console.error("Error fetching special statuses by year:", error);
+    return res.status(500).json({ error: "Error fetching special statuses" });
+  }
+};
+
+exports.assignSpecialStatusForYear = async (req, res) => {
+  try {
+    const now = new Date();
+    const year = parseInt(req.body?.year, 10);
+    const status = String(req.body?.status || "").trim();
+    const memberIds = parseUniquePositiveMemberIds(req.body?.memberIds);
+
+    if (!Number.isInteger(year) || year < 2024 || year > 2100) {
+      return res.status(400).json({ error: "Invalid year (must be between 2024 and 2100)" });
+    }
+    if (!SPECIAL_MEMBER_STATUSES.includes(status)) {
+      return res.status(400).json({ error: "Invalid special member status" });
+    }
+    if (memberIds.length === 0) {
+      return res.status(400).json({ error: "Please provide at least one valid member ID" });
+    }
+
+    const defaultPaidFreeFee = await getPaidFreeAnnualFee();
+    let effectiveAmount = defaultPaidFreeFee;
+    if (status === "paid-free" && req.body?.paidFreeAmount !== undefined && req.body?.paidFreeAmount !== "") {
+      const parsedAmt = Number(req.body.paidFreeAmount);
+      if (!Number.isFinite(parsedAmt) || parsedAmt < 0) {
+        return res.status(400).json({ error: "Invalid paid-free fee amount" });
+      }
+      effectiveAmount = parsedAmt;
+    }
+
+    const [docs, continuingMemberIds] = await Promise.all([
+      Member.find({ member_id: { $in: memberIds } })
+        .select("_id member_id name area status statusHistory paidFreeYears deactivated_at dateOfDeath")
+        .lean(),
+      getDeceasedMembersWithLivingDependents(),
+    ]);
+
+    const continuingSet = new Set(continuingMemberIds);
+    const byId = new Map(docs.map((d) => [d.member_id, d]));
+
+    const updatedMembers = [];
+    const alreadyInStatusIds = [];
+    const movedFromOtherStatus = [];
+    const notFoundIds = [];
+    const inactiveIds = [];
+    const bulkOps = [];
+
+    for (const id of memberIds) {
+      const m = byId.get(id);
+      if (!m) {
+        notFoundIds.push(id);
+        continue;
+      }
+      if (!isMemberActiveDoc(m, continuingSet)) {
+        inactiveIds.push(id);
+        continue;
+      }
+      const prev = resolveMemberSpecialStatusForYear(m, year, now);
+      if (prev.status === "suspended" || prev.status === "canceled") {
+        inactiveIds.push(id);
+        continue;
+      }
+      if (
+        prev.status === status &&
+        (status !== "paid-free" ||
+          (prev.paidFreeAmount !== null &&
+            Number(prev.paidFreeAmount) === Number(effectiveAmount)))
+      ) {
+        alreadyInStatusIds.push(id);
+        continue;
+      }
+
+      const mutation = applySpecialStatusMutationForMember(
+        m,
+        year,
+        status,
+        effectiveAmount,
+        defaultPaidFreeFee,
+        null,
+        now
+      );
+      bulkOps.push({
+        updateOne: {
+          filter: { _id: m._id },
+          update: {
+            $set: {
+              status: mutation.status,
+              statusHistory: mutation.statusHistory,
+              paidFreeYears: mutation.paidFreeYears,
+            },
+          },
+        },
+      });
+
+      updatedMembers.push({
+        member_id: m.member_id,
+        name: m.name || "",
+        previousStatus: prev.status,
+      });
+      if (prev.status !== "regular" && prev.status !== status) {
+        movedFromOtherStatus.push({
+          member_id: m.member_id,
+          name: m.name || "",
+          fromStatus: prev.status,
+        });
+      }
+    }
+
+    if (bulkOps.length > 0) {
+      await Member.bulkWrite(bulkOps);
+    }
+
+    return res.status(200).json({
+      success: true,
+      year,
+      status,
+      updatedCount: updatedMembers.length,
+      updatedMembers,
+      alreadyInStatusIds,
+      movedFromOtherStatus,
+      notFoundIds,
+      inactiveIds,
+    });
+  } catch (error) {
+    console.error("Error assigning special status for year:", error);
+    return res.status(500).json({ error: "Error assigning special status" });
+  }
+};
+
+exports.removeSpecialStatusForYear = async (req, res) => {
+  try {
+    const now = new Date();
+    const year = parseInt(req.body?.year, 10);
+    const status = String(req.body?.status || "").trim();
+    const memberIds = parseUniquePositiveMemberIds(req.body?.memberIds);
+
+    if (!Number.isInteger(year) || year < 2024 || year > 2100) {
+      return res.status(400).json({ error: "Invalid year (must be between 2024 and 2100)" });
+    }
+    if (!SPECIAL_MEMBER_STATUSES.includes(status)) {
+      return res.status(400).json({ error: "Invalid special member status" });
+    }
+    if (memberIds.length === 0) {
+      return res.status(400).json({ error: "Please provide at least one valid member ID" });
+    }
+
+    const defaultPaidFreeFee = await getPaidFreeAnnualFee();
+    const docs = await Member.find({ member_id: { $in: memberIds } })
+      .select("_id member_id name status statusHistory paidFreeYears")
+      .lean();
+
+    const removedIds = [];
+    const bulkOps = [];
+    for (const m of docs) {
+      const mutation = applySpecialStatusMutationForMember(
+        m,
+        year,
+        "regular",
+        null,
+        defaultPaidFreeFee,
+        status,
+        now
+      );
+      bulkOps.push({
+        updateOne: {
+          filter: { _id: m._id },
+          update: {
+            $set: {
+              status: mutation.status,
+              statusHistory: mutation.statusHistory,
+              paidFreeYears: mutation.paidFreeYears,
+            },
+          },
+        },
+      });
+      removedIds.push(m.member_id);
+    }
+
+    if (bulkOps.length > 0) {
+      await Member.bulkWrite(bulkOps);
+    }
+
+    return res.status(200).json({
+      success: true,
+      year,
+      status,
+      removedCount: removedIds.length,
+      removedIds,
+    });
+  } catch (error) {
+    console.error("Error removing special status for year:", error);
+    return res.status(500).json({ error: "Error removing special status" });
+  }
+};
+
+exports.copySpecialStatusesFromPreviousYear = async (req, res) => {
+  try {
+    const now = new Date();
+    const targetYear = parseInt(req.body?.targetYear, 10);
+    if (!Number.isInteger(targetYear) || targetYear < 2025 || targetYear > 2100) {
+      return res.status(400).json({ error: "Invalid target year (must be between 2025 and 2100)" });
+    }
+
+    const rawStatuses = Array.isArray(req.body?.statuses)
+      ? req.body.statuses.filter((s) => SPECIAL_MEMBER_STATUSES.includes(s))
+      : [];
+    const statusesToCopy =
+      rawStatuses.length > 0 ? rawStatuses : SPECIAL_MEMBER_STATUSES;
+
+    const [continuingMemberIds, defaultPaidFreeFee] = await Promise.all([
+      getDeceasedMembersWithLivingDependents(),
+      getPaidFreeAnnualFee(),
+    ]);
+
+    const activeDocs = await Member.find(buildActiveMemberFilter(continuingMemberIds))
+      .select("_id member_id name status statusHistory paidFreeYears")
+      .lean();
+
+    const sourceYear = targetYear - 1;
+    let copiedCount = 0;
+    let skippedCount = 0;
+    const bulkOps = [];
+    const byStatus = {
+      free: 0,
+      "paid-free": 0,
+      "attendance-free": 0,
+      "funeral-free": 0,
+    };
+
+    for (const m of activeDocs) {
+      const prev = resolveMemberSpecialStatusForYear(m, sourceYear, now);
+      if (!statusesToCopy.includes(prev.status)) {
+        continue;
+      }
+
+      const curr = resolveMemberSpecialStatusForYear(m, targetYear, now);
+      if (curr.status !== "regular") {
+        skippedCount += 1;
+        continue;
+      }
+
+      const mutation = applySpecialStatusMutationForMember(
+        m,
+        targetYear,
+        prev.status,
+        prev.status === "paid-free" ? defaultPaidFreeFee : null,
+        defaultPaidFreeFee,
+        null,
+        now
+      );
+      bulkOps.push({
+        updateOne: {
+          filter: { _id: m._id },
+          update: {
+            $set: {
+              status: mutation.status,
+              statusHistory: mutation.statusHistory,
+              paidFreeYears: mutation.paidFreeYears,
+            },
+          },
+        },
+      });
+      copiedCount += 1;
+      byStatus[prev.status] = (byStatus[prev.status] || 0) + 1;
+    }
+
+    if (bulkOps.length > 0) {
+      await Member.bulkWrite(bulkOps);
+    }
+
+    return res.status(200).json({
+      success: true,
+      sourceYear,
+      targetYear,
+      copiedCount,
+      skippedCount,
+      byStatus,
+    });
+  } catch (error) {
+    console.error("Error copying special statuses from previous year:", error);
+    return res.status(500).json({ error: "Error copying special statuses" });
   }
 };

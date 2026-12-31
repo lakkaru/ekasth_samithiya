@@ -80,6 +80,7 @@ const menuPaperSx = {
 const MEMBERSHIP_EDIT_ITEMS = [
   { label: "සාමාජිකයෙකු ඇතුලත් කිරීම", path: "/member/add-member" },
   { label: "සාමාජික තොරතුරු යාවත්කාලීන කිරීම", path: "/member/update-member" },
+  { label: "විශේෂ සාමාජික තත්ත්ව කළමනාකරණය", path: "/member/special-status-management" },
   { label: "යැපෙන්නෙකු වෙත සාමාජිකත්වය මාරු කිරීම", path: "/member/transfer-membership" },
   { label: "නාමික සාමාජිකත්වය නම් කිරීම", path: "/member/nominal-membership" },
 ]
