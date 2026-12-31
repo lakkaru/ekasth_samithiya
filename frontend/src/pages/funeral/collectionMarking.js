@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useRef } from "react"
 import {
   Container,
   Typography,
@@ -15,7 +15,6 @@ import {
   InputLabel,
   Select,
   MenuItem,
-  Grid,
   Divider,
   Alert,
   CircularProgress,
@@ -34,21 +33,18 @@ import api from "../../utils/api"
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
-// Page sizing constants (mm)
-const A4_WIDTH_MM = 240
-const A4_HEIGHT_MM = 350
-const LEFT_MARGIN_MM = 25
-// Use very small top padding for print (1mm top + 6mm bottom)
-const TOP_BOTTOM_PADDING_MM = 7 // 1mm top + 6mm bottom
-// Reduce header reserve so the heading sits much closer to the top of the physical page
-const HEADER_RESERVE_MM = 12
-// Reserve exact footer height to guarantee footer area is always visible
-const FOOTER_RESERVE_MM = 20
-// Extra safety buffer to ensure the table never reaches the footer due to rounding
-let FOOTER_BUFFER_MM = 20
-const TABLE_HEAD_MM = 8
-// small extra reduction to printed font to help fit more rows
-let SMALL_FONT_REDUCTION_MM = 0.2
+// True A4 portrait sizing constants (mm)
+const A4_WIDTH_MM = 210
+const A4_HEIGHT_MM = 297
+const TOP_MARGIN_MM = 8
+const RIGHT_MARGIN_MM = 14
+const BOTTOM_MARGIN_MM = 10
+const LEFT_MARGIN_MM = 18
+const HEADER_RESERVE_MM = 31
+const FOOTER_RESERVE_MM = 15
+const FOOTER_BUFFER_MM = 4
+const TABLE_HEAD_MM = 7.5
+const TOTAL_ROW_MM = 8.5
 
 export default function CollectionMarking() {
   const [members, setMembers] = useState([])
@@ -59,6 +55,7 @@ export default function CollectionMarking() {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
 
   const [collectionData, setCollectionData] = useState({})
+  const fetchReqIdRef = useRef(0)
 
   const [rowHeightMm, setRowHeightMm] = useState(9)
   const [printFontSizeMm, setPrintFontSizeMm] = useState(3.5)
@@ -78,11 +75,22 @@ export default function CollectionMarking() {
     }
   }
 
-  const fetchMembersForMarking = async () => {
-    if (!selectedArea) { setError("කරුණාකර ප්‍රදේශය තෝරන්න"); return }
-    setLoading(true); setError("")
+  const fetchMembersForMarking = async (areaOverride) => {
+    const areaToFetch = typeof areaOverride === "string" ? areaOverride : selectedArea
+    if (!areaToFetch) {
+      setMembers([])
+      setCollectionData({})
+      setError("කරුණාකර ප්‍රදේශය තෝරන්න")
+      return
+    }
+    const reqId = ++fetchReqIdRef.current
+    setMembers([])
+    setCollectionData({})
+    setError("")
+    setLoading(true)
     try {
-      const res = await api.get(`${baseUrl}/member/forCollectionMarking?area=${encodeURIComponent(selectedArea)}`)
+      const res = await api.get(`${baseUrl}/member/forCollectionMarking?area=${encodeURIComponent(areaToFetch)}`)
+      if (reqId !== fetchReqIdRef.current) return
       if (res.data.success) {
         setMembers(res.data.members)
         const initial = {}
@@ -90,8 +98,11 @@ export default function CollectionMarking() {
         setCollectionData(initial)
       } else setError("සාමාජිකයින් ලබා ගැනීමේදී දෝෂයක් සිදුවිය")
     } catch (err) {
+      if (reqId !== fetchReqIdRef.current) return
       console.error(err); setError("සාමාජිකයින් ලබා ගැනීමේදී දෝෂයක් සිදුවිය")
-    } finally { setLoading(false) }
+    } finally {
+      if (reqId === fetchReqIdRef.current) setLoading(false)
+    }
   }
 
   const handlePrint = () => window.print()
@@ -102,39 +113,36 @@ export default function CollectionMarking() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedArea])
 
-  // sizing for print, compute rowsPerPage, rowHeightMm, and font size
+  // sizing for print: compute rowsPerPage, rowHeightMm, and readable font size for true A4
   useEffect(() => {
     const calc = () => {
       try {
-        // compute safe area for table rows, subtracting footer reserve and a small buffer
-        const safeTableHeight = Math.max(0, A4_HEIGHT_MM - TOP_BOTTOM_PADDING_MM - HEADER_RESERVE_MM - FOOTER_RESERVE_MM - FOOTER_BUFFER_MM)
-        const usableForRows = Math.max(0, safeTableHeight - TABLE_HEAD_MM)
+        const usableForRows = Math.max(
+          0,
+          A4_HEIGHT_MM -
+            TOP_MARGIN_MM -
+            BOTTOM_MARGIN_MM -
+            HEADER_RESERVE_MM -
+            FOOTER_RESERVE_MM -
+            FOOTER_BUFFER_MM -
+            TABLE_HEAD_MM -
+            TOTAL_ROW_MM
+        )
+        const minRowMm = 4.8
+        const maxRowMm = 9.0
+        const maxRowsPerPage = Math.max(1, Math.floor(usableForRows / minRowMm))
         const count = Math.max(1, members.length)
-        // determine how many rows fit in the usable area (avoid oversize rows that push past footer)
-  const maxRowsIf6mm = Math.floor(usableForRows / 6) || 1
-  let targetRows = Math.min(count, Math.max(1, maxRowsIf6mm))
+        const targetRows = Math.min(count, maxRowsPerPage)
+        const rawRowHeight = usableForRows / targetRows
+        const finalRowHeight = Math.max(minRowMm, Math.min(maxRowMm, rawRowHeight))
+        const fontMm = Math.max(2.5, Math.min(3.1, finalRowHeight * 0.42))
 
-  // initial computed row height based on target rows
-  const computedRow = usableForRows / targetRows
-  // clamp to readable sizes (allow slightly smaller rows now)
-  const clampedRow = Math.max(3.2, Math.min(12, computedRow))
-
-  // now compute how many rows actually fit with the clamped row height
-  const rowsFit = Math.max(1, Math.floor(usableForRows / clampedRow))
-  // final rows per page should not exceed rowsFit
-  targetRows = Math.min(targetRows, rowsFit)
-
-  // final row height is usableForRows divided by the final rowsPerPage (safe, fits exactly)
-  const finalRowHeight = Math.max(1, usableForRows / targetRows)
-  const finalClampedRow = Math.max(3.0, Math.min(12, finalRowHeight))
-  // compute base font size from row height, then reduce by SMALL_FONT_REDUCTION_MM
-  const fontBase = Math.min(4.5, Math.max(1.8, finalClampedRow * 0.55))
-  const fontMm = Math.max(1.6, Math.min(4.5, fontBase - SMALL_FONT_REDUCTION_MM))
-
-  setRowHeightMm(finalClampedRow)
-  setPrintFontSizeMm(fontMm)
-  setRowsPerPage(targetRows)
-      } catch (err) { console.error('calc error', err) }
+        setRowHeightMm(finalRowHeight)
+        setPrintFontSizeMm(fontMm)
+        setRowsPerPage(maxRowsPerPage)
+      } catch (err) {
+        console.error('calc error', err)
+      }
     }
     calc()
     window.addEventListener('resize', calc)
@@ -160,7 +168,7 @@ export default function CollectionMarking() {
       <AuthComponent onAuthStateChange={handleAuthStateChange} />
 
       <Container maxWidth="lg" sx={{ mt: 3, mb: 4 }}>
-        <Box sx={{ '@media print': { display: 'none' } }}>
+        <Box className="no-print" sx={{ '@media print': { display: 'none' } }}>
 
           {/* Gradient Header */}
           <Paper
@@ -186,7 +194,7 @@ export default function CollectionMarking() {
                 </Typography>
               </Box>
             </Box>
-            {members.length > 0 && (
+            {!loading && members.length > 0 && (
               <Box sx={{ mt: 2, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                 <Chip
                   icon={<PeopleAltIcon />}
@@ -207,46 +215,39 @@ export default function CollectionMarking() {
             <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 2, color: '#667eea' }}>
               ප්‍රදේශය තෝරන්න
             </Typography>
-            <Grid container spacing={2} alignItems="center">
-              <Grid item xs={12} md={8}>
-                <FormControl fullWidth>
-                  <InputLabel>ප්‍රදේශය</InputLabel>
-                  <Select
-                    value={selectedArea}
-                    label="ප්‍රදේශය"
-                    onChange={e => setSelectedArea(e.target.value)}
-                    sx={{ borderRadius: 2, '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#667eea' } }}
-                  >
-                    {areas.map(a => <MenuItem key={a} value={a}>{a}</MenuItem>)}
-                  </Select>
-                </FormControl>
-              </Grid>
-              <Grid item xs={12} md={4}>
-                <Button
-                  fullWidth
-                  variant="contained"
-                  onClick={fetchMembersForMarking}
-                  disabled={!selectedArea || loading}
-                  sx={{
-                    height: 56,
-                    borderRadius: 2,
-                    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                    textTransform: 'none',
-                    fontWeight: 'bold',
-                    fontSize: '1rem',
-                    '&:hover': { background: 'linear-gradient(135deg, #5a6fd6 0%, #6a4293 100%)' },
-                  }}
-                >
-                  {loading ? <CircularProgress size={24} sx={{ color: 'white' }} /> : 'සාමාජිකයින් ලබා ගන්න'}
-                </Button>
-              </Grid>
-            </Grid>
+            <FormControl fullWidth>
+              <InputLabel>ප්‍රදේශය</InputLabel>
+              <Select
+                value={selectedArea}
+                label="ප්‍රදේශය"
+                onChange={e => {
+                  const nextArea = e.target.value
+                  setMembers([])
+                  setCollectionData({})
+                  setError("")
+                  setSelectedArea(nextArea)
+                }}
+                sx={{ borderRadius: 2, '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#667eea' } }}
+              >
+                {areas.map(a => <MenuItem key={a} value={a}>{a}</MenuItem>)}
+              </Select>
+            </FormControl>
           </Paper>
 
           {error && <Alert severity="error" sx={{ mb: 3, borderRadius: 2 }}>{error}</Alert>}
 
+          {/* Loading State */}
+          {loading && (
+            <Paper elevation={2} sx={{ p: 5, mb: 3, borderRadius: 2, textAlign: 'center' }}>
+              <CircularProgress sx={{ color: '#667eea', mb: 2 }} />
+              <Typography variant="body1" color="text.secondary">
+                {selectedArea} ප්‍රදේශයේ සාමාජිකයින් ලබා ගනිමින් පවතී...
+              </Typography>
+            </Paper>
+          )}
+
           {/* Members Table */}
-          {members.length > 0 && (
+          {!loading && members.length > 0 && (
             <Paper elevation={2} sx={{ borderRadius: 2, overflow: 'hidden', mb: 3 }}>
               <Box sx={{
                 px: 3, py: 2,
@@ -315,86 +316,265 @@ export default function CollectionMarking() {
         </Box>
 
         {/* Print pages */}
-        <Box sx={{ display: 'none', '@media print': { display: 'block' } }}>
+        <Box className="print-root" sx={{ display: 'none', '@media print': { display: 'block' } }}>
           {pages.map((pageMembers, pageIndex) => {
-            // compute safe table max height for this page in mm
-            const safeTableMaxHeight = Math.max(0, A4_HEIGHT_MM - TOP_BOTTOM_PADDING_MM - HEADER_RESERVE_MM - FOOTER_RESERVE_MM - FOOTER_BUFFER_MM)
+            const safeTableMaxHeight = Math.max(
+              0,
+              A4_HEIGHT_MM -
+                TOP_MARGIN_MM -
+                BOTTOM_MARGIN_MM -
+                HEADER_RESERVE_MM -
+                FOOTER_RESERVE_MM -
+                FOOTER_BUFFER_MM
+            )
+            const isLastPage = pageIndex === pages.length - 1
+            const cellFontSize = `${printFontSizeMm}mm`
+            const memberIdFontSize = `${Math.min(4.6, printFontSizeMm + 1.0)}mm`
             return (
-            <Box key={pageIndex} className='print-page' sx={{ width: `${A4_WIDTH_MM}mm`, height: `${A4_HEIGHT_MM}mm`, boxSizing: 'border-box', padding: `0mm 0mm 0mm ${LEFT_MARGIN_MM}mm`, pageBreakAfter: 'always', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-              <Box sx={{ textAlign: 'center', mb: '1mm' }}>
-                <Typography sx={{ fontWeight: 'bold', fontSize: `${printFontSizeMm + 1}mm` }}>විල්බාගෙදර එක්සත් අවමංගල්‍යාධාර සමිතිය</Typography>
-                <Typography sx={{ fontSize: `${printFontSizeMm}mm`, mb: 0.5 }}>අතිරේක ආධාර</Typography>
-                <Divider sx={{ my: 1 }} />
-
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
-                  <Box sx={{ flex: 1, pr: '6mm' }}>
-                    <Typography sx={{ fontSize: `${Math.max(10, printFontSizeMm * 4)}px`, mb: 0.5, textAlign: 'left' }}>
-                      <strong>සාමාජික අංකය:</strong> __________________
-                    </Typography>
-                    <Typography sx={{ fontSize: `${Math.max(10, printFontSizeMm * 4)}px`, textAlign: 'left' }}>
-                      <strong>මියගිය පුද්ගලයාගේ නම:</strong> ______________________________________
+              <Box
+                key={pageIndex}
+                className="print-page"
+                sx={{
+                  width: `${A4_WIDTH_MM}mm`,
+                  height: `${A4_HEIGHT_MM}mm`,
+                  boxSizing: 'border-box',
+                  padding: `${TOP_MARGIN_MM}mm ${RIGHT_MARGIN_MM}mm ${BOTTOM_MARGIN_MM}mm ${LEFT_MARGIN_MM}mm`,
+                  pageBreakAfter: isLastPage ? 'auto' : 'always',
+                  breakAfter: isLastPage ? 'auto' : 'page',
+                  overflow: 'hidden',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  bgcolor: '#fff',
+                  color: '#000',
+                }}
+              >
+                {/* Header */}
+                <Box sx={{ width: '100%', mb: '3mm', flex: '0 0 auto' }}>
+                  <Box sx={{ textAlign: 'center', mb: '1mm' }}>
+                    <Typography sx={{ fontWeight: 'bold', fontSize: `${Math.min(5.0, printFontSizeMm + 1.2)}mm`, lineHeight: 1.2, whiteSpace: 'nowrap' }}>
+                      විල්බාගෙදර එක්සත් අවමංගල්‍යාධාර සමිතිය{' '}
+                      <Box component="span" sx={{ fontWeight: 500, fontSize: `${printFontSizeMm + 0.5}mm` }}>
+                        - අතිරේක ආධාර
+                      </Box>
                     </Typography>
                   </Box>
-                  <Box sx={{ textAlign: 'right' }}>
-                    <Typography sx={{ fontSize: `${Math.max(10, printFontSizeMm * 4)}px`, mb: 0.5 }}>
-                      <strong>ප්‍රදේශය:</strong> {selectedArea}
-                    </Typography>
-                    <Typography sx={{ fontSize: `${Math.max(10, printFontSizeMm * 4)}px` }}>
-                      <strong>දිනය:</strong> ____________________
-                    </Typography>
+
+                  <Divider sx={{ borderColor: '#000', mb: '2.5mm' }} />
+
+                  <Box
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: '1.35fr 1fr',
+                      columnGap: '8mm',
+                      rowGap: '2mm',
+                      width: '100%',
+                      fontSize: cellFontSize,
+                    }}
+                  >
+                    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: '1.5mm', minWidth: 0 }}>
+                      <Box component="span" sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                        සාමාජික අංකය:
+                      </Box>
+                      <Box sx={{ flex: 1, borderBottom: '1px solid #000', minHeight: '4mm' }} />
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: '1.5mm', justifyContent: 'flex-end', minWidth: 0 }}>
+                      <Box component="span" sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                        ප්‍රදේශය:
+                      </Box>
+                      <Box component="span" sx={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {selectedArea}
+                      </Box>
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: '1.5mm', minWidth: 0 }}>
+                      <Box component="span" sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                        මියගිය පුද්ගලයාගේ නම:
+                      </Box>
+                      <Box sx={{ flex: 1, borderBottom: '1px solid #000', minHeight: '4mm' }} />
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: '1.5mm', minWidth: 0 }}>
+                      <Box component="span" sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                        දිනය:
+                      </Box>
+                      <Box sx={{ flex: 1, borderBottom: '1px solid #000', minHeight: '4mm' }} />
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: '1.5mm', minWidth: 0 }}>
+                      <Box component="span" sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                        පොල් ගෙඩියක මිල: රු.
+                      </Box>
+                      <Box sx={{ flex: 1, borderBottom: '1px solid #000', minHeight: '4mm' }} />
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', minWidth: 0 }}>
+                      {pages.length > 1 && (
+                        <Box component="span" sx={{ fontSize: `${Math.max(2.6, printFontSizeMm - 0.3)}mm` }}>
+                          පිටුව {pageIndex + 1} / {pages.length}
+                        </Box>
+                      )}
+                    </Box>
                   </Box>
                 </Box>
-              </Box>
 
-              <TableContainer sx={{ maxHeight: `${safeTableMaxHeight}mm`, overflow: 'hidden', boxSizing: 'border-box', flex: '1 1 auto' }}>
-                <Table size='small' sx={{ border: '1px solid black', tableLayout: 'fixed', fontSize: `${Math.max(1.8, printFontSizeMm - SMALL_FONT_REDUCTION_MM)}mm` }}>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell sx={{ border: '1px solid black', textAlign: 'center', fontWeight: 'bold', width: '8%' }}>අංකය</TableCell>
-                      <TableCell sx={{ border: '1px solid black', textAlign: 'center', fontWeight: 'bold', width: '18%' }}>සා. අංකය</TableCell>
-                      <TableCell className='name-col' sx={{ border: '1px solid black', textAlign: 'center', fontWeight: 'bold', width: '48%' }}>නම</TableCell>
-                      <TableCell sx={{ border: '1px solid black', textAlign: 'center', fontWeight: 'bold', width: '12%' }}>මුදල</TableCell>
-                      <TableCell sx={{ border: '1px solid black', textAlign: 'center', fontWeight: 'bold', width: '14%' }}>පොල්</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {pageMembers.map((m, i) => (
-                      <TableRow key={m._id} sx={{ height: `${rowHeightMm}mm` }}>
-                        <TableCell sx={{ border: '1px solid black', textAlign: 'center', padding: '0.8mm 1mm', fontSize: `${Math.max(1.6, printFontSizeMm - SMALL_FONT_REDUCTION_MM)}mm` }}>{pageIndex * rowsPerPage + i + 1}</TableCell>
-                        <TableCell sx={{ border: '1px solid black', textAlign: 'center', padding: '0.8mm 1mm', fontSize: `${Math.max(1.6, printFontSizeMm - SMALL_FONT_REDUCTION_MM)}mm` }}>{m.member_id}</TableCell>
-                        <TableCell className='name-cell' sx={{ border: '1px solid black', textAlign: 'left', padding: '0.8mm 1mm', whiteSpace: 'normal', overflow: 'hidden', fontSize: `${Math.max(1.6, printFontSizeMm - SMALL_FONT_REDUCTION_MM)}mm` }}>{m.name}</TableCell>
-                        <TableCell sx={{ border: '1px solid black', textAlign: 'center', padding: '0.8mm 1mm', fontSize: `${Math.max(1.6, printFontSizeMm - SMALL_FONT_REDUCTION_MM)}mm` }}>{collectionData[m._id]?.money || ''}</TableCell>
-                        <TableCell sx={{ border: '1px solid black', textAlign: 'center', padding: '0.8mm 1mm', fontSize: `${Math.max(1.6, printFontSizeMm - SMALL_FONT_REDUCTION_MM)}mm` }}>{collectionData[m._id]?.coconut || ''}</TableCell>
+                {/* Table */}
+                <TableContainer
+                  sx={{
+                    width: '100%',
+                    maxHeight: `${safeTableMaxHeight}mm`,
+                    overflow: 'hidden',
+                    boxSizing: 'border-box',
+                    flex: '1 1 auto',
+                  }}
+                >
+                  <Table
+                    size="small"
+                    sx={{
+                      width: '100%',
+                      borderCollapse: 'collapse',
+                      tableLayout: 'fixed',
+                      border: '1px solid #000',
+                    }}
+                  >
+                    <TableHead>
+                      <TableRow sx={{ height: `${TABLE_HEAD_MM}mm`, backgroundColor: '#f5f5f5' }}>
+                        <TableCell sx={{ border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '8%', padding: '0.8mm 1mm', fontSize: cellFontSize }}>
+                          අංකය
+                        </TableCell>
+                        <TableCell sx={{ border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '14%', padding: '0.8mm 1mm', fontSize: cellFontSize }}>
+                          සා. අංකය
+                        </TableCell>
+                        <TableCell className="name-col" sx={{ border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '48%', padding: '0.8mm 1.5mm', fontSize: cellFontSize }}>
+                          නම
+                        </TableCell>
+                        <TableCell sx={{ border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '15%', padding: '0.8mm 1mm', fontSize: cellFontSize }}>
+                          මුදල
+                        </TableCell>
+                        <TableCell sx={{ border: '1px solid #000', textAlign: 'center', fontWeight: 'bold', width: '15%', padding: '0.8mm 1mm', fontSize: cellFontSize }}>
+                          පොල්
+                        </TableCell>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
+                    </TableHead>
+                    <TableBody>
+                      {pageMembers.map((m, i) => (
+                        <TableRow key={m._id} sx={{ height: `${rowHeightMm}mm` }}>
+                          <TableCell sx={{ border: '1px solid #000', textAlign: 'center', padding: '0.35mm 1mm', fontSize: cellFontSize, lineHeight: 1.15 }}>
+                            {pageIndex * rowsPerPage + i + 1}
+                          </TableCell>
+                          <TableCell sx={{ border: '1px solid #000', textAlign: 'center', padding: '0.35mm 1mm', fontSize: memberIdFontSize, fontWeight: 700, lineHeight: 1.1 }}>
+                            {m.member_id}
+                          </TableCell>
+                          <TableCell className="name-cell" sx={{ border: '1px solid #000', textAlign: 'left', padding: '0.35mm 1.5mm', whiteSpace: 'normal', overflowWrap: 'break-word', fontSize: cellFontSize, lineHeight: 1.15 }}>
+                            {m.name}
+                          </TableCell>
+                          <TableCell sx={{ border: '1px solid #000', textAlign: 'center', padding: '0.35mm 1mm', fontSize: cellFontSize, lineHeight: 1.15 }}>
+                            {collectionData[m._id]?.money || ''}
+                          </TableCell>
+                          <TableCell sx={{ border: '1px solid #000', textAlign: 'center', padding: '0.35mm 1mm', fontSize: cellFontSize, lineHeight: 1.15 }}>
+                            {collectionData[m._id]?.coconut || ''}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      <TableRow sx={{ height: `${TOTAL_ROW_MM}mm`, backgroundColor: '#f5f5f5' }}>
+                        <TableCell
+                          colSpan={3}
+                          sx={{
+                            border: '1px solid #000',
+                            textAlign: 'right',
+                            fontWeight: 'bold',
+                            padding: '0.8mm 3mm',
+                            fontSize: cellFontSize,
+                          }}
+                        >
+                          {pages.length > 1 && !isLastPage ? 'පිටු එකතුව' : 'මුළු එකතුව'}
+                        </TableCell>
+                        <TableCell sx={{ border: '1px solid #000', fontWeight: 'bold', padding: '0.8mm 1mm', fontSize: cellFontSize }} />
+                        <TableCell sx={{ border: '1px solid #000', fontWeight: 'bold', padding: '0.8mm 1mm', fontSize: cellFontSize }} />
+                      </TableRow>
+                    </TableBody>
+                  </Table>
+                </TableContainer>
 
-              <Box sx={{ mt: 'auto', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', minHeight: `${FOOTER_RESERVE_MM}mm`, flex: '0 0 auto' }}>
-                <Box sx={{ textAlign: 'left' }}>
-                  <Typography variant='body2' sx={{ fontSize: '12px' }}>_______________________________________________ <br /> එකතු කරන්නාගේ නම සහ අත්සන</Typography>
-                </Box>
-                <Box sx={{ textAlign: 'right' }}>
-                  <Typography variant='body2' sx={{ mb: 0.5 }}><strong>මුළු මුදල:</strong> ______________________</Typography>
-                  <Typography variant='body2'><strong>පොල් ගණන:</strong> ______________________</Typography>
+                {/* Footer */}
+                <Box
+                  sx={{
+                    mt: 'auto',
+                    pt: '4mm',
+                    display: 'flex',
+                    alignItems: 'baseline',
+                    gap: '10mm',
+                    width: '100%',
+                    minHeight: `${FOOTER_RESERVE_MM}mm`,
+                    flex: '0 0 auto',
+                    fontSize: cellFontSize,
+                  }}
+                >
+                  <Box sx={{ flex: 1.4, display: 'flex', alignItems: 'baseline', gap: '1.5mm', minWidth: 0 }}>
+                    <Box component="span" sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                      එකතු කළ සාමාජිකයාගේ නම:
+                    </Box>
+                    <Box sx={{ flex: 1, borderBottom: '1px solid #000', minHeight: '4mm' }} />
+                  </Box>
+                  <Box sx={{ flex: 1, display: 'flex', alignItems: 'baseline', gap: '1.5mm', minWidth: 0 }}>
+                    <Box component="span" sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                      අත්සන:
+                    </Box>
+                    <Box sx={{ flex: 1, borderBottom: '1px solid #000', minHeight: '4mm' }} />
+                  </Box>
                 </Box>
               </Box>
-            </Box>
-          )
+            )
           })}
         </Box>
 
-        <style jsx global>{`
+        <style>{`
           @media print {
-            body * { visibility: hidden }
-            .print-page, .print-page * { visibility: visible }
-            /* position absolute/top to reduce browser-imposed blank area above the page box */
-            .print-page { position: absolute; left: 0; top: 0 }
-            .print-page table { border-collapse: collapse }
-            .print-page th, .print-page td { padding: 2px 4px; border: 1px solid black }
-            .print-page .name-cell { white-space: normal }
-            @page { margin: 0; size: A4 portrait }
+            @page {
+              size: A4 portrait;
+              margin: 0;
+            }
+            html, body {
+              margin: 0 !important;
+              padding: 0 !important;
+              background: #fff !important;
+            }
+            body * {
+              visibility: hidden;
+            }
+            header, footer, .no-print {
+              display: none !important;
+            }
+            .print-root, .print-root * {
+              visibility: visible;
+            }
+            .print-root {
+              position: absolute;
+              left: 0;
+              top: 0;
+              width: ${A4_WIDTH_MM}mm;
+              margin: 0;
+              padding: 0;
+            }
+            .print-page {
+              box-sizing: border-box;
+              margin: 0;
+            }
+            .print-page table {
+              width: 100%;
+              border-collapse: collapse;
+            }
+            .print-page th, .print-page td {
+              border: 1px solid #000;
+              color: #000;
+            }
+            .print-page .name-cell {
+              white-space: normal;
+            }
+            .print-page tr {
+              page-break-inside: avoid;
+              break-inside: avoid;
+            }
           }
         `}</style>
       </Container>
