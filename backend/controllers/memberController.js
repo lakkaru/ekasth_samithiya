@@ -4907,7 +4907,7 @@ exports.getAllMembersDue = async (req, res) => {
         })
             .sort({ member_id: 1 })
             .populate('dependents', 'dateOfDeath')
-            .select('_id member_id name siblingsCount siblingsHistory due2023 fines status statusHistory paidFreeYears roles joined_date deactivated_at dateOfDeath nominalMember dependents meetingAbsents joiningFee')
+            .select('_id member_id name area address mobile siblingsCount siblingsHistory due2023 fines status statusHistory paidFreeYears roles joined_date deactivated_at dateOfDeath nominalMember dependents meetingAbsents joiningFee')
             .lean();
 
         const memberObjectIds = activeMembers.map((m) => m._id);
@@ -5160,6 +5160,9 @@ exports.getAllMembersDue = async (req, res) => {
                 member_id: member.member_id,
                 name: getDisplayMemberName(member, { withSuffix: true }),
                 originalName: member.name,
+                area: member.area || "",
+                address: member.address || "",
+                mobile: member.mobile || "",
                 isNominalMember: isNominalDisplayMember(member),
                 membershipDue: currentMembershipDue,
                 fineDue: currentFineDue,
@@ -5170,10 +5173,20 @@ exports.getAllMembersDue = async (req, res) => {
             };
         });
 
+        const arrearsMultiplier = Number(
+            membershipRuleSettings.suspendArrearsMonthlyMultiplier || 0
+        );
+        const currentAdminDoc = adminCtx.forYear(currentYear);
         res.status(200).json({
             success: true,
             members: membersWithDue,
             count: membersWithDue.length,
+            meta: {
+                arrearsMultiplier,
+                currentMonthlyRate: currentBaseMonthlyRate,
+                arrearsLimit: currentBaseMonthlyRate * arrearsMultiplier,
+                secretaryName: currentAdminDoc?.secretary?.name || "",
+            },
         });
     } catch (error) {
         console.error('Error fetching all members due:', error);
