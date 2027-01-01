@@ -40,10 +40,15 @@ const AuthComponent = loadable(() =>
 
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
-const hasArrearsLimitReason = (member) =>
-  (member?.membershipStanding?.reasons || []).some(
-    (r) => r.code === "arrears-limit"
-  )
+const hasArrearsLimitReason = (member) => {
+  const reasons = member?.membershipStanding?.reasons || []
+  if (
+    reasons.some((r) => r.code === "deactivated" || r.code === "manual-canceled")
+  ) {
+    return false
+  }
+  return reasons.some((r) => r.code === "arrears-limit")
+}
 
 const formatLkrPlain = (amount) =>
   `රු. ${Math.round(Math.abs(Number(amount || 0))).toLocaleString("en-US", {

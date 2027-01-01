@@ -768,6 +768,36 @@ const getMembershipRuleSettings = async () => {
   }
 };
 
+const parseValidDateValue = (val) => {
+  if (!val) return null;
+  if (typeof val === 'string') {
+    const trimmed = val.trim().toLowerCase();
+    if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return null;
+  }
+  const parsed = new Date(val);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const hasContinuingMembershipAfterDeath = (member) => {
+  if (!member) return false;
+  if (member.nominalMember?.name && String(member.nominalMember.name).trim()) {
+    return true;
+  }
+  const dependents = Array.isArray(member.dependents) ? member.dependents : [];
+  return dependents.some((dep) => {
+    if (!dep) return false;
+    const isPopulatedDoc =
+      typeof dep === 'object' &&
+      (Object.prototype.hasOwnProperty.call(dep, 'dateOfDeath') ||
+        Object.prototype.hasOwnProperty.call(dep, 'name') ||
+        Object.prototype.hasOwnProperty.call(dep, 'relationship'));
+    if (isPopulatedDoc) {
+      return !parseValidDateValue(dep.dateOfDeath);
+    }
+    return true;
+  });
+};
+
 // Evaluate live membership standing ('active' | 'suspended' | 'terminated') against
 // constitution rules without mutating persisted member.status.
 const evaluateMembershipStanding = ({
@@ -806,17 +836,24 @@ const evaluateMembershipStanding = ({
     nowDate.getFullYear(),
     nowDate.getMonth() + 1
   );
+  const deactivatedDate = parseValidDateValue(member.deactivated_at);
+  const deathDate = parseValidDateValue(member.dateOfDeath);
+  const isTerminatedByDeath =
+    Boolean(deathDate) && !hasContinuingMembershipAfterDeath(member);
+
   if (activeMemberStatus === 'canceled') {
     reasons.push({
       severity: 'terminated',
       code: 'manual-canceled',
       text: 'සාමාජිකත්වය අවලංගු කර ඇත',
     });
-  } else if (member.deactivated_at || member.dateOfDeath) {
+  } else if (deactivatedDate || isTerminatedByDeath) {
     reasons.push({
       severity: 'terminated',
       code: 'deactivated',
-      text: member.dateOfDeath ? 'සාමාජිකයා මියගොස් ඇත' : 'සාමාජිකත්වය අක්‍රීය / අහෝසි කර ඇත',
+      text: isTerminatedByDeath
+        ? 'සාමාජිකයා මියගොස් ඇත'
+        : 'සාමාජිකත්වය අක්‍රීය / අහෝසි කර ඇත',
     });
   } else if (activeMemberStatus === 'suspended') {
     reasons.push({
