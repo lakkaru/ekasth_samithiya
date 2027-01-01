@@ -239,7 +239,8 @@ export default function DueList({ location }) {
   const [previewMember, setPreviewMember] = useState(null)
   const [printMembers, setPrintMembers] = useState([])
 
-  const isSecretary = roles.includes("secretary")
+  const isSecretary = Array.isArray(roles) && roles.includes("secretary")
+  const showArrearsLettersMode = isSecretary && isArrearsLettersMode
   const resolvedSecretaryName = useMemo(
     () =>
       systemSecretaryName ||
@@ -716,8 +717,8 @@ export default function DueList({ location }) {
               gap: 1,
             }}
           >
-            {isArrearsLettersMode ? <MailOutlineIcon color="error" /> : <MoneyIcon />}
-            {isArrearsLettersMode
+            {showArrearsLettersMode ? <MailOutlineIcon color="error" /> : <MoneyIcon />}
+            {showArrearsLettersMode
               ? "හිඟ මුදල් දැනුම්දීම් ලිපි (සීමාව ඉක්මවූ සාමාජිකයින්)"
               : "සියලු සාමාජික හිඟ/ඉතිරි ලැයිස්තුව"}
           </Typography>
@@ -846,7 +847,7 @@ export default function DueList({ location }) {
 
           {/* Secretary Arrears Letter Toolbar */}
           {isSecretary &&
-            (standingFilter === "arrears-limit" || isArrearsLettersMode) && (
+            (standingFilter === "arrears-limit" || showArrearsLettersMode) && (
               <Paper
                 elevation={0}
                 sx={{
@@ -1027,7 +1028,7 @@ export default function DueList({ location }) {
 
       {/* Single Letter Preview Dialog */}
       <Dialog
-        open={Boolean(previewMember)}
+        open={isSecretary && Boolean(previewMember)}
         onClose={() => setPreviewMember(null)}
         maxWidth="md"
         fullWidth
@@ -1120,7 +1121,8 @@ export default function DueList({ location }) {
 
       {/* Print-only A4 Letters Container */}
       <Box className="print-letters-root">
-        {printMembers.map((m, idx) => (
+        {isSecretary &&
+          printMembers.map((m, idx) => (
           <Box
             key={m.member_id}
             className="letter-page"
