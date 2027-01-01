@@ -7,6 +7,7 @@ import {
   ExtraDonationSummaryPanel,
   computeRowAmounts,
 } from "../../components/funeral/ExtraDonationCollectionSection"
+import ExtraDonationCameraScannerModal from "../../components/funeral/ExtraDonationCameraScannerModal"
 import { groupByYear } from "../../utils/groupByYear"
 import {
   Alert,
@@ -122,6 +123,7 @@ export default function ExtraDue() {
   const [loadingCollection, setLoadingCollection] = useState(false)
   const [savingArea, setSavingArea] = useState(false)
   const [initialAreaSnapshot, setInitialAreaSnapshot] = useState("")
+  const [cameraScannerOpen, setCameraScannerOpen] = useState(false)
 
   const inputRef = useRef(null)
   const tableWrapperRef = useRef(null)
@@ -439,6 +441,7 @@ export default function ExtraDue() {
     setAreaRows([])
     setIsAreaRecorded(false)
     setInitialAreaSnapshot("")
+    setCameraScannerOpen(false)
   }, [selectedFuneralId])
 
   const serializeAreaSnapshot = (donAmt, cocPrice, rows) =>
@@ -506,6 +509,7 @@ export default function ExtraDue() {
 
   const handleSelectArea = (areaName) => {
     setSelectedArea(areaName)
+    setCameraScannerOpen(false)
     setError("")
     setSuccess("")
     if (!areaName) {
@@ -547,6 +551,32 @@ export default function ExtraDue() {
       prev.map((row) =>
         computeRowAmounts({ ...row, status: "coconut_and_cash" }, donationAmount, coconutPrice)
       )
+    )
+  }
+
+  const handleApplyScannedCollection = (scannedRows) => {
+    const byMemberId = new Map()
+    ;(scannedRows || []).forEach((r) => {
+      byMemberId.set(Number(r.member_id), r)
+    })
+    setAreaRows((prev) =>
+      prev.map((row) => {
+        const scanned = byMemberId.get(Number(row.member_id))
+        if (!scanned) return row
+        const merged = {
+          ...row,
+          status: scanned.status,
+          coconutGiven: Boolean(scanned.coconutGiven),
+          cashPaid: scanned.cashPaid,
+          dueAmount: scanned.dueAmount,
+        }
+        return computeRowAmounts(merged, donationAmount, coconutPrice)
+      })
+    )
+    setCameraScannerOpen(false)
+    setError("")
+    setSuccess(
+      `${selectedArea} ප්‍රදේශයේ ස්කෑන් කළ දත්ත වගුවට යොදන ලදී. කරුණාකර පරීක්ෂා කර "සුරකින්න" ක්ලික් කරන්න.`
     )
   }
 
@@ -1218,6 +1248,20 @@ export default function ExtraDue() {
             onRowChange={handleRowChange}
             onMarkAllDefault={handleMarkAllDefault}
             onSaveArea={handleSaveArea}
+            onOpenCameraScanner={() => setCameraScannerOpen(true)}
+          />
+        )}
+
+        {canEditExtraDue && selectedFuneral && selectedArea && (
+          <ExtraDonationCameraScannerModal
+            open={cameraScannerOpen}
+            onClose={() => setCameraScannerOpen(false)}
+            areaName={selectedArea}
+            funeralLabel={`${formatDate(selectedFuneral.date)} — ${getDeceasedName(selectedFuneral)}`}
+            areaRows={areaRows}
+            donationAmount={donationAmount}
+            coconutPrice={coconutPrice}
+            onApplyCollection={handleApplyScannedCollection}
           />
         )}
 

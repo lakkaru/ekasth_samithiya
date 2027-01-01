@@ -28,6 +28,7 @@ import {
 } from "@mui/material"
 import {
   AccountBalanceWallet as WalletIcon,
+  CameraAlt as CameraAltIcon,
   CheckCircle as CheckCircleIcon,
   Clear as ClearIcon,
   DoneAll as DoneAllIcon,
@@ -111,6 +112,7 @@ export function ExtraDonationAreaPanel({
   onRowChange,
   onMarkAllDefault,
   onSaveArea,
+  onOpenCameraScanner,
 }) {
   const [searchTerm, setSearchTerm] = useState("")
 
@@ -338,6 +340,19 @@ export function ExtraDonationAreaPanel({
             </Box>
 
             <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+              {canEdit && typeof onOpenCameraScanner === "function" && (
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="primary"
+                  startIcon={<CameraAltIcon fontSize="small" />}
+                  onClick={onOpenCameraScanner}
+                  disabled={savingArea || areaRows.length === 0}
+                  sx={{ textTransform: "none", fontWeight: 700, borderRadius: 2 }}
+                >
+                  කැමරාවෙන් ස්කෑන් කරන්න
+                </Button>
+              )}
               {canEdit && (
                 <Button
                   size="small"

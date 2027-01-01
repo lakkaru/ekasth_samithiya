@@ -11,6 +11,7 @@ export const SIGNED_ROWS = 34
 export const SIGNED_COLS = 3
 export const SIGNED_PAGE_SIZE = 100
 export const VICE_SEC_ROWS = 28
+export const COLLECTION_MAX_ROWS_PER_PAGE = 39
 
 export const DEFAULT_CORNERS = {
   tl: { x: 0.06, y: 0.14 },
@@ -23,6 +24,21 @@ export const DEFAULT_HEADER_FOOTER = {
   signed: { headerRatio: 0.032, footerRatio: 1.0 },
   "vice-sec": { headerRatio: 0.055, footerRatio: 0.955 },
   "two-col": { headerRatio: 0.024, footerRatio: 0.974 },
+  collection: { headerRatio: 0.036, footerRatio: 0.961 },
+}
+
+/**
+ * Expected header bottom and footer top ratios for the 5-column
+ * collectionMarking.js A4 table (head 8mm, total 8.5mm, usable rows 203mm).
+ */
+export function computeExpectedCollectionRatios(rowCount) {
+  const n = Math.max(1, Number(rowCount) || 1)
+  const rowH = Math.max(5.2, Math.min(9.0, 203 / n))
+  const totalH = 8 + n * rowH + 8.5
+  return {
+    headerRatio: 8 / totalH,
+    footerRatio: (totalH - 8.5) / totalH,
+  }
 }
 
 function clamp(v, min, max) {
@@ -355,8 +371,14 @@ export function warpPerspective(srcCanvas, corners, outW = 900, outH = 1200) {
  * Detect header bottom border (and footer top border for Vice-Sec / Two-Col sheets)
  * via horizontal dark-pixel projection on a warped table canvas.
  */
-export function detectHeaderFooterRatios(warpedCanvas, sheetType = "signed") {
-  const defaults = DEFAULT_HEADER_FOOTER[sheetType] || DEFAULT_HEADER_FOOTER.signed
+export function detectHeaderFooterRatios(warpedCanvas, sheetType = "signed", options = {}) {
+  const isCollection = sheetType === "collection"
+  const expectedCollection = isCollection
+    ? computeExpectedCollectionRatios(options?.rowCount)
+    : null
+  const defaults = isCollection
+    ? expectedCollection
+    : DEFAULT_HEADER_FOOTER[sheetType] || DEFAULT_HEADER_FOOTER.signed
   try {
     const w = warpedCanvas.width
     const h = warpedCanvas.height
@@ -392,8 +414,20 @@ export function detectHeaderFooterRatios(warpedCanvas, sheetType = "signed") {
     }
 
     // Header bottom thick border search window
-    const hMinFrac = sheetType === "vice-sec" ? 0.032 : isTwoCol ? 0.012 : 0.018
-    const hMaxFrac = sheetType === "vice-sec" ? 0.095 : isTwoCol ? 0.075 : 0.068
+    const hMinFrac = isCollection
+      ? clamp(expectedCollection.headerRatio - 0.025, 0.01, 0.14)
+      : sheetType === "vice-sec"
+        ? 0.032
+        : isTwoCol
+          ? 0.012
+          : 0.018
+    const hMaxFrac = isCollection
+      ? clamp(expectedCollection.headerRatio + 0.025, 0.02, 0.18)
+      : sheetType === "vice-sec"
+        ? 0.095
+        : isTwoCol
+          ? 0.075
+          : 0.068
     const hMin = Math.round(h * hMinFrac)
     const hMax = Math.round(h * hMaxFrac)
     let bestHY = -1
@@ -407,9 +441,23 @@ export function detectHeaderFooterRatios(warpedCanvas, sheetType = "signed") {
     const headerRatio = bestHY !== -1 ? bestHY / h : defaults.headerRatio
 
     let footerRatio = defaults.footerRatio
-    if (sheetType === "vice-sec" || isTwoCol) {
-      const fMin = Math.round(h * (isTwoCol ? 0.91 : 0.90))
-      const fMax = Math.round(h * (isTwoCol ? 0.99 : 0.985))
+    if (sheetType === "vice-sec" || isTwoCol || isCollection) {
+      const fMin = Math.round(
+        h *
+          (isCollection
+            ? clamp(expectedCollection.footerRatio - 0.025, 0.78, 0.985)
+            : isTwoCol
+              ? 0.91
+              : 0.90)
+      )
+      const fMax = Math.round(
+        h *
+          (isCollection
+            ? clamp(expectedCollection.footerRatio + 0.025, 0.80, 0.992)
+            : isTwoCol
+              ? 0.99
+              : 0.985)
+      )
       const profile = isTwoCol ? rowDarkRight : rowDark
       let bestFY = -1
       let bestFVal = 0.35
@@ -847,4 +895,290 @@ export function hitTestCell(cells, normX, normY) {
     }
   }
   return null
+}
+
+/**
+ * Group extra-donation area members into A4 pages matching collectionMarking.js.
+ */
+export function groupCollectionMembersIntoPages(
+  members = [],
+  rowsPerPage = COLLECTION_MAX_ROWS_PER_PAGE
+) {
+  const sorted = [...(members || [])].sort(
+    (a, b) => Number(a?.member_id || 0) - Number(b?.member_id || 0)
+  )
+  if (sorted.length === 0) return []
+
+  const size = Math.max(1, Number(rowsPerPage) || COLLECTION_MAX_ROWS_PER_PAGE)
+  const pages = []
+  for (let i = 0; i < sorted.length; i += size) {
+    const slice = sorted.slice(i, i + size)
+    const firstId = slice[0]?.member_id ?? "-"
+    const lastId = slice[slice.length - 1]?.member_id ?? "-"
+    pages.push({
+      pageNumber: pages.length + 1,
+      members: slice,
+      memberIds: slice.map((m) => Number(m.member_id)),
+      range: `${firstId}-${lastId}`,
+      count: slice.length,
+    })
+  }
+  return pages
+}
+
+/**
+ * Analyze a warped 5-column Funeral Extra Donation Collection sheet
+ * (collectionMarking.js: # 7% | ID 13% | Name 46% | Money 20% | Coconut 14%).
+ */
+export function analyzeCollectionSheet({
+  warpedCanvas,
+  pageMembers = [],
+  headerRatio = DEFAULT_HEADER_FOOTER.collection.headerRatio,
+  footerRatio = DEFAULT_HEADER_FOOTER.collection.footerRatio,
+  colOffsetX = 0,
+  sensitivity = 5,
+}) {
+  const list = Array.isArray(pageMembers) ? pageMembers : []
+  if (!warpedCanvas || list.length === 0) return []
+
+  const W = warpedCanvas.width
+  const H = warpedCanvas.height
+  const imgData = warpedCanvas.getContext("2d").getImageData(0, 0, W, H).data
+
+  const s = clamp(Number(sensitivity) || 5, 1, 10)
+  const factor = 1.65 - (s - 1) * 0.12
+
+  const moneyDarkDelta = Math.round(44 - (s - 5) * 2.5)
+  const moneyPresentRatio = 0.020 * factor
+  const moneyUncertainRatio = 0.008 * factor
+
+  const coconutDarkDelta = Math.round(48 - (s - 5) * 2.5)
+  const coconutPresentRatio = 0.042 * factor
+  const coconutUncertainRatio = 0.018 * factor
+
+  const n = list.length
+  const bodyTop = H * clamp(headerRatio, 0.008, 0.18)
+  const bodyBottom = H * clamp(footerRatio, 0.78, 0.995)
+  const bodyH = Math.max(10, bodyBottom - bodyTop)
+  const rowH = bodyH / n
+
+  const rowMm = Math.max(5.2, Math.min(9.0, 203 / Math.max(1, n)))
+  const expectedTotalH = 8 + Math.max(1, n) * rowMm + 8.5
+  const checkboxMm = Math.max(3.4, Math.min(4.4, rowMm - 1.6))
+  const boxW = (checkboxMm / 176) * W
+  const boxH = (checkboxMm / expectedTotalH) * H
+  const coconutSampleW = Math.max(4, boxW * 0.52)
+  const coconutSampleH = Math.max(4, boxH * 0.52)
+
+  const offset = Number(colOffsetX) || 0
+  const moneyX = clamp(0.66 + offset, 0.58, 0.74)
+  const coconutX = clamp(0.86 + offset, 0.78, 0.92)
+
+  const results = []
+  for (let r = 0; r < n; r++) {
+    const member = list[r]
+    const memberId = Number(member.member_id)
+    const rowTop = bodyTop + r * rowH
+
+    const rowRect = {
+      x: 0,
+      y: rowTop / H,
+      w: 1,
+      h: rowH / H,
+    }
+    const moneyBoxRect = {
+      x: moneyX,
+      y: rowTop / H,
+      w: 0.20,
+      h: rowH / H,
+    }
+    const moneySampleRectPx = {
+      x: (moneyX + 0.02) * W,
+      y: rowTop + 0.18 * rowH,
+      w: 0.16 * W,
+      h: 0.64 * rowH,
+    }
+    const coconutBoxRect = {
+      x: coconutX,
+      y: rowTop / H,
+      w: 0.14,
+      h: rowH / H,
+    }
+    const coconutCenterX = (coconutX + 0.07) * W
+    const coconutCenterY = rowTop + 0.5 * rowH
+    const coconutSampleRectPx = {
+      x: coconutCenterX - coconutSampleW / 2,
+      y: coconutCenterY - coconutSampleH / 2,
+      w: coconutSampleW,
+      h: coconutSampleH,
+    }
+
+    const { inkRatio: moneyInkRatio } = measureCellInk(
+      imgData,
+      W,
+      H,
+      moneySampleRectPx,
+      moneyDarkDelta
+    )
+    const { inkRatio: coconutInkRatio } = measureCellInk(
+      imgData,
+      W,
+      H,
+      coconutSampleRectPx,
+      coconutDarkDelta
+    )
+
+    let moneyStatus = "empty"
+    if (moneyInkRatio >= moneyPresentRatio) moneyStatus = "marked"
+    else if (moneyInkRatio >= moneyUncertainRatio) moneyStatus = "uncertain"
+
+    let coconutStatus = "empty"
+    if (coconutInkRatio >= coconutPresentRatio) coconutStatus = "marked"
+    else if (coconutInkRatio >= coconutUncertainRatio) coconutStatus = "uncertain"
+
+    results.push({
+      memberId,
+      name: member.name || "",
+      row: r,
+      rowRect,
+      moneyBoxRect,
+      moneySampleRect: {
+        x: moneySampleRectPx.x / W,
+        y: moneySampleRectPx.y / H,
+        w: moneySampleRectPx.w / W,
+        h: moneySampleRectPx.h / H,
+      },
+      coconutBoxRect,
+      coconutSampleRect: {
+        x: coconutSampleRectPx.x / W,
+        y: coconutSampleRectPx.y / H,
+        w: coconutSampleRectPx.w / W,
+        h: coconutSampleRectPx.h / H,
+      },
+      moneyInkRatio,
+      coconutInkRatio,
+      moneyStatus,
+      coconutStatus,
+    })
+  }
+
+  return results
+}
+
+/**
+ * Render warped collection sheet + interactive OMR overlays onto displayCanvas.
+ */
+export function drawCollectionOmrOverlay(
+  displayCanvas,
+  warpedCanvas,
+  analyzedRows,
+  marksMap
+) {
+  const W = warpedCanvas.width
+  const H = warpedCanvas.height
+  displayCanvas.width = W
+  displayCanvas.height = H
+  const ctx = displayCanvas.getContext("2d")
+  ctx.drawImage(warpedCanvas, 0, 0)
+
+  ctx.lineWidth = Math.max(1.5, W / 520)
+
+  const drawBox = (rect, isMarked, isUncertain) => {
+    const rx = rect.x * W
+    const ry = rect.y * H
+    const rw = rect.w * W
+    const rh = rect.h * H
+
+    if (isMarked) {
+      ctx.fillStyle = "rgba(46, 125, 50, 0.28)"
+      ctx.strokeStyle = "#1b5e20"
+      ctx.setLineDash([])
+      ctx.fillRect(rx, ry, rw, rh)
+      ctx.strokeRect(rx, ry, rw, rh)
+    } else if (isUncertain) {
+      ctx.fillStyle = "rgba(237, 108, 2, 0.28)"
+      ctx.strokeStyle = "#e65100"
+      ctx.setLineDash([4, 3])
+      ctx.fillRect(rx, ry, rw, rh)
+      ctx.strokeRect(rx, ry, rw, rh)
+    } else {
+      ctx.strokeStyle = "rgba(211, 47, 47, 0.42)"
+      ctx.setLineDash([3, 3])
+      ctx.strokeRect(rx, ry, rw, rh)
+    }
+  }
+
+  for (const row of analyzedRows || []) {
+    const mark = marksMap?.get?.(row.memberId) || {
+      moneyMarked: false,
+      coconutMarked: false,
+    }
+    const moneyMarked = Boolean(mark.moneyMarked)
+    const coconutMarked = Boolean(mark.coconutMarked)
+
+    drawBox(row.moneySampleRect, moneyMarked, row.moneyStatus === "uncertain")
+    drawBox(row.coconutSampleRect, coconutMarked, row.coconutStatus === "uncertain")
+
+    // Left-edge status bar
+    let barColor = "#dc2626" // unpaid
+    if (moneyMarked && coconutMarked) barColor = "#16a34a" // coconut_and_cash
+    else if (moneyMarked && !coconutMarked) barColor = "#2563eb" // cash_only
+    else if (!moneyMarked && coconutMarked) barColor = "#ea580c" // coconut_only
+
+    ctx.setLineDash([])
+    ctx.fillStyle = barColor
+    ctx.fillRect(0, row.rowRect.y * H + 1, 6, Math.max(2, row.rowRect.h * H - 2))
+  }
+  ctx.setLineDash([])
+}
+
+/**
+ * Hit-test normalized coordinates (0..1) on the collection OMR overlay canvas.
+ */
+export function hitTestCollectionCell(analyzedRows, normX, normY) {
+  for (const row of analyzedRows || []) {
+    const m = row.moneyBoxRect
+    if (normX >= m.x && normX <= m.x + m.w && normY >= m.y && normY <= m.y + m.h) {
+      return { memberId: row.memberId, field: "money", row }
+    }
+    const c = row.coconutBoxRect
+    if (normX >= c.x && normX <= c.x + c.w && normY >= c.y && normY <= c.y + c.h) {
+      return { memberId: row.memberId, field: "coconut", row }
+    }
+  }
+  return null
+}
+
+/**
+ * Crop each row's handwritten Money + Coconut columns from warpedCanvas
+ * as compact JPEG data URLs for side-by-side human verification.
+ */
+export function extractCollectionRowCrops(warpedCanvas, analyzedRows) {
+  const crops = {}
+  if (!warpedCanvas || !Array.isArray(analyzedRows)) return crops
+
+  const W = warpedCanvas.width
+  const H = warpedCanvas.height
+  const sx = Math.max(0, Math.floor(0.64 * W))
+  const sw = Math.max(1, W - sx)
+  const targetMaxW = 260
+
+  for (const row of analyzedRows) {
+    const sy = Math.max(0, Math.floor(row.rowRect.y * H))
+    const sh = Math.max(1, Math.min(H - sy, Math.ceil(row.rowRect.h * H)))
+    const scale = Math.min(1, targetMaxW / sw)
+    const dw = Math.max(1, Math.round(sw * scale))
+    const dh = Math.max(1, Math.round(sh * scale))
+
+    const tmp = document.createElement("canvas")
+    tmp.width = dw
+    tmp.height = dh
+    const tctx = tmp.getContext("2d")
+    tctx.fillStyle = "#fff"
+    tctx.fillRect(0, 0, dw, dh)
+    tctx.drawImage(warpedCanvas, sx, sy, sw, sh, 0, 0, dw, dh)
+    crops[row.memberId] = tmp.toDataURL("image/jpeg", 0.78)
+  }
+
+  return crops
 }
