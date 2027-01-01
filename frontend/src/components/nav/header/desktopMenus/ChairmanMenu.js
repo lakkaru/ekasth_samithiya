@@ -21,7 +21,7 @@ const CHAIRMAN_MENU_CATEGORIES = [
     items: [
       { label: "සක්‍රීය ණය", path: "/loan/active-loans" },
       { label: "ණය සෙවීම", path: "/loan/search" },
-      { label: "ණය ගෙවීම් වාර්තාව", path: "/loan/payments-report" },
+      { label: "ණය අරමුදල් වාර්තාව", path: "/loan/payments-report" },
     ],
   },
   {

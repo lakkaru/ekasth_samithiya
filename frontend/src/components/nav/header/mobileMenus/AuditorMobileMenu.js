@@ -36,7 +36,7 @@ const AUDITOR_MOBILE_CATEGORIES = [
     items: [
       { label: "සක්‍රීය ණය", path: "/loan/active-loans", icon: <TrendingUpIcon /> },
       { label: "ණය සෙවීම", path: "/loan/search", icon: <SearchIcon /> },
-      { label: "ණය ගෙවීම් වාර්තාව", path: "/loan/payments-report", icon: <AssessmentIcon /> },
+      { label: "ණය අරමුදල් වාර්තාව", path: "/loan/payments-report", icon: <AssessmentIcon /> },
     ],
   },
   {

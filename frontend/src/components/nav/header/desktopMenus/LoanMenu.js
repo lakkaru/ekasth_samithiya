@@ -95,7 +95,17 @@ export default function LoanMenu({ hasLoanAccess, isLoanTreasurer, isTreasurer }
         >
           ක්‍රියාකාරී ණය
         </MenuItem>
-        {/* Show Payments Report only for loan-treasurer, not for treasurer */}
+        {/* Show Fund Transactions & Payments Report only for loan-treasurer, not for treasurer */}
+        {isLoanTreasurer && !isTreasurer && (
+          <MenuItem
+            onClick={() => {
+              navigate("/loan/fund-transactions")
+              handleLoanSchemeMenuClose()
+            }}
+          >
+            අරමුදල් ආදායම් / වියදම්
+          </MenuItem>
+        )}
         {isLoanTreasurer && !isTreasurer && (
           <MenuItem
             onClick={() => {
@@ -103,7 +113,7 @@ export default function LoanMenu({ hasLoanAccess, isLoanTreasurer, isTreasurer }
               handleLoanSchemeMenuClose()
             }}
           >
-            ගෙවීම් වාර්තාව
+            ණය අරමුදල් වාර්තාව
           </MenuItem>
         )}
       </Menu>

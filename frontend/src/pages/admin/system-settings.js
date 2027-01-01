@@ -37,6 +37,7 @@ import {
 } from "@mui/material"
 import {
   AccountBalance as LoanIcon,
+  AccountBalanceWallet as WalletIcon,
   AttachMoney as MoneyIcon,
   Block as RuleIcon,
   Clear as ClearIcon,
@@ -49,13 +50,19 @@ import {
   PersonAdd as JoiningFeeIcon,
   PersonOff as ExemptionIcon,
   Refresh as RefreshIcon,
+  Save as SaveIcon,
   Search as SearchIcon,
   Settings as SettingsIcon,
   WhatsApp as WhatsAppIcon,
 } from "@mui/icons-material"
+import { DatePicker } from "@mui/x-date-pickers/DatePicker"
+import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider"
+import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
+import dayjs from "dayjs"
 
 import Layout from "../../components/layout"
 import api from "../../utils/api"
+import { formatLoanDate, LOAN_DATE_FORMAT } from "../../utils/dateFormat"
 import {
   EXEMPTION_STATUS_OPTIONS,
   OFFICER_EXEMPTION_OPTIONS,
@@ -237,6 +244,16 @@ export default function SystemSettings() {
   const [historyDialog, setHistoryDialog] = useState(false)
   const [historySetting, setHistorySetting] = useState(null)
 
+  // Loan Fund Initial / Opening Balance state
+  const [loanOpeningBalance, setLoanOpeningBalance] = useState(null)
+  const [openingDialogOpen, setOpeningDialogOpen] = useState(false)
+  const [savingOpening, setSavingOpening] = useState(false)
+  const [openingForm, setOpeningForm] = useState({
+    asOfDate: dayjs().startOf("month").subtract(1, "day"),
+    cashOnHand: "0",
+    bankDeposit: "0",
+  })
+
   const handleAuthStateChange = ({ isAuthenticated: auth, roles: userRoles }) => {
     const safeRoles = userRoles || []
     setIsAuthenticated(auth)
@@ -259,8 +276,14 @@ export default function SystemSettings() {
     try {
       setLoading(true)
       setError("")
-      const response = await api.get(`${baseUrl}/system-settings`)
-      setSettings(response.data.settings || [])
+      const [settingsRes, loanBalanceRes] = await Promise.all([
+        api.get(`${baseUrl}/system-settings`),
+        api.get(`${baseUrl}/loan-balance/all`).catch(() => ({ data: null })),
+      ])
+      setSettings(settingsRes.data.settings || [])
+      if (loanBalanceRes?.data?.success) {
+        setLoanOpeningBalance(loanBalanceRes.data.openingBalance || null)
+      }
     } catch (err) {
       console.error("Error fetching settings:", err)
       if (err.response?.status === 401) {
@@ -286,6 +309,60 @@ export default function SystemSettings() {
       fetchSettings()
     }
   }, [isAuthenticated, roles, fetchSettings])
+
+  const handleOpenLoanOpeningDialog = () => {
+    setOpeningForm({
+      asOfDate: loanOpeningBalance?.periodEndDate
+        ? dayjs(loanOpeningBalance.periodEndDate)
+        : dayjs().startOf("month").subtract(1, "day"),
+      cashOnHand: String(loanOpeningBalance?.endingCashOnHand ?? 0),
+      bankDeposit: String(loanOpeningBalance?.endingBankDeposit ?? 0),
+    })
+    setOpeningDialogOpen(true)
+  }
+
+  const handleSaveLoanOpeningBalance = async () => {
+    if (!openingForm.asOfDate || !dayjs(openingForm.asOfDate).isValid()) {
+      setError("වලංගු දිනයක් තෝරන්න.")
+      return
+    }
+    const cash = Number(openingForm.cashOnHand)
+    const bank = Number(openingForm.bankDeposit)
+    if (!Number.isFinite(cash) || !Number.isFinite(bank)) {
+      setError("වලංගු මුදල් අගයන් ඇතුළත් කරන්න.")
+      return
+    }
+    try {
+      setSavingOpening(true)
+      setError("")
+      const res = await api.put(`${baseUrl}/loan-balance/opening`, {
+        asOfDate: dayjs(openingForm.asOfDate).toISOString(),
+        cashOnHand: cash,
+        bankDeposit: bank,
+      })
+      const cascaded = res.data?.cascadedCount || 0
+      setSuccess(
+        cascaded > 0
+          ? `ණය අරමුදල් ආරම්භක ශේෂය සුරකින ලද අතර ණය වාර්තා ${cascaded} ක් යාවත්කාලීන කරන ලදී.`
+          : res.data?.message || "ණය අරමුදල් ආරම්භක ශේෂය සාර්ථකව සුරකින ලදී."
+      )
+      setLoanOpeningBalance(res.data?.openingBalance || null)
+      setOpeningDialogOpen(false)
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "ණය අරමුදල් ආරම්භක ශේෂය සුරැකීමේදී දෝෂයක් සිදුවිය."
+      )
+    } finally {
+      setSavingOpening(false)
+    }
+  }
+
+  const formatLkr = (val) =>
+    new Intl.NumberFormat("si-LK", {
+      style: "currency",
+      currency: "LKR",
+    }).format(Number(val || 0))
 
   // Hide WhatsApp Cloud API credentials (managed in /admin/whatsapp-bot)
   const visibleSettings = useMemo(
@@ -958,6 +1035,93 @@ export default function SystemSettings() {
                 </Box>
               </AccordionSummary>
               <AccordionDetails sx={{ p: { xs: 1.5, sm: 2.5 }, bgcolor: "#fff" }}>
+                {type === "loan" && (
+                  <Paper
+                    elevation={0}
+                    sx={{
+                      p: 2,
+                      mb: 2.5,
+                      borderRadius: 2.5,
+                      border: loanOpeningBalance
+                        ? "1px solid #a7f3d0"
+                        : "1px solid #fde68a",
+                      bgcolor: loanOpeningBalance ? "#ecfdf5" : "#fffbeb",
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 1.5,
+                      }}
+                    >
+                      <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1.25 }}>
+                        <WalletIcon
+                          sx={{
+                            color: loanOpeningBalance ? "#047857" : "#b45309",
+                            mt: 0.25,
+                          }}
+                        />
+                        <Box>
+                          <Typography
+                            variant="subtitle2"
+                            sx={{
+                              fontWeight: 700,
+                              color: loanOpeningBalance ? "#065f46" : "#92400e",
+                            }}
+                          >
+                            ණය අරමුදල් ආරම්භක ශේෂය (Loan Fund Initial Balance)
+                          </Typography>
+                          {loanOpeningBalance ? (
+                            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mt: 0.75 }}>
+                              <Chip
+                                size="small"
+                                label={`දිනය: ${formatLoanDate(loanOpeningBalance.periodEndDate)}`}
+                                variant="outlined"
+                                sx={{ bgcolor: "#fff", fontWeight: 600 }}
+                              />
+                              <Chip
+                                size="small"
+                                color="success"
+                                variant="outlined"
+                                label={`අත ඉතිරි: ${formatLkr(loanOpeningBalance.endingCashOnHand)}`}
+                                sx={{ bgcolor: "#fff", fontWeight: 700 }}
+                              />
+                              <Chip
+                                size="small"
+                                color="primary"
+                                variant="outlined"
+                                label={`බැංකු ශේෂය: ${formatLkr(loanOpeningBalance.endingBankDeposit)}`}
+                                sx={{ bgcolor: "#fff", fontWeight: 700 }}
+                              />
+                            </Box>
+                          ) : (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.25 }}>
+                              තවමත් සකසා නැත — ණය ගෙවීම් සහ අරමුදල් වාර්තාවේ අත ඉතිරි/බැංකු ගණනය සඳහා මෙය සකසන්න.
+                            </Typography>
+                          )}
+                        </Box>
+                      </Box>
+
+                      <Button
+                        size="small"
+                        variant={loanOpeningBalance ? "outlined" : "contained"}
+                        color={loanOpeningBalance ? "success" : "warning"}
+                        startIcon={<EditIcon fontSize="small" />}
+                        onClick={handleOpenLoanOpeningDialog}
+                        sx={{
+                          textTransform: "none",
+                          fontWeight: 700,
+                          bgcolor: loanOpeningBalance ? "#fff" : undefined,
+                        }}
+                      >
+                        {loanOpeningBalance ? "සංස්කරණය" : "සකසන්න"}
+                      </Button>
+                    </Box>
+                  </Paper>
+                )}
                 <Grid2 container spacing={2}>
                   {typeSettings.map((setting) => {
                     const lastChange =
@@ -1539,6 +1703,97 @@ export default function SystemSettings() {
           </DialogContent>
           <DialogActions sx={{ px: 3, py: 1.5 }}>
             <Button onClick={() => setHistoryDialog(false)}>වසන්න</Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Loan Fund Opening Balance Dialog */}
+        <Dialog
+          open={openingDialogOpen}
+          onClose={() => !savingOpening && setOpeningDialogOpen(false)}
+          maxWidth="xs"
+          fullWidth
+        >
+          <DialogTitle
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              fontWeight: 700,
+            }}
+          >
+            <span>ණය අරමුදල් ආරම්භක ශේෂය</span>
+            <IconButton
+              size="small"
+              onClick={() => setOpeningDialogOpen(false)}
+              disabled={savingOpening}
+              aria-label="Close"
+            >
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </DialogTitle>
+          <DialogContent dividers>
+            <LocalizationProvider dateAdapter={AdapterDayjs}>
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 2, pt: 1 }}>
+                <Alert severity="info" sx={{ fontSize: "0.82rem" }}>
+                  මෙම දිනය අවසානයේ පැවති අත ඉතිරි සහ බැංකු ශේෂය ඇතුළත් කරන්න. ඊළඟ දිනයේ සිට සියලු ණය අරමුදල් ගනුදෙනු මෙයට එකතු/අඩු කෙරේ.
+                </Alert>
+                <DatePicker
+                  label="ශේෂය අදාළ දිනය"
+                  value={openingForm.asOfDate}
+                  onChange={(val) =>
+                    setOpeningForm((prev) => ({ ...prev, asOfDate: val }))
+                  }
+                  format={LOAN_DATE_FORMAT}
+                  slotProps={{ textField: { fullWidth: true } }}
+                />
+                <TextField
+                  fullWidth
+                  type="number"
+                  label="ආරම්භක අත ඉතිරි මුදල (LKR)"
+                  value={openingForm.cashOnHand}
+                  onChange={(e) =>
+                    setOpeningForm((prev) => ({
+                      ...prev,
+                      cashOnHand: e.target.value,
+                    }))
+                  }
+                />
+                <TextField
+                  fullWidth
+                  type="number"
+                  label="ආරම්භක බැංකු ශේෂය (LKR)"
+                  value={openingForm.bankDeposit}
+                  onChange={(e) =>
+                    setOpeningForm((prev) => ({
+                      ...prev,
+                      bankDeposit: e.target.value,
+                    }))
+                  }
+                />
+              </Box>
+            </LocalizationProvider>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, py: 1.5 }}>
+            <Button
+              onClick={() => setOpeningDialogOpen(false)}
+              disabled={savingOpening}
+            >
+              අවලංගු කරන්න
+            </Button>
+            <Button
+              onClick={handleSaveLoanOpeningBalance}
+              variant="contained"
+              disabled={savingOpening}
+              startIcon={
+                savingOpening ? (
+                  <CircularProgress size={16} color="inherit" />
+                ) : (
+                  <SaveIcon />
+                )
+              }
+            >
+              {savingOpening ? "සුරකිමින්..." : "සුරකින්න"}
+            </Button>
           </DialogActions>
         </Dialog>
       </Box>

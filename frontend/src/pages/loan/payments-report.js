@@ -66,18 +66,40 @@ import { formatLoanDate, LOAN_DATE_FORMAT } from "../../utils/dateFormat"
 const baseUrl = process.env.GATSBY_API_BASE_URL
 
 const TX_TYPE_OPTIONS = [
+  { value: "other_expense", label: "අමතර වියදම්", color: "error", cashSign: "-", bankSign: "" },
+  { value: "other_income", label: "අමතර ආදායම්", color: "success", cashSign: "+", bankSign: "" },
   { value: "bank_deposit", label: "බැංකු තැන්පතු", color: "info", cashSign: "-", bankSign: "+" },
   { value: "bank_withdrawal", label: "බැංකු මුදල් ආපසු ගැනීම", color: "secondary", cashSign: "+", bankSign: "-" },
   { value: "bank_interest", label: "බැංකු පොලී ආදායම", color: "success", cashSign: "", bankSign: "+" },
   { value: "bank_charge", label: "බැංකු ගාස්තු", color: "error", cashSign: "", bankSign: "-" },
-  { value: "other_income", label: "වෙනත් ආදායම්", color: "success", cashSign: "+", bankSign: "" },
-  { value: "other_expense", label: "වෙනත් වියදම්", color: "error", cashSign: "-", bankSign: "" },
 ]
 
 const TX_TYPE_MAP = TX_TYPE_OPTIONS.reduce((acc, opt) => {
   acc[opt.value] = opt
   return acc
 }, {})
+
+const EXPENSE_CATEGORIES = [
+  "ලිපිද්‍රව්‍ය / කාර්යාල වියදම්",
+  "මුද්‍රණ / ඡායාපිටපත්",
+  "ප්‍රවාහන වියදම්",
+  "සභා / සංග්‍රහ වියදම්",
+  "වෙනත් වියදම්",
+]
+
+const INCOME_CATEGORIES = [
+  "අයදුම්පත් ගාස්තු",
+  "පරිත්‍යාග",
+  "ප්‍රධාන අරමුදලින් ලැබීම්",
+  "මුද්දර / ලිපිද්‍රව්‍ය ගාස්තු",
+  "වෙනත් ආදායම්",
+]
+
+const getCategoriesForType = (type) => {
+  if (type === "other_expense") return EXPENSE_CATEGORIES
+  if (type === "other_income") return INCOME_CATEGORIES
+  return []
+}
 
 export default function LoanPaymentsReport() {
   const [roles, setRoles] = useState([])
@@ -107,14 +129,6 @@ export default function LoanPaymentsReport() {
   const [expandedYears, setExpandedYears] = useState({})
   const [defaultStartApplied, setDefaultStartApplied] = useState(false)
 
-  // Opening balance dialog
-  const [openingDialogOpen, setOpeningDialogOpen] = useState(false)
-  const [openingForm, setOpeningForm] = useState({
-    asOfDate: dayjs().startOf("month").subtract(1, "day"),
-    cashOnHand: "0",
-    bankDeposit: "0",
-  })
-
   // Edit saved report dates dialog
   const [editReportDialogOpen, setEditReportDialogOpen] = useState(false)
   const [editReportForm, setEditReportForm] = useState({
@@ -129,6 +143,7 @@ export default function LoanPaymentsReport() {
   const [txForm, setTxForm] = useState({
     date: dayjs(),
     type: "bank_deposit",
+    category: "",
     amount: "",
     description: "",
   })
@@ -293,52 +308,6 @@ export default function LoanPaymentsReport() {
     fetchReportData(s, e)
   }
 
-  // Opening balance dialog handlers
-  const handleOpenOpeningDialog = () => {
-    setOpeningForm({
-      asOfDate: openingBalance?.periodEndDate
-        ? dayjs(openingBalance.periodEndDate)
-        : dayjs().startOf("month").subtract(1, "day"),
-      cashOnHand: String(openingBalance?.endingCashOnHand ?? 0),
-      bankDeposit: String(openingBalance?.endingBankDeposit ?? 0),
-    })
-    setOpeningDialogOpen(true)
-  }
-
-  const handleSaveOpeningBalance = async () => {
-    if (!openingForm.asOfDate || !dayjs(openingForm.asOfDate).isValid()) {
-      showMessage("වලංගු දිනයක් තෝරන්න", "warning")
-      return
-    }
-    const cash = Number(openingForm.cashOnHand)
-    const bank = Number(openingForm.bankDeposit)
-    if (!Number.isFinite(cash) || !Number.isFinite(bank)) {
-      showMessage("වලංගු මුදල් අගයන් ඇතුළත් කරන්න", "warning")
-      return
-    }
-
-    try {
-      setSavingReport(true)
-      const res = await api.put(`${baseUrl}/loan-balance/opening`, {
-        asOfDate: dayjs(openingForm.asOfDate).toISOString(),
-        cashOnHand: cash,
-        bankDeposit: bank,
-      })
-      showMessage(res.data?.message || "ආරම්භක ශේෂය සුරකින ලදී")
-      setOpeningDialogOpen(false)
-      await fetchSavedBalances(false)
-      if (hasLoadedReport) {
-        await fetchReportData()
-      } else if (!savedBalances.length) {
-        setStartDate(dayjs(openingForm.asOfDate).add(1, "day"))
-      }
-    } catch (err) {
-      showMessage(err.response?.data?.message || "ආරම්භක ශේෂය සුරැකීමේදී දෝෂයක් සිදුවිය", "error")
-    } finally {
-      setSavingReport(false)
-    }
-  }
-
   // Save / sync / edit / delete saved period reports
   const handleSavePeriodReport = async () => {
     if (!startDate || !endDate) return
@@ -436,7 +405,8 @@ export default function LoanPaymentsReport() {
     setEditingTx(null)
     setTxForm({
       date: endDate && dayjs(endDate).isValid() ? dayjs(endDate) : dayjs(),
-      type: "bank_deposit",
+      type: "other_expense",
+      category: EXPENSE_CATEGORIES[0],
       amount: "",
       description: "",
     })
@@ -444,10 +414,12 @@ export default function LoanPaymentsReport() {
   }
 
   const handleOpenEditTx = (tx) => {
+    const cats = getCategoriesForType(tx.type)
     setEditingTx(tx)
     setTxForm({
       date: dayjs(tx.date),
       type: tx.type,
+      category: tx.category || (cats.length > 0 ? cats[0] : ""),
       amount: String(tx.amount),
       description: tx.description || "",
     })
@@ -469,6 +441,7 @@ export default function LoanPaymentsReport() {
       const payload = {
         date: txForm.date.toISOString(),
         type: txForm.type,
+        category: getCategoriesForType(txForm.type).length > 0 ? txForm.category : "",
         amount: amountNum,
         description: txForm.description,
       }
@@ -641,7 +614,7 @@ export default function LoanPaymentsReport() {
                 </Box>
               </Box>
 
-              {/* Opening Balance Status Chip */}
+              {/* Opening Balance Status Chip (configured by super-admin in System Settings) */}
               <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
                 {openingBalance ? (
                   <Chip
@@ -656,22 +629,21 @@ export default function LoanPaymentsReport() {
                 ) : (
                   <Chip
                     icon={<WarningIcon />}
-                    label="ආරම්භක ශේෂය තවමත් සකසා නැත"
+                    label="ආරම්භක ශේෂය සකසා නැත (පද්ධති පරිපාලක මගින් සකසන්න)"
                     color="warning"
                     variant="outlined"
                     sx={{ bgcolor: "#fff", fontWeight: 600 }}
                   />
                 )}
-                {isLoanTreasurer && (
+                {roles.includes("super-admin") && (
                   <Button
                     size="small"
-                    variant={openingBalance ? "outlined" : "contained"}
-                    color={openingBalance ? "primary" : "warning"}
-                    startIcon={openingBalance ? <EditIcon fontSize="small" /> : <AddIcon />}
-                    onClick={handleOpenOpeningDialog}
-                    sx={{ textTransform: "none", fontWeight: 600, bgcolor: openingBalance ? "#fff" : undefined }}
+                    variant="outlined"
+                    color="primary"
+                    onClick={() => navigate("/admin/system-settings")}
+                    sx={{ textTransform: "none", fontWeight: 600, bgcolor: "#fff" }}
                   >
-                    {openingBalance ? "ආරම්භක ශේෂය" : "ආරම්භක ශේෂය සකසන්න"}
+                    පද්ධති සැකසුම්
                   </Button>
                 )}
               </Box>
@@ -1011,7 +983,7 @@ export default function LoanPaymentsReport() {
                         <span>+ {formatCurrency(metrics.bankWithdrawals)}</span>
                       </Box>
                       <Box sx={{ display: "flex", justifyContent: "space-between", color: "#15803d" }}>
-                        <span>+ වෙනත් ආදායම්</span>
+                        <span>+ අමතර ආදායම්</span>
                         <span>+ {formatCurrency(metrics.otherIncome)}</span>
                       </Box>
                       <Box sx={{ display: "flex", justifyContent: "space-between", color: "#b91c1c" }}>
@@ -1023,7 +995,7 @@ export default function LoanPaymentsReport() {
                         <span>− {formatCurrency(metrics.bankDeposits)}</span>
                       </Box>
                       <Box sx={{ display: "flex", justifyContent: "space-between", color: "#b91c1c" }}>
-                        <span>− වෙනත් වියදම්</span>
+                        <span>− අමතර වියදම්</span>
                         <span>− {formatCurrency(metrics.otherExpense)}</span>
                       </Box>
                       <Divider sx={{ my: 0.5 }} />
@@ -1250,7 +1222,22 @@ export default function LoanPaymentsReport() {
                             <TableCell sx={{ fontSize: "0.78rem" }}>
                               <Chip size="small" label={info.label} color={info.color} variant="outlined" />
                             </TableCell>
-                            <TableCell sx={{ fontSize: "0.78rem" }}>{tx.description || "-"}</TableCell>
+                            <TableCell sx={{ fontSize: "0.78rem" }}>
+                              {tx.category ? (
+                                <Box>
+                                  <Typography variant="caption" sx={{ fontWeight: 700, display: "block" }}>
+                                    {tx.category}
+                                  </Typography>
+                                  {tx.description && (
+                                    <Typography variant="caption" color="text.secondary">
+                                      {tx.description}
+                                    </Typography>
+                                  )}
+                                </Box>
+                              ) : (
+                                tx.description || "-"
+                              )}
+                            </TableCell>
                             <TableCell align="right" sx={{ fontSize: "0.78rem", fontWeight: 700, whiteSpace: "nowrap" }}>
                               {formatCurrency(tx.amount)}
                             </TableCell>
@@ -1289,47 +1276,6 @@ export default function LoanPaymentsReport() {
           </Box>
         </Box>
       </section>
-
-      {/* Opening Balance Dialog */}
-      <Dialog open={openingDialogOpen} onClose={() => setOpeningDialogOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>ණය අරමුදල් ආරම්භක ශේෂය</DialogTitle>
-        <DialogContent>
-          <LocalizationProvider dateAdapter={AdapterDayjs}>
-            <Box sx={{ display: "flex", flexDirection: "column", gap: 2, pt: 1 }}>
-              <Alert severity="info" sx={{ fontSize: "0.8rem" }}>
-                මෙම දිනය අවසානයේ පැවති අත ඉතිරි හා බැංකු ශේෂය ඇතුළත් කරන්න. ඊළඟ දිනයේ සිට සියලු ගනුදෙනු මෙයට එකතු/අඩු කෙරේ.
-              </Alert>
-              <DatePicker
-                label="ශේෂය අදාළ දිනය"
-                value={openingForm.asOfDate}
-                onChange={(val) => setOpeningForm((prev) => ({ ...prev, asOfDate: val }))}
-                format={LOAN_DATE_FORMAT}
-                slotProps={{ textField: { fullWidth: true } }}
-              />
-              <TextField
-                fullWidth
-                type="number"
-                label="ආරම්භක අත ඉතිරි මුදල (LKR)"
-                value={openingForm.cashOnHand}
-                onChange={(e) => setOpeningForm((prev) => ({ ...prev, cashOnHand: e.target.value }))}
-              />
-              <TextField
-                fullWidth
-                type="number"
-                label="ආරම්භක බැංකු ශේෂය (LKR)"
-                value={openingForm.bankDeposit}
-                onChange={(e) => setOpeningForm((prev) => ({ ...prev, bankDeposit: e.target.value }))}
-              />
-            </Box>
-          </LocalizationProvider>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpeningDialogOpen(false)}>අවලංගු කරන්න</Button>
-          <Button onClick={handleSaveOpeningBalance} variant="contained" disabled={savingReport} startIcon={<SaveIcon />}>
-            සුරකින්න
-          </Button>
-        </DialogActions>
-      </Dialog>
 
       {/* Edit Saved Report Dates Dialog */}
       <Dialog open={editReportDialogOpen} onClose={() => setEditReportDialogOpen(false)} maxWidth="xs" fullWidth>
@@ -1380,7 +1326,15 @@ export default function LoanPaymentsReport() {
                 <Select
                   label="ගනුදෙනු වර්ගය"
                   value={txForm.type}
-                  onChange={(e) => setTxForm((prev) => ({ ...prev, type: e.target.value }))}
+                  onChange={(e) => {
+                    const nextType = e.target.value
+                    const cats = getCategoriesForType(nextType)
+                    setTxForm((prev) => ({
+                      ...prev,
+                      type: nextType,
+                      category: cats.length > 0 ? cats[0] : "",
+                    }))
+                  }}
                 >
                   {TX_TYPE_OPTIONS.map((opt) => (
                     <MenuItem key={opt.value} value={opt.value}>
@@ -1389,6 +1343,26 @@ export default function LoanPaymentsReport() {
                   ))}
                 </Select>
               </FormControl>
+              {getCategoriesForType(txForm.type).length > 0 && (
+                <FormControl fullWidth>
+                  <InputLabel>
+                    {txForm.type === "other_income" ? "ආදායම් කාණ්ඩය" : "වියදම් කාණ්ඩය"}
+                  </InputLabel>
+                  <Select
+                    label={
+                      txForm.type === "other_income" ? "ආදායම් කාණ්ඩය" : "වියදම් කාණ්ඩය"
+                    }
+                    value={txForm.category}
+                    onChange={(e) => setTxForm((prev) => ({ ...prev, category: e.target.value }))}
+                  >
+                    {getCategoriesForType(txForm.type).map((cat) => (
+                      <MenuItem key={cat} value={cat}>
+                        {cat}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              )}
               <TextField
                 fullWidth
                 type="number"

@@ -106,6 +106,24 @@ export default function LoanMobileMenu({ hasLoanAccess, isLoanTreasurer, isTreas
       </Button>
       <Button
         color="inherit"
+        onClick={() => onMenuItemClick("/loan/fund-transactions")}
+        sx={{ 
+          textTransform: "none", 
+          width: "100%", 
+          paddingLeft: "40px",
+          mb: 0.5,
+          justifyContent: 'flex-start',
+          backgroundColor: 'rgba(102, 126, 234, 0.05)',
+          '&:hover': { backgroundColor: 'rgba(102, 126, 234, 0.1)' },
+          borderRadius: 1,
+          py: 1,
+          color: '#555'
+        }}
+      >
+        • අරමුදල් ආදායම් / වියදම්
+      </Button>
+      <Button
+        color="inherit"
         onClick={() => onMenuItemClick("/loan/payments-report")}
         sx={{ 
           textTransform: "none", 
@@ -120,7 +138,7 @@ export default function LoanMobileMenu({ hasLoanAccess, isLoanTreasurer, isTreas
           color: '#555'
         }}
       >
-        • ගෙවීම් වාර්තාව
+        • ණය අරමුදල් වාර්තාව
       </Button>
       <Divider sx={{ my: 2, backgroundColor: 'rgba(102, 126, 234, 0.2)' }} />
     </Box>

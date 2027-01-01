@@ -24,6 +24,11 @@ const loanFundTransactionSchema = new mongoose.Schema(
       required: true,
       min: 0
     },
+    category: {
+      type: String,
+      trim: true,
+      default: ''
+    },
     description: {
       type: String,
       trim: true,

@@ -664,9 +664,55 @@ const deleteLoanPeriodBalance = async (req, res) => {
   }
 }
 
+const getLoanFundTransactions = async (req, res) => {
+  try {
+    const { startDate, endDate, type } = req.query
+    const filter = {}
+
+    if (startDate || endDate) {
+      const range = buildSriLankaDateRange(startDate, endDate)
+      if (range) filter.date = range
+    }
+    if (type && VALID_TX_TYPES.includes(type)) {
+      filter.type = type
+    }
+
+    const transactions = await LoanFundTransaction.find(filter)
+      .sort({ date: -1, createdAt: -1 })
+      .lean()
+
+    const totals = {
+      bank_deposit: 0,
+      bank_withdrawal: 0,
+      bank_interest: 0,
+      bank_charge: 0,
+      other_income: 0,
+      other_expense: 0,
+      totalCount: transactions.length
+    }
+    for (const tx of transactions) {
+      if (totals[tx.type] !== undefined) {
+        totals[tx.type] += Number(tx.amount || 0)
+      }
+    }
+
+    return res.json({
+      success: true,
+      transactions,
+      totals
+    })
+  } catch (error) {
+    console.error('Error fetching loan fund transactions:', error)
+    return res.status(500).json({
+      success: false,
+      message: 'ණය අරමුදල් ගනුදෙනු ලබා ගැනීමේදී දෝෂයක් සිදුවිය'
+    })
+  }
+}
+
 const createLoanFundTransaction = async (req, res) => {
   try {
-    const { date, type, amount, description } = req.body
+    const { date, type, amount, category, description } = req.body
     const parsedDate = toSlNoon(date)
     const parsedAmount = Number(amount)
 
@@ -684,6 +730,7 @@ const createLoanFundTransaction = async (req, res) => {
       date: parsedDate,
       type,
       amount: parsedAmount,
+      category: String(category || '').trim(),
       description: String(description || '').trim()
     })
 
@@ -708,7 +755,7 @@ const updateLoanFundTransaction = async (req, res) => {
       return res.status(400).json({ success: false, message: 'වලංගු නොවන හැඳුනුම්පතකි.' })
     }
 
-    const { date, type, amount, description } = req.body
+    const { date, type, amount, category, description } = req.body
     const parsedDate = toSlNoon(date)
     const parsedAmount = Number(amount)
 
@@ -729,6 +776,7 @@ const updateLoanFundTransaction = async (req, res) => {
           date: parsedDate,
           type,
           amount: parsedAmount,
+          category: String(category || '').trim(),
           description: String(description || '').trim()
         }
       },
@@ -788,6 +836,7 @@ module.exports = {
   saveLoanPeriodBalance,
   updateLoanPeriodBalance,
   deleteLoanPeriodBalance,
+  getLoanFundTransactions,
   createLoanFundTransaction,
   updateLoanFundTransaction,
   deleteLoanFundTransaction
