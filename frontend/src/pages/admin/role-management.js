@@ -271,14 +271,14 @@ const RoleManagement = () => {
         name: memberObj.name || "",
         year: selectedYear,
       })
-      setSuccess(`#${memberIdVal} ${memberObj.name} විනිශ්චය මණ්ඩලයට එක් කරන ලදී`)
+      setSuccess(`#${memberIdVal} ${memberObj.name} තීරක මණ්ඩලයට එක් කරන ලදී`)
       setOpenPanelDialog(false)
       setSelectedPanelMember(null)
       fetchData(selectedYear)
     } catch (err) {
       console.error("Error adding adjudication panel member:", err)
       setError(
-        "විනිශ්චය මණ්ඩලයට එක් කිරීමේදී දෝෂයක්: " +
+        "තීරක මණ්ඩලයට එක් කිරීමේදී දෝෂයක්: " +
           (err.response?.data?.error || err.message)
       )
     } finally {
@@ -298,12 +298,12 @@ const RoleManagement = () => {
           year: selectedYear,
         },
       })
-      setSuccess(`#${panelMember.memberId} ${panelMember.name} විනිශ්චය මණ්ඩලයෙන් ඉවත් කරන ලදී`)
+      setSuccess(`#${panelMember.memberId} ${panelMember.name} තීරක මණ්ඩලයෙන් ඉවත් කරන ලදී`)
       fetchData(selectedYear)
     } catch (err) {
       console.error("Error removing adjudication panel member:", err)
       setError(
-        "විනිශ්චය මණ්ඩලයෙන් ඉවත් කිරීමේදී දෝෂයක්: " +
+        "තීරක මණ්ඩලයෙන් ඉවත් කිරීමේදී දෝෂයක්: " +
           (err.response?.data?.error || err.message)
       )
     } finally {
@@ -1036,7 +1036,7 @@ const RoleManagement = () => {
               />
               <Chip
                 icon={<GavelIcon fontSize="small" />}
-                label={`විනිශ්චය: ${adjudicationPanel.length} / 5`}
+                label={`තීරක: ${adjudicationPanel.length} / 5`}
                 size="small"
                 color={adjudicationPanel.length === 5 ? "success" : "primary"}
                 variant="outlined"
@@ -1170,7 +1170,7 @@ const RoleManagement = () => {
               <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
                 <GavelIcon sx={{ color: "#6d28d9" }} fontSize="small" />
                 <Typography variant="h6" sx={{ fontWeight: 700, color: "#0f172a" }}>
-                  විනිශ්චය මණ්ඩලය
+                  තීරක මණ්ඩලය
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
                   (Adjudication Panel)
@@ -1293,7 +1293,7 @@ const RoleManagement = () => {
                                     type: "panel",
                                     member,
                                     roleValue: "adjudication-panel",
-                                    roleLabel: "විනිශ්චය මණ්ඩලය",
+                                    roleLabel: "තීරක මණ්ඩලය",
                                     areaOfficer: null,
                                   })
                                 }
@@ -2075,7 +2075,7 @@ const RoleManagement = () => {
               }}
             >
               <span>
-                විනිශ්චය මණ්ඩලයට සාමාජිකයෙකු එක් කරන්න
+                තීරක මණ්ඩලයට සාමාජිකයෙකු එක් කරන්න
                 <Chip
                   size="small"
                   color="primary"
@@ -2219,7 +2219,7 @@ const RoleManagement = () => {
           title="තනතුර ඉවත් කිරීම තහවුරු කරන්න"
           message={
             removeConfirm.type === "panel"
-              ? `${selectedYear} වසර සඳහා විනිශ්චය මණ්ඩලයෙන් ${removeConfirm.member?.name || ""} (#${removeConfirm.member?.memberId || ""}) ඉවත් කරන්නද?`
+              ? `${selectedYear} වසර සඳහා තීරක මණ්ඩලයෙන් ${removeConfirm.member?.name || ""} (#${removeConfirm.member?.memberId || ""}) ඉවත් කරන්නද?`
               : removeConfirm.type === "area"
               ? `${selectedYear} වසර සඳහා ${removeConfirm.areaOfficer?.area || ""} වසමේ ${removeConfirm.roleLabel || removeConfirm.areaOfficer?.role || ""} තනතුරින් ${removeConfirm.areaOfficer?.name || ""} ඉවත් කරන්නද?`
               : `${selectedYear} වසර සඳහා ${removeConfirm.member?.name || ""} ගෙන් ${removeConfirm.roleLabel || removeConfirm.roleValue || ""} තනතුර ඉවත් කරන්නද?`

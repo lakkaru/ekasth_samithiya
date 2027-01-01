@@ -376,7 +376,7 @@ const OfficersDirectoryPage = () => {
                     variant="body2"
                     sx={{ opacity: 0.9, mt: 0.3, fontSize: { xs: "0.8rem", sm: "0.9rem" } }}
                   >
-                    ප්‍රධාන නිලධාරීන්, උප නිලධාරීන්, විනිශ්චය මණ්ඩලය සහ වසම් නිලධාරීන් • {selectedYear}
+                    ප්‍රධාන නිලධාරීන්, උප නිලධාරීන්, තීරක මණ්ඩලය සහ වසම් නිලධාරීන් • {selectedYear}
                   </Typography>
                 </Box>
               </Box>
@@ -493,7 +493,7 @@ const OfficersDirectoryPage = () => {
                   <Card elevation={0} sx={{ borderRadius: 3, border: "1px solid #e2e8f0" }}>
                     <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
                       <Typography variant="caption" color="text.secondary" fontWeight={600}>
-                        විනිශ්චය මණ්ඩලය
+                        තීරක මණ්ඩලය
                       </Typography>
                       <Typography variant="h5" sx={{ fontWeight: 700, color: "#6d28d9", mt: 0.5 }}>
                         {adjudicationPanel.length} / 5
@@ -562,7 +562,7 @@ const OfficersDirectoryPage = () => {
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap", mb: 0.5 }}>
                   <GavelIcon sx={{ color: "#6d28d9" }} fontSize="small" />
                   <Typography variant="h6" sx={{ fontWeight: 700, color: "#0f172a" }}>
-                    විනිශ්චය මණ්ඩලය
+                    තීරක මණ්ඩලය
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                     (Adjudication Panel)

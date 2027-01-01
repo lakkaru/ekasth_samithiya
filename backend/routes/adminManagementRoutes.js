@@ -529,7 +529,7 @@ router.put('/assign-role', authMiddleware(['super-admin']), async (req, res) => 
     }
     if (primaryRolesSelected.length > 0 && isMemberInAdjudicationPanel(admin, member_id)) {
       return res.status(400).json({
-        error: 'විනිශ්චය මණ්ඩලයේ සාමාජිකයෙකුට ප්‍රධාන නිලධාරී තනතුරක් පැවරිය නොහැක',
+        error: 'තීරක මණ්ඩලයේ සාමාජිකයෙකුට ප්‍රධාන නිලධාරී තනතුරක් පැවරිය නොහැක',
       });
     }
 
@@ -633,7 +633,7 @@ router.put('/assign-area-role', authMiddleware(['super-admin']), async (req, res
 
     if (role === 'area-admin' && isMemberInAdjudicationPanel(admin, member_id)) {
       return res.status(400).json({
-        error: 'විනිශ්චය මණ්ඩලයේ සාමාජිකයෙකුට ප්‍රධාන වසම් පරිපාලක (කාරක සභික) තනතුරක් පැවරිය නොහැක',
+        error: 'තීරක මණ්ඩලයේ සාමාජිකයෙකුට ප්‍රධාන වසම් පරිපාලක (කාරක සභික) තනතුරක් පැවරිය නොහැක',
       });
     }
 
@@ -729,13 +729,13 @@ router.put('/adjudication-panel', authMiddleware(['super-admin']), async (req, r
 
     if (isMemberInAdjudicationPanel(admin, numId)) {
       return res.status(400).json({
-        error: 'මෙම සාමාජිකයා දැනටමත් විනිශ්චය මණ්ඩලයේ සිටී',
+        error: 'මෙම සාමාජිකයා දැනටමත් තීරක මණ්ඩලයේ සිටී',
       });
     }
 
     if (admin.adjudicationPanel.length >= ADJUDICATION_PANEL_MAX) {
       return res.status(400).json({
-        error: `විනිශ්චය මණ්ඩලයට උපරිම සාමාජිකයන් ${ADJUDICATION_PANEL_MAX} දෙනෙකු පමණක් පත් කළ හැක`,
+        error: `තීරක මණ්ඩලයට උපරිම සාමාජිකයන් ${ADJUDICATION_PANEL_MAX} දෙනෙකු පමණක් පත් කළ හැක`,
       });
     }
 
@@ -744,8 +744,8 @@ router.put('/adjudication-panel', authMiddleware(['super-admin']), async (req, r
       return res.status(400).json({
         error:
           conflict.type === 'primary'
-            ? 'ප්‍රධාන නිලධාරී තනතුරක් දරන සාමාජිකයෙකු විනිශ්චය මණ්ඩලයට පත් කළ නොහැක'
-            : 'ප්‍රධාන වසම් පරිපාලක (කාරක සභික) තනතුරක් දරන සාමාජිකයෙකු විනිශ්චය මණ්ඩලයට පත් කළ නොහැක',
+            ? 'ප්‍රධාන නිලධාරී තනතුරක් දරන සාමාජිකයෙකු තීරක මණ්ඩලයට පත් කළ නොහැක'
+            : 'ප්‍රධාන වසම් පරිපාලක (කාරක සභික) තනතුරක් දරන සාමාජිකයෙකු තීරක මණ්ඩලයට පත් කළ නොහැක',
       });
     }
 

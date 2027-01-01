@@ -10,7 +10,7 @@ export const OFFICER_ROLE_META = {
   "speaker-handler": { label: "ශබ්ද විකාශන භාරකරු", color: "#455a64" },
   "cemetery-inspector": { label: "සුසන භුමි කටයුතු පරීක්ෂක", color: "#6a1b9a" },
   "store-keeper": { label: "ගබඩා භාරකරු", color: "#0277bd" },
-  "adjudication-panel": { label: "විනිශ්චය මණ්ඩලය", color: "#6d28d9" },
+  "adjudication-panel": { label: "තීරක මණ්ඩලය", color: "#6d28d9" },
   "area-admin": { label: "කාරක සභික", color: "#d84315" },
   "area-helper": { label: "ප්‍රදේශ සහායක", color: "#795548" },
 }

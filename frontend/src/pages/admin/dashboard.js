@@ -942,7 +942,7 @@ const AdminDashboard = () => {
                       >
                         <GavelIcon sx={{ color: "#6d28d9" }} fontSize="small" />
                         <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                          {currentYear} විනිශ්චය මණ්ඩලය
+                          {currentYear} තීරක මණ්ඩලය
                         </Typography>
                         <Chip
                           size="small"
@@ -1059,7 +1059,7 @@ const AdminDashboard = () => {
                           <TableRow>
                             <TableCell colSpan={4} sx={{ py: 2.5, textAlign: "center" }}>
                               <Typography variant="body2" color="text.secondary">
-                                විනිශ්චය මණ්ඩලය සඳහා තවමත් සාමාජිකයන් පත් කර නැත
+                                තීරක මණ්ඩලය සඳහා තවමත් සාමාජිකයන් පත් කර නැත
                               </Typography>
                             </TableCell>
                           </TableRow>
