@@ -14,6 +14,7 @@ const {
 } = require("../utils/settingsHelper");
 const { buildMemberAllInfo } = require("./memberController");
 const { getDisplayMemberName } = require("../utils/memberNameHelper");
+const { buildSriLankaDateRange } = require("../utils/dateRangeHelper");
 
 //create a loan
 exports.createLoan = async (req, res) => {
@@ -507,11 +508,15 @@ exports.getLoanPaymentsReport = async (req, res) => {
       });
     }
 
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    
-    // Set end date to end of day
-    end.setHours(23, 59, 59, 999);
+    const dateRange = buildSriLankaDateRange(startDate, endDate);
+    if (!dateRange || !dateRange.$gte || !dateRange.$lte) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid date range"
+      });
+    }
+    const start = dateRange.$gte;
+    const end = dateRange.$lte;
 
     // Fetch all payment types within the date range
     const [principalPayments, interestPayments, penaltyPayments] = await Promise.all([
