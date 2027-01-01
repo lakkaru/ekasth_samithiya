@@ -12,6 +12,8 @@ export const SIGNED_COLS = 3
 export const SIGNED_PAGE_SIZE = 100
 export const VICE_SEC_ROWS = 28
 export const COLLECTION_MAX_ROWS_PER_PAGE = 39
+export const TREASURER_ROWS_PER_COL = 25
+export const TREASURER_ROWS_PER_PAGE = 50
 
 export const DEFAULT_CORNERS = {
   tl: { x: 0.06, y: 0.14 },
@@ -25,6 +27,7 @@ export const DEFAULT_HEADER_FOOTER = {
   "vice-sec": { headerRatio: 0.055, footerRatio: 0.955 },
   "two-col": { headerRatio: 0.024, footerRatio: 0.974 },
   collection: { headerRatio: 0.036, footerRatio: 0.961 },
+  treasurer: { headerRatio: 0.0365, footerRatio: 0.9612 },
 }
 
 /**
@@ -384,7 +387,8 @@ export function detectHeaderFooterRatios(warpedCanvas, sheetType = "signed", opt
     const h = warpedCanvas.height
     const data = warpedCanvas.getContext("2d").getImageData(0, 0, w, h).data
 
-    const isTwoCol = sheetType === "two-col"
+    const isTreasurer = sheetType === "treasurer"
+    const isTwoCol = sheetType === "two-col" || isTreasurer
     const rowDark = new Float32Array(h)
     const rowDarkRight = isTwoCol ? new Float32Array(h) : null
 
@@ -416,18 +420,22 @@ export function detectHeaderFooterRatios(warpedCanvas, sheetType = "signed", opt
     // Header bottom thick border search window
     const hMinFrac = isCollection
       ? clamp(expectedCollection.headerRatio - 0.025, 0.01, 0.14)
-      : sheetType === "vice-sec"
-        ? 0.032
-        : isTwoCol
-          ? 0.012
-          : 0.018
+      : isTreasurer
+        ? 0.015
+        : sheetType === "vice-sec"
+          ? 0.032
+          : isTwoCol
+            ? 0.012
+            : 0.018
     const hMaxFrac = isCollection
       ? clamp(expectedCollection.headerRatio + 0.025, 0.02, 0.18)
-      : sheetType === "vice-sec"
-        ? 0.095
-        : isTwoCol
-          ? 0.075
-          : 0.068
+      : isTreasurer
+        ? 0.085
+        : sheetType === "vice-sec"
+          ? 0.095
+          : isTwoCol
+            ? 0.075
+            : 0.068
     const hMin = Math.round(h * hMinFrac)
     const hMax = Math.round(h * hMaxFrac)
     let bestHY = -1
@@ -446,9 +454,11 @@ export function detectHeaderFooterRatios(warpedCanvas, sheetType = "signed", opt
         h *
           (isCollection
             ? clamp(expectedCollection.footerRatio - 0.025, 0.78, 0.985)
-            : isTwoCol
-              ? 0.91
-              : 0.90)
+            : isTreasurer
+              ? 0.90
+              : isTwoCol
+                ? 0.91
+                : 0.90)
       )
       const fMax = Math.round(
         h *
@@ -1178,6 +1188,200 @@ export function extractCollectionRowCrops(warpedCanvas, analyzedRows) {
     tctx.fillRect(0, 0, dw, dh)
     tctx.drawImage(warpedCanvas, sx, sy, sw, sh, 0, 0, dw, dh)
     crops[row.memberId] = tmp.toDataURL("image/jpeg", 0.78)
+  }
+
+  return crops
+}
+
+/**
+ * Analyze a warped 2-column Treasurer Meeting Collection Sheet
+ * (collection-sheet.js: 25 rows x 2 half-tables = 50 entries/page).
+ * Columns per half-table: # (11%) | Member ID (21%) | Membership (34%) | Fine/Due (34%).
+ */
+export function analyzeTreasurerSheet({
+  warpedCanvas,
+  startRowNumber = 1,
+  headerRatio = DEFAULT_HEADER_FOOTER.treasurer.headerRatio,
+  footerRatio = DEFAULT_HEADER_FOOTER.treasurer.footerRatio,
+  sensitivity = 5,
+}) {
+  if (!warpedCanvas) return []
+
+  const W = warpedCanvas.width
+  const H = warpedCanvas.height
+  const imgData = warpedCanvas.getContext("2d").getImageData(0, 0, W, H).data
+
+  const s = clamp(Number(sensitivity) || 5, 1, 10)
+  const factor = 1.65 - (s - 1) * 0.12
+  const darkDelta = Math.round(44 - (s - 5) * 2.5)
+  const presentRatio = 0.016 * factor
+  const uncertainRatio = 0.007 * factor
+
+  const bodyTop = H * clamp(headerRatio, 0.01, 0.15)
+  const bodyBottom = H * clamp(footerRatio, 0.80, 0.995)
+  const bodyH = Math.max(10, bodyBottom - bodyTop)
+  const rowH = bodyH / TREASURER_ROWS_PER_COL
+
+  // Two side-by-side half-tables with ~4mm gap (2.18% of 183mm inner width)
+  const halfW = W * 0.4891
+  const halfStarts = [0, W * 0.5109]
+
+  const rows = []
+  for (let side = 0; side < 2; side++) {
+    const xStart = halfStarts[side]
+    for (let r = 0; r < TREASURER_ROWS_PER_COL; r++) {
+      const rowNumber = Number(startRowNumber) + side * TREASURER_ROWS_PER_COL + r
+      const rowTop = bodyTop + r * rowH
+
+      const rowRect = {
+        x: xStart / W,
+        y: rowTop / H,
+        w: halfW / W,
+        h: rowH / H,
+      }
+
+      const idSamplePx = {
+        x: xStart + halfW * 0.13,
+        y: rowTop + rowH * 0.18,
+        w: halfW * 0.17,
+        h: rowH * 0.64,
+      }
+      const memSamplePx = {
+        x: xStart + halfW * 0.34,
+        y: rowTop + rowH * 0.18,
+        w: halfW * 0.30,
+        h: rowH * 0.64,
+      }
+      const fineSamplePx = {
+        x: xStart + halfW * 0.68,
+        y: rowTop + rowH * 0.18,
+        w: halfW * 0.30,
+        h: rowH * 0.64,
+      }
+
+      const { inkRatio: idInk } = measureCellInk(imgData, W, H, idSamplePx, darkDelta)
+      const { inkRatio: memInk } = measureCellInk(imgData, W, H, memSamplePx, darkDelta)
+      const { inkRatio: fineInk } = measureCellInk(imgData, W, H, fineSamplePx, darkDelta)
+      const maxInkRatio = Math.max(idInk, memInk, fineInk)
+
+      let status = "empty"
+      if (maxInkRatio >= presentRatio) status = "filled"
+      else if (maxInkRatio >= uncertainRatio) status = "uncertain"
+
+      const normRect = (px) => ({
+        x: px.x / W,
+        y: px.y / H,
+        w: px.w / W,
+        h: px.h / H,
+      })
+
+      rows.push({
+        rowNumber,
+        side,
+        row: r,
+        rowRect,
+        idSampleRect: normRect(idSamplePx),
+        memSampleRect: normRect(memSamplePx),
+        fineSampleRect: normRect(fineSamplePx),
+        maxInkRatio,
+        status,
+      })
+    }
+  }
+
+  return rows
+}
+
+/**
+ * Render warped Treasurer 2-column sheet with interactive filled/empty row overlays.
+ */
+export function drawTreasurerOmrOverlay(
+  displayCanvas,
+  warpedCanvas,
+  analyzedRows,
+  filledSet
+) {
+  const W = warpedCanvas.width
+  const H = warpedCanvas.height
+  displayCanvas.width = W
+  displayCanvas.height = H
+  const ctx = displayCanvas.getContext("2d")
+  ctx.drawImage(warpedCanvas, 0, 0)
+
+  ctx.lineWidth = Math.max(1.5, W / 540)
+
+  for (const row of analyzedRows || []) {
+    const isFilled = filledSet?.has?.(row.rowNumber)
+    const isUncertain = row.status === "uncertain"
+    const rx = row.rowRect.x * W
+    const ry = row.rowRect.y * H
+    const rw = row.rowRect.w * W
+    const rh = row.rowRect.h * H
+
+    if (isFilled) {
+      ctx.fillStyle = "rgba(22, 163, 74, 0.24)"
+      ctx.strokeStyle = "#15803d"
+      ctx.setLineDash([])
+      ctx.fillRect(rx, ry, rw, rh)
+      ctx.strokeRect(rx, ry, rw, rh)
+    } else if (isUncertain) {
+      ctx.fillStyle = "rgba(234, 88, 12, 0.22)"
+      ctx.strokeStyle = "#c2410c"
+      ctx.setLineDash([4, 3])
+      ctx.fillRect(rx, ry, rw, rh)
+      ctx.strokeRect(rx, ry, rw, rh)
+    } else {
+      ctx.strokeStyle = "rgba(100, 116, 139, 0.28)"
+      ctx.setLineDash([3, 3])
+      ctx.strokeRect(rx, ry, rw, rh)
+    }
+  }
+  ctx.setLineDash([])
+}
+
+/**
+ * Hit-test normalized coordinates (0..1) on the Treasurer sheet overlay canvas.
+ */
+export function hitTestTreasurerRow(analyzedRows, normX, normY) {
+  for (const row of analyzedRows || []) {
+    const r = row.rowRect
+    if (normX >= r.x && normX <= r.x + r.w && normY >= r.y && normY <= r.y + r.h) {
+      return row
+    }
+  }
+  return null
+}
+
+/**
+ * Crop filled rows from the warped Treasurer sheet as JPEG thumbnails
+ * (max width 360px) for fast visual data entry / verification.
+ */
+export function extractTreasurerRowCrops(warpedCanvas, analyzedRows, filledSet) {
+  const crops = {}
+  if (!warpedCanvas || !Array.isArray(analyzedRows)) return crops
+
+  const W = warpedCanvas.width
+  const H = warpedCanvas.height
+  const targetMaxW = 360
+
+  for (const row of analyzedRows) {
+    if (!filledSet?.has?.(row.rowNumber)) continue
+    const sx = Math.max(0, Math.floor(row.rowRect.x * W))
+    const sy = Math.max(0, Math.floor(row.rowRect.y * H))
+    const sw = Math.max(1, Math.min(W - sx, Math.ceil(row.rowRect.w * W)))
+    const sh = Math.max(1, Math.min(H - sy, Math.ceil(row.rowRect.h * H)))
+    const scale = Math.min(1, targetMaxW / sw)
+    const dw = Math.max(1, Math.round(sw * scale))
+    const dh = Math.max(1, Math.round(sh * scale))
+
+    const tmp = document.createElement("canvas")
+    tmp.width = dw
+    tmp.height = dh
+    const tctx = tmp.getContext("2d")
+    tctx.fillStyle = "#fff"
+    tctx.fillRect(0, 0, dw, dh)
+    tctx.drawImage(warpedCanvas, sx, sy, sw, sh, 0, 0, dw, dh)
+    crops[row.rowNumber] = tmp.toDataURL("image/jpeg", 0.82)
   }
 
   return crops

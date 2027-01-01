@@ -89,6 +89,14 @@ const TreasurerMenu = ({ isTreasurer }) => {
         </MenuItem>
         <MenuItem
           onClick={() => {
+            navigate("/account/collection-sheet")
+            handleMoneyMenuClose()
+          }}
+        >
+          මුදල් එකතු කිරීමේ පත්‍රිකාව (මුද්‍රණය)
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
             navigate("/account/add-income")
             handleMoneyMenuClose()
           }}

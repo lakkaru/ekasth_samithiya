@@ -41,10 +41,12 @@ import {
   AccountBalanceWallet as WalletIcon,
   Add as AddIcon,
   CalendarMonth as CalendarIcon,
+  CameraAlt as CameraAltIcon,
   Clear as ClearIcon,
   Delete as DeleteIcon,
   Edit as EditIcon,
   People as PeopleIcon,
+  Print as PrintIcon,
   ReceiptLong as ReceiptIcon,
   Search as SearchIcon,
   Summarize as SummarizeIcon,
@@ -56,6 +58,7 @@ import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs"
 
 import Layout from "../../components/layout"
 import ConfirmDialog from "../../components/common/ConfirmDialog"
+import TreasurerCollectionScannerModal from "../../components/account/TreasurerCollectionScannerModal"
 import api from "../../utils/api"
 import { groupByYear } from "../../utils/groupByYear"
 
@@ -130,6 +133,7 @@ export default function Receipts() {
   const [memberSearchError, setMemberSearchError] = useState("")
   const [lastSearchedMemberId, setLastSearchedMemberId] = useState("")
   const [lockedTableHeight, setLockedTableHeight] = useState(0)
+  const [scannerOpen, setScannerOpen] = useState(false)
 
   const inputRef = useRef(null)
   const memInputRef = useRef(null)
@@ -662,7 +666,47 @@ export default function Receipts() {
                 </Typography>
               </Box>
             </Box>
-            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>
+              {isTreasurer && (
+                <>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<PrintIcon fontSize="small" />}
+                    onClick={() => navigate("/account/collection-sheet")}
+                    sx={{
+                      color: "#fff",
+                      borderColor: "rgba(255,255,255,0.55)",
+                      textTransform: "none",
+                      fontWeight: 600,
+                      borderRadius: 2,
+                      "&:hover": {
+                        borderColor: "#fff",
+                        bgcolor: "rgba(255,255,255,0.14)",
+                      },
+                    }}
+                  >
+                    එකතු කිරීමේ පත්‍රිකාව
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    startIcon={<CameraAltIcon fontSize="small" />}
+                    disabled={!selectedDateKey}
+                    onClick={() => setScannerOpen(true)}
+                    sx={{
+                      bgcolor: "#fff",
+                      color: "#4338ca",
+                      textTransform: "none",
+                      fontWeight: 700,
+                      borderRadius: 2,
+                      "&:hover": { bgcolor: "#eef2ff" },
+                    }}
+                  >
+                    පත්‍රිකාව ස්කෑන් කරන්න
+                  </Button>
+                </>
+              )}
               {selectedDateKey && searchMode === "date" && (
                 <Chip
                   icon={<CalendarIcon sx={{ color: "#fff !important" }} />}
@@ -2143,6 +2187,25 @@ export default function Receipts() {
         }
         onConfirm={handleConfirmDelete}
       />
+
+      {isTreasurer && (
+        <TreasurerCollectionScannerModal
+          open={scannerOpen}
+          onClose={() => setScannerOpen(false)}
+          paymentDate={paymentDate}
+          existingPayments={payments}
+          onBulkSaved={async (data) => {
+            paymentsCacheRef.current.clear()
+            await Promise.all([
+              fetchPaymentsForDate(paymentDate, { useCache: false }),
+              fetchReceiptDates(),
+            ])
+            setSuccessMessage(
+              data?.message || "පත්‍රිකාවෙන් ලබාගත් ලැබීම් සාර්ථකව සුරකින ලදී."
+            )
+          }}
+        />
+      )}
     </Layout>
   )
 }

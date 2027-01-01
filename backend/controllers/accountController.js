@@ -178,6 +178,124 @@ exports.createReceipts = async (req, res) => {
   }
 };
 
+// Create bulk receipts from Treasurer's scanned collection sheet
+exports.createBulkReceipts = async (req, res) => {
+  try {
+    const { date, entries } = req.body || {};
+
+    const dateKey = formatColomboDateKey(date);
+    if (!dateKey) {
+      return res.status(400).json({ error: "වලංගු ලැබීම් දිනයක් තෝරන්න." });
+    }
+
+    if (!Array.isArray(entries) || entries.length === 0) {
+      return res.status(400).json({ error: "සුරැකීමට අවම වශයෙන් එක් ලැබීමක්වත් ඇතුළත් කරන්න." });
+    }
+
+    const validEntries = [];
+    const invalidRows = [];
+
+    entries.forEach((entry, idx) => {
+      const memberIdNum = Number(entry?.memberId);
+      const memAmount = Number(
+        entry?.memPayment === "" || entry?.memPayment === null || entry?.memPayment === undefined
+          ? 0
+          : entry.memPayment
+      );
+      const fineAmount = Number(
+        entry?.finePayment === "" || entry?.finePayment === null || entry?.finePayment === undefined
+          ? 0
+          : entry.finePayment
+      );
+
+      if (
+        !Number.isInteger(memberIdNum) ||
+        memberIdNum <= 0 ||
+        !Number.isFinite(memAmount) ||
+        !Number.isFinite(fineAmount) ||
+        memAmount < 0 ||
+        fineAmount < 0 ||
+        memAmount + fineAmount <= 0
+      ) {
+        invalidRows.push(idx + 1);
+        return;
+      }
+
+      validEntries.push({
+        memberId: memberIdNum,
+        memPayment: memAmount,
+        finePayment: fineAmount,
+      });
+    });
+
+    if (invalidRows.length > 0) {
+      return res.status(400).json({
+        error: `පේළි ${invalidRows.join(", ")} හි වලංගු නොවන සාමාජික අංකයක් හෝ මුදලක් ඇත.`,
+      });
+    }
+
+    const uniqueIds = Array.from(new Set(validEntries.map((e) => e.memberId)));
+    const members = await Member.find({ member_id: { $in: uniqueIds } })
+      .select("_id member_id name")
+      .lean();
+
+    const memberById = new Map();
+    members.forEach((m) => memberById.set(Number(m.member_id), m));
+
+    const missingIds = uniqueIds.filter((id) => !memberById.has(id));
+    if (missingIds.length > 0) {
+      return res.status(400).json({
+        error: `පහත සාමාජික අංක පද්ධතියේ හමු නොවීය: ${missingIds.join(", ")}`,
+        missingIds,
+      });
+    }
+
+    const paymentDate = new Date(`${dateKey}T12:00:00.000+05:30`);
+    const memDocs = [];
+    const fineDocs = [];
+    let totalMembership = 0;
+    let totalFine = 0;
+
+    validEntries.forEach((entry) => {
+      const memberDoc = memberById.get(entry.memberId);
+      if (entry.memPayment > 0) {
+        memDocs.push({
+          date: paymentDate,
+          memberId: memberDoc._id,
+          amount: entry.memPayment,
+        });
+        totalMembership += entry.memPayment;
+      }
+      if (entry.finePayment > 0) {
+        fineDocs.push({
+          date: paymentDate,
+          memberId: memberDoc._id,
+          amount: entry.finePayment,
+        });
+        totalFine += entry.finePayment;
+      }
+    });
+
+    await Promise.all([
+      memDocs.length > 0 ? MembershipPayment.insertMany(memDocs) : [],
+      fineDocs.length > 0 ? FinePayment.insertMany(fineDocs) : [],
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      savedCount: validEntries.length,
+      membershipCount: memDocs.length,
+      fineCount: fineDocs.length,
+      totalMembership,
+      totalFine,
+      message: `සාමාජිකයින් ${validEntries.length} දෙනෙකුගේ ලැබීම් සාර්ථකව සුරකින ලදී.`,
+    });
+  } catch (error) {
+    console.error("Error creating bulk receipts:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
 // Update receipt - replace a member's membership & fine payment totals (and optionally date)
 exports.updateReceipt = async (req, res) => {
   try {

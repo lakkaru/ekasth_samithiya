@@ -114,6 +114,23 @@ export default function TreasurerMobileMenu({ isTreasurer, onMenuItemClick }) {
               </Button>
               <Button
                 color="inherit"
+                onClick={() => onMenuItemClick("/account/collection-sheet")}
+                sx={{ 
+                  textTransform: "none", 
+                  width: "100%",
+                  justifyContent: 'flex-start',
+                  backgroundColor: 'rgba(0, 150, 136, 0.02)',
+                  '&:hover': { backgroundColor: 'rgba(0, 150, 136, 0.05)' },
+                  borderRadius: 1,
+                  py: 1,
+                  mb: 0.5,
+                  color: '#555'
+                }}
+              >
+                • මුදල් එකතු කිරීමේ පත්‍රිකාව (මුද්‍රණය)
+              </Button>
+              <Button
+                color="inherit"
                 onClick={() => onMenuItemClick("/account/add-income")}
                 sx={{ 
                   textTransform: "none", 
