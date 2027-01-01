@@ -1376,177 +1376,130 @@ exports.getMember = async (req, res) => {
         .json({ error: "Member ID is required in headers." });
     }
 
-    // Find member by ID
-    const member = await Member.findOne({ member_id: memberId }).populate(
-      "dependents"
-      // "name",
-      // 'relationship'
-    );
-    if (!member) {
+    // Build comprehensive member info (status, standing, loan eligibility, carry-forward balances)
+    const allInfo = await buildMemberAllInfo(memberId);
+    if (!allInfo || !allInfo.memberDetails) {
       return res.status(404).json({ error: "Member not found." });
     }
+    const member = allInfo.memberDetails;
 
-    // Calculate fineTotal by summing up amounts in the fines array
-    const fineTotal = member.fines?.reduce(
-      (total, fine) => total + fine.amount,
+    // Fine total across all fines (legacy field preserved)
+    const fineTotal = (member.fines || []).reduce(
+      (total, fine) => total + Number(fine.amount || 0),
       0
     );
-    //getting all membership payments done by member
-    // const allMembershipPayments = await MembershipPayment.find({
-    //   memberId: member._id,
-    // });
-    //calculating membership payment due for this year
-    //getting membership payments for this year
+
     const currentYear = new Date().getFullYear();
-    const startOfYear = new Date(currentYear, 0, 1);
-    const endOfYear = new Date(currentYear + 1, 0, 1);
+    const carryMap = allInfo.yearlyCarryForward || {};
+    const prevCarryEntry =
+      carryMap[currentYear - 1] || carryMap[String(currentYear - 1)] || null;
+    const currCarryEntry =
+      carryMap[currentYear] || carryMap[String(currentYear)] || null;
+    const previousYearCarryForward = prevCarryEntry
+      ? Number(prevCarryEntry.closingMem || 0) +
+        Number(prevCarryEntry.closingFine || 0)
+      : Number(member.due2023 || 0);
+    const currentYearMembershipDue = currCarryEntry
+      ? Number(currCarryEntry.expectedBase || 0) -
+        Number(currCarryEntry.memPaid || 0)
+      : Number(allInfo.currentMembershipDue || 0);
 
-    const membershipPayments = await MembershipPayment.find({
-      memberId: member._id,
-      date: {
-        $gte: startOfYear,
-        $lt: endOfYear,
-      },
-    }).select("date amount");
+    const loanDetailsAsGuarantor = (allInfo.loanInfo?.asGuarantor || []).map((gLoan) => ({
+      loanMember: gLoan.memberId || null,
+      loanNumber: gLoan.loanNumber || null,
+      loanRemainingAmount: gLoan.loanRemainingAmount,
+      loanDate: gLoan.loanDate,
+      lastIntPaymentDate: gLoan.lastIntPaymentDate || null,
+      unpaidInterestMonths: gLoan.unpaidInterestMonths ?? null,
+    }));
 
-    const finePayments = await FinePayment.find({
-      memberId: member._id,
-      date: {
-        $gte: startOfYear,
-        $lt: endOfYear,
-      },
-    }).select("date amount");
-    //getting total membership payments for this year
-    const totalMembershipPayments = membershipPayments.reduce(
-      (total, payment) => total + payment.amount,
-      0 // Initial value for the total
-    );
-    //getting total fine payments for this year
-    const totalFinePayments = finePayments.reduce(
-      (total, payment) => total + payment.amount,
-      0 // Initial value for the total
-    );
-    //calculating membership due for this year
-    const [{ membershipExemptStatuses }, adminCtx] = await Promise.all([
-      getExemptionSettings(),
-      getAdminByYearContext(),
-    ]);
-    const adminDoc = adminCtx.forYear(currentYear);
-    const membershipExemptOfficerData = getExemptOfficerData(adminDoc, membershipExemptStatuses);
-    const hasYearSpecificPaidFree =
-      Array.isArray(member.paidFreeYears) && member.paidFreeYears.length > 0;
-    const effectiveExemptKeys = hasYearSpecificPaidFree
-      ? membershipExemptStatuses.filter((s) => s !== "paid-free")
-      : membershipExemptStatuses;
-    const currentMonth = new Date().getMonth();
-    const { startMonthIndex, endMonthIndex } = getBillableMonthRangeForYear({
-      year: currentYear,
-      currentYear,
-      currentMonth,
-      joinedDate: member.joined_date,
-      hasPriorActivityBeforeJoin: Number(member.due2023 || 0) !== 0,
-      endDate: getMembershipEndDate(member),
-    });
-    const monthlyBaseRate = await getMonthlyRateForYear(currentYear);
-    const paidFreeCurrent = (member.paidFreeYears || []).find(
-      (e) => Number(e.year) === currentYear
-    );
-    const isMonthExemptFn = (yr, mo) =>
-      isMemberExempt(member, effectiveExemptKeys, membershipExemptOfficerData, yr, mo);
-    let membershipCharge = 0;
-    if (paidFreeCurrent) {
-      membershipCharge = Number(paidFreeCurrent.amount) || 0;
-    } else {
-      const chargeResult = calculateYearlyMembershipCharge({
-        year: currentYear,
-        monthlyBase: monthlyBaseRate,
-        startMonthIndex,
-        endMonthIndex,
-        siblingsCount: member.siblingsCount || 0,
-        siblingsHistory: member.siblingsHistory || [],
-        isMonthExemptFn,
-      });
-      membershipCharge = chargeResult.expectedBase;
-    }
-    const membershipDue = membershipCharge - totalMembershipPayments;
-    // Respond with member details
+    const activeLoanRaw =
+      allInfo.loanInfo?.loan && allInfo.loanInfo.loan.loanRemainingAmount > 0
+        ? allInfo.loanInfo.loan
+        : null;
+    const activeLoanUnpaidMonths = activeLoanRaw
+      ? Number(allInfo.loanInfo?.calculatedInterest?.overdueUnpaidMonths || 0)
+      : 0;
+    const activeLoanDoc = activeLoanRaw
+      ? {
+          loanNumber: activeLoanRaw.loanNumber,
+          loanAmount: activeLoanRaw.loanAmount,
+          loanRemainingAmount: activeLoanRaw.loanRemainingAmount,
+          loanDate: activeLoanRaw.loanDate,
+          unpaidMonths: activeLoanUnpaidMonths,
+        }
+      : null;
 
-    // Getting guarantor details (guarantor1 or guarantor2) with remaining loan amount
-    const asGuarantor = await Loan.find({
-      $or: [{ guarantor1Id: member._id }, { guarantor2Id: member._id }],
-      loanRemainingAmount: { $ne: 0 },
-    }).select("_id");
-
-
-    const loanDetailsAsGuarantor = await Promise.all(
-      asGuarantor.map(async (loan) => {
-        // Get the last interest payment
-        const lastIntPayment = await LoanInterestPayment.findOne({
-          loanId: loan._id,
-        })
-          .sort({ date: -1 }) // Sort by date descending
-          .select("date");
-
-        // Get the loan document to access remaining amount, date, etc.
-        const fullLoan = await Loan.findById(loan._id).select(
-          "memberId loanDate loanRemainingAmount"
-        );
-
-        // Get the member details
-        const loanMember = await Member.findById(fullLoan.memberId).select(
-          "member_id name"
-        );
-
-        return {
-          loanMember: loanMember,
-          loanRemainingAmount: fullLoan.loanRemainingAmount,
-          loanDate: fullLoan.loanDate,
-          // loanId: loan._id,
-          lastIntPaymentDate: lastIntPayment?.date || null,
-        };
-      })
-    );
-
-
-    const activeStatus = getStatusForMonth(member, currentYear, currentMonth + 1);
-    const nextScheduledStatus = getNextScheduledStatusChange(
-      member,
-      currentYear,
-      currentMonth + 1
-    );
+    const borrowerThreshold =
+      allInfo.loanEligibility?.loanRules?.borrowerSuspendMonths ?? 3;
+    const guarantorThreshold =
+      allInfo.loanEligibility?.loanRules?.guarantorSuspendMonths ?? 6;
+    const activeLoanGuarantors = activeLoanRaw
+      ? [activeLoanRaw.guarantor1Id, activeLoanRaw.guarantor2Id]
+          .filter((g) => g && (g.member_id || g.name))
+          .map((g) => ({
+            member_id: g.member_id,
+            name: g.name,
+          }))
+      : [];
+    const borrowerLoanGuarantorImpact =
+      activeLoanRaw &&
+      activeLoanUnpaidMonths >= borrowerThreshold &&
+      activeLoanGuarantors.length > 0
+        ? {
+            loanNumber: activeLoanRaw.loanNumber,
+            unpaidMonths: activeLoanUnpaidMonths,
+            borrowerSuspendMonths: borrowerThreshold,
+            guarantorSuspendMonths: guarantorThreshold,
+            guarantorsSuspended: activeLoanUnpaidMonths >= guarantorThreshold,
+            monthsUntilGuarantorSuspension: Math.max(
+              0,
+              guarantorThreshold - activeLoanUnpaidMonths
+            ),
+            guarantors: activeLoanGuarantors,
+          }
+        : null;
 
     res.status(200).json({
+      member_id: member.member_id,
+      name: member.name,
       area: member.area,
       address: member.address,
       mobile: member.mobile,
       whatsApp: member.whatsApp,
       email: member.email,
       status: member.status || "regular",
-      activeStatus,
-      scheduledStatusChange: nextScheduledStatus
-        ? {
-            effectiveYear: nextScheduledStatus.effectiveYear,
-            effectiveMonth: nextScheduledStatus.effectiveMonth,
-            status: nextScheduledStatus.status,
-          }
-        : null,
+      activeStatus: allInfo.activeStatus,
+      scheduledStatusChange: allInfo.scheduledStatusChange || null,
       statusHistory: member.statusHistory || [],
       paidFreeYears: member.paidFreeYears || [],
       siblingsHistory: member.siblingsHistory || [],
       dependentHistory: member.dependentHistory || [],
       transferHistory: member.transferHistory || [],
       membershipHistory: member.membershipHistory || [],
-      officerHistory: getMemberOfficerHistory(member.member_id, adminCtx.allAdminDocs),
+      officerHistory: allInfo.officerHistory || [],
       membershipTransferredDate: member.membershipTransferredDate || null,
       dateOfDeath: member.dateOfDeath || null,
       nominalMember: member.nominalMember?.name ? member.nominalMember : null,
       deactivated_at: member.deactivated_at || null,
       due2023: member.due2023,
+      previousYearCarryForward,
+      currentYearMembershipDue,
+      membershipRate: allInfo.membershipRate,
+      currentMembershipDue: allInfo.currentMembershipDue,
+      currentFineDue: allInfo.currentFineDue,
+      totalDue:
+        Number(allInfo.currentMembershipDue || 0) +
+        Number(allInfo.currentFineDue || 0),
       meetingAbsents: member.meetingAbsents,
-      dependents: member.dependents.map((dependent) => dependent),
-      fineTotal, // Use the calculated fineTotal
-      membershipDue: membershipDue,
-      fineDue: fineTotal - totalFinePayments,
+      dependents: Array.isArray(member.dependents) ? member.dependents : [],
+      fineTotal,
+      membershipDue: currentYearMembershipDue,
+      fineDue: allInfo.currentFineDue,
+      membershipStanding: allInfo.membershipStanding,
+      loanEligibility: allInfo.loanEligibility,
+      activeLoan: activeLoanDoc,
+      borrowerLoanGuarantorImpact,
       loanDetailsAsGuarantor,
     });
   } catch (error) {
